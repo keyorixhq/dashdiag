@@ -83,11 +83,26 @@ func sourceIsReplaying() bool {
 	return ok
 }
 
+// SampleGapOverride, when positive, replaces the wait between the two samples
+// of every rate collector (CPU, I/O, swap). It is a test/fuzz knob, like
+// DiskIOSampleGap: production leaves it zero and keeps the real intervals.
+// Set it once before collectors run; it is not synchronised.
+var SampleGapOverride time.Duration
+
+// sampleGap returns the effective inter-sample wait for a nominal d.
+func sampleGap(d time.Duration) time.Duration {
+	if SampleGapOverride > 0 {
+		return SampleGapOverride
+	}
+	return d
+}
+
 // sampleGapWait pauses d between the two samples of a rate collector, honouring
 // ctx cancellation. On a replay source both samples serve the same recorded
 // bytes, so the delta is 0 whatever the wait: skip it so replay stays a prompt,
 // wall-clock-independent function of the bundle.
 func sampleGapWait(ctx context.Context, d time.Duration) error {
+	d = sampleGap(d)
 	if sourceIsReplaying() {
 		return ctx.Err()
 	}

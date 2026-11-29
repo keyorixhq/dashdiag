@@ -248,7 +248,7 @@ func (c *CPUCollector) sampleCPUUsage(ctx context.Context) cpuSample {
 	select {
 	case <-ctx.Done():
 		return s
-	case <-time.After(500 * time.Millisecond):
+	case <-time.After(sampleGap(500 * time.Millisecond)):
 	}
 
 	r2, err2 := c.readers.statOpen()
