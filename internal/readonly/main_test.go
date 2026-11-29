@@ -10,7 +10,9 @@ import (
 	"sort"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/keyorixhq/dashdiag/internal/collectors"
 	"github.com/keyorixhq/dashdiag/internal/platform"
 )
 
@@ -126,6 +128,11 @@ func readShimTrace() []string {
 var runMu sync.Mutex
 
 func TestMain(m *testing.M) {
+	// 0. The rate collectors only need their second sample taken, not a
+	//    meaningful rate: shrink the real inter-sample waits.
+	collectors.SampleGapOverride = time.Millisecond
+	collectors.DiskIOSampleGap = time.Millisecond
+
 	// 1. Network guard: non-loopback dials via http.DefaultTransport /
 	//    net.DefaultResolver are recorded and denied.
 	installNetGuard()
