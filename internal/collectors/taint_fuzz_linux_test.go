@@ -171,6 +171,25 @@ func FuzzTaintCollectors(f *testing.F) {
 			return strings.HasPrefix(p, "/") && !strings.Contains(p, "..") && !strings.HasPrefix(p, "/"+taint.Marker())
 		},
 	})
+	// Candidates found when this target first ran in the rig rotation (2026-11-30), classified
+	// as the documented purpose of the code, not defects. Each is allowed from ONE caller
+	// only (allowed flows stay in Flows()), so the same value reaching a sink through any
+	// other collector is still unexpected.
+	//
+	// 1. disk: a mount point read from /proc/mounts is an absolute path whose first component
+	//    the host owner chose; statfs-ing it is what the disk collector exists to do (a
+	//    read-only syscall, no content read).
+	taint.Allow(taint.Rule{
+		Class: taint.Path, Op: "source.Statfs", Frame: "collectors.statfsToFS",
+		Why: "mount point from /proc/mounts passed to statfs by the disk collector (documented purpose)",
+	})
+	// 2. security: an `Include <glob>` directive in sshd_config is followed the way sshd
+	//    itself follows it. The file is root-owned, so the pattern is the config author's, not
+	//    an unprivileged actor's.
+	taint.Allow(taint.Rule{
+		Class: taint.Path, Op: "source.Glob", Frame: "sshdConfigWalk).include",
+		Why: "Include pattern from root-owned sshd_config, followed as sshd does (documented purpose)",
+	})
 	// POST-HOC: after a candidate has been recorded and classified, its frame can
 	// be allow-listed through TAINT_POSTHOC_FRAMES (comma-separated function-name
 	// substrings) so the run continues to look for further, different flows.
