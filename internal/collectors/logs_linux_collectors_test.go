@@ -344,6 +344,22 @@ func TestJournalDiskUsage_MissingDirs(t *testing.T) {
 
 // ── crash loop detection ─────────────────────────────────────────────────────
 
+// A Restart=always unit that exits immediately sits in `activating
+// (auto-restart)`, never in the failed list.
+func TestDetectCrashLoops_AutoRestartUnit(t *testing.T) {
+	withFixtureSource(t, func(b *source.Bundle) {
+		b.PutCmd("systemctl", []string{"list-units", "--state=failed", "--no-legend", "--no-pager", "--plain"}, "", 0)
+		b.PutCmd("systemctl", []string{"list-units", "--state=activating", "--no-legend", "--no-pager", "--plain"},
+			"flap.service    loaded activating auto-restart Flapper\n", 0)
+		b.PutCmd("systemctl", []string{"show", "--property=NRestarts", "--property=InactiveEnterTimestamp", "flap.service"},
+			"NRestarts=20\nInactiveEnterTimestamp=\n", 0)
+	})
+	loops, _ := detectCrashLoops(context.Background())
+	if len(loops) != 1 || loops[0] != "flap.service (restarted 20 times)" {
+		t.Fatalf("auto-restart loop not detected: %v", loops)
+	}
+}
+
 func TestDetectCrashLoops_Found(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
 		b.PutCmd("systemctl", []string{"list-units", "--state=failed", "--no-legend", "--no-pager", "--plain"},

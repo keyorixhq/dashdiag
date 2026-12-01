@@ -436,15 +436,24 @@ func detectCrashLoops(ctx context.Context) (loops []string, unverified bool) {
 		return nil, systemdPresentViaSource()
 	}
 	now := NowViaSource() // capture-time under replay, so recency is hermetic
+	// A Restart=always unit that exits at once never stays "failed": systemd shows
+	// it as `activating (auto-restart)` between attempts, so the failed-state list
+	// alone misses the classic crash loop. A failure of this second listing is not
+	// "unverified": the failed list above already answered for the usual case.
+	if act, aerr := runCmd(ctx, "systemctl", "list-units", "--state=activating", "--no-legend", logsNoPager, "--plain"); aerr == nil {
+		out += "\n" + act
+	}
+	seen := map[string]bool{}
 	for _, line := range strings.Split(out, "\n") {
 		fields := strings.Fields(line)
 		if len(fields) == 0 {
 			continue
 		}
 		unit := fields[0]
-		if !strings.Contains(unit, ".") {
+		if !strings.Contains(unit, ".") || seen[unit] {
 			continue
 		}
+		seen[unit] = true
 		// Skip known LXC/cloud-init false positives (template instances included,
 		// e.g. container-getty@1.service). Crash-log noise filter — suppresses
 		// cloud-init unconditionally, unlike the failed-unit verdict.
