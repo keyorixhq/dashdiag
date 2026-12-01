@@ -134,6 +134,9 @@ func k8sPodNeedsAttention(p models.K8sPodInfo) bool {
 		strings.Contains(p.Status, "Error") ||
 		p.Status == "Pending" ||
 		p.Status == "OOMKilled" ||
+		strings.Contains(p.Status, "BackOff") || // ImagePullBackOff, CrashLoopBackOff
+		strings.HasPrefix(p.Status, "ErrImage") ||
+		p.Status == "InvalidImageName" || p.Status == "CreateContainerConfigError" ||
 		p.Status == "Unknown" ||
 		p.Restarts >= 10 ||
 		notReady
