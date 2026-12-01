@@ -96,8 +96,10 @@ func checkPVETaskErrors(p models.PVEInfo) []models.Insight {
 func checkPVESubscription(p models.PVEInfo) []models.Insight {
 	switch p.Subscription.Status {
 	case "notfound", "":
-		return []models.Insight{insight("WARN", pveCatPVE,
-			"no Proxmox VE subscription — security updates require an active subscription",
+		// INFO: the subscription is a licensing/repo choice (many run the
+		// no-subscription repo on purpose), not a host-health fault.
+		return []models.Insight{insight("INFO", pveCatPVE,
+			"no Proxmox VE subscription — enterprise repo and support are not active",
 			[]string{
 				"note: without a subscription, security patches lag behind the enterprise repo",
 				"to subscribe: https://www.proxmox.com/en/proxmox-ve/pricing",

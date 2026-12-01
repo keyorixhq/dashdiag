@@ -93,8 +93,8 @@ func TestCheckPVESubscription(t *testing.T) {
 		return models.PVEInfo{Subscription: models.PVESubscription{Status: status}}
 	}
 	assertLevel(t, checkPVESubscription(pve("active")), "")
-	assertLevel(t, checkPVESubscription(pve("notfound")), "WARN")
-	assertLevel(t, checkPVESubscription(pve("")), "WARN")
+	assertLevel(t, checkPVESubscription(pve("notfound")), "INFO")
+	assertLevel(t, checkPVESubscription(pve("")), "INFO")
 	assertLevel(t, checkPVESubscription(pve("expired")), "CRIT")
 	// Regression: any status this switch doesn't recognize — the collector's own
 	// "unknown" sentinel (auth file present but unexpected format) or a live

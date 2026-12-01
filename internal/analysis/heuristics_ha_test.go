@@ -18,8 +18,8 @@ func TestCheckHA(t *testing.T) {
 	if got := checkHA(base); len(got) != 0 {
 		t.Errorf("healthy fenced cluster must be silent, got %+v", got)
 	}
-	if !hasInsightMsg(checkHA(models.HAInfo{Available: true, Running: false}), "WARN", "not running") {
-		t.Error("installed-but-stopped stack must WARN")
+	if !hasInsightMsg(checkHA(models.HAInfo{Available: true, Running: false}), "INFO", "not running") {
+		t.Error("installed-but-stopped stack must be INFO (standalone node)")
 	}
 	if !hasInsightMsg(checkHA(models.HAInfo{Available: true, Running: true, StatusReadable: false}), "INFO", "could not be read") {
 		t.Error("running-but-unreadable (non-root) must INFO, not imply healthy")
