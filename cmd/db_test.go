@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/keyorixhq/dashdiag/internal/collectors"
 	"github.com/keyorixhq/dashdiag/internal/models"
 	"github.com/keyorixhq/dashdiag/internal/output"
 	"github.com/keyorixhq/dashdiag/internal/render"
@@ -44,5 +45,17 @@ func TestPrintDBVerdict(t *testing.T) {
 	}
 	if strings.Contains(mixed, "concern(s)") || strings.Contains(mixed, "healthy") {
 		t.Errorf("a CRIT present must use issue(s) wording, not concern(s)/healthy, got:\n%s", mixed)
+	}
+}
+
+func TestPrintStoppedDBs(t *testing.T) {
+	if out := captureStdout(t, func() { printStoppedDBs(nil) }); out != "" {
+		t.Errorf("no stopped DBs must print nothing, got %q", out)
+	}
+	out := captureStdout(t, func() {
+		printStoppedDBs([]collectors.StoppedDB{{Engine: "PostgreSQL", Evidence: "systemd unit postgresql.service"}})
+	})
+	if !strings.Contains(out, "PostgreSQL installed but not running") || !strings.Contains(out, "postgresql.service") {
+		t.Errorf("stopped DB line missing, got:\n%s", out)
 	}
 }

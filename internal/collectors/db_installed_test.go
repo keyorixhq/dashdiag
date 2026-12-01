@@ -69,3 +69,13 @@ func TestInstalledStoppedDBsTemplatedUnit(t *testing.T) {
 		t.Errorf("templated unit not detected: %+v", got)
 	}
 }
+
+func TestInstalledStoppedDBsDirectoryEvidence(t *testing.T) {
+	defer SetSource(SetSource(dbInstalledSource{dirs: map[string][]string{
+		"/usr/lib/postgresql": {"16"},
+	}}))
+	got := InstalledStoppedDBs(nil)
+	if len(got) != 1 || got[0].Engine != "PostgreSQL" || got[0].Evidence != "directory /usr/lib/postgresql" {
+		t.Errorf("data-dir evidence not reported: %+v", got)
+	}
+}
