@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -1167,5 +1168,57 @@ func TestParseKmsg_NonNumericTimestamp(t *testing.T) {
 	parseKmsg(context.Background(), info, time.Hour)
 	if info.OOMKills != 1 {
 		t.Errorf("expected 1 OOM kill (non-numeric timestamp skipped, valid line parsed), got %+v", info)
+	}
+}
+
+// TestReadKmsgLive_DoesNotBlockOnQuietPollableFile is the regression test for
+// the netpoller hang: os.OpenFile(O_NONBLOCK) on a pollable file (a FIFO here,
+// /dev/kmsg in production) made f.Read park until new data arrived instead of
+// returning EAGAIN, so on a quiet host readKmsgLive never returned and the
+// whole Logs collector ran into its 10 s deadline. A FIFO with a writer that
+// stays open and silent reproduces exactly that: the drain must return the
+// records already queued and come back promptly.
+func TestReadKmsgLive_DoesNotBlockOnQuietPollableFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "kmsg.fifo")
+	if err := syscall.Mkfifo(path, 0o600); err != nil {
+		t.Skipf("mkfifo unavailable: %v", err)
+	}
+	// Reader side is opened by readKmsgLive; open a writer that stays open
+	// (non-blocking open for write needs a reader, so do it from a goroutine
+	// after the reader exists) and queues one record, then stays silent.
+	rd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		t.Fatalf("open fifo reader: %v", err)
+	}
+	defer syscall.Close(rd) //nolint:errcheck
+	wr, err := syscall.Open(path, syscall.O_WRONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		t.Fatalf("open fifo writer: %v", err)
+	}
+	defer syscall.Close(wr) //nolint:errcheck
+	if _, err := syscall.Write(wr, []byte("6,1,1,-;kernel: queued record\n")); err != nil {
+		t.Fatalf("write fifo: %v", err)
+	}
+	withKmsgPath(t, path)
+
+	type result struct {
+		out string
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		out, err := readKmsgLive(context.Background())
+		done <- result{out, err}
+	}()
+	select {
+	case r := <-done:
+		if r.err != nil {
+			t.Fatalf("readKmsgLive: unexpected error %v", r.err)
+		}
+		if !strings.Contains(r.out, "queued record") {
+			t.Errorf("readKmsgLive = %q, want the queued record", r.out)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("readKmsgLive blocked on a quiet pollable file (netpoller hang regression)")
 	}
 }
