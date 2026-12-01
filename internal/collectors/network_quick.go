@@ -90,6 +90,11 @@ func (c *NetworkCollector) Collect(ctx context.Context) (any, error) {
 		}
 		up := slices.Contains(iface.Flags, "up")
 		ip := firstIPv4(iface.Addrs)
+		if ip == "" {
+			// IPv6-only interface (e.g. a cloud Instance with no public IPv4):
+			// show its global IPv6 address so it is not hidden as "no IP".
+			ip = firstGlobalIPv6(iface.Addrs)
+		}
 		cnt := counterMap[iface.Name]
 		speedMbps := readIfaceSpeed(iface.Name)
 		isUSB, driver := readIfaceUSB(iface.Name)
@@ -234,7 +239,7 @@ func runConnectivityProbes(ctx context.Context, gatewayIP, srcIP string) connect
 	}()
 	go func() {
 		defer wg.Done()
-		p.InternetMs, p.InternetLoss, p.InternetICMPBlocked = pingRTT(ctx, "8.8.8.8", "")
+		p.InternetMs, p.InternetLoss, p.InternetICMPBlocked = pingRTT(ctx, internetProbeTarget(gatewayIP), "")
 	}()
 	go func() {
 		defer wg.Done()
@@ -253,10 +258,32 @@ func runConnectivityProbes(ctx context.Context, gatewayIP, srcIP string) connect
 	return p
 }
 
+// internetProbeTarget picks the public address to ping: Google's IPv6 DNS
+// when the default gateway is IPv6 (an IPv6-only host cannot reach 8.8.8.8),
+// 8.8.8.8 otherwise.
+func internetProbeTarget(gatewayIP string) string {
+	if strings.Contains(gatewayIP, ":") {
+		return "2001:4860:4860::8888"
+	}
+	return "8.8.8.8"
+}
+
 func firstIPv4(addrs gopsutilnet.InterfaceAddrList) string {
 	for _, addr := range addrs {
 		a, _, err := net.ParseCIDR(addr.Addr)
 		if err == nil && a.To4() != nil {
+			return a.String()
+		}
+	}
+	return ""
+}
+
+// firstGlobalIPv6 returns the first global-unicast IPv6 address (not
+// link-local, not loopback), or "" when the interface has none.
+func firstGlobalIPv6(addrs gopsutilnet.InterfaceAddrList) string {
+	for _, addr := range addrs {
+		a, _, err := net.ParseCIDR(addr.Addr)
+		if err == nil && a.To4() == nil && a.IsGlobalUnicast() {
 			return a.String()
 		}
 	}
@@ -585,9 +612,15 @@ func detectDefaultGateway(ctx context.Context) routeInfo {
 		return detectGatewayDarwin(ctx)
 	}
 	r := detectGatewayLinux()
+	if r.GatewayIP == "" && r.Iface == "" {
+		// No IPv4 default route at all: an IPv6-only host. Use the IPv6 default
+		// route so the gateway/internet probes measure the path the host
+		// actually has, instead of reporting "unreachable" for a missing IPv4 one.
+		r = detectGatewayLinuxIPv6()
+	}
 	// Enrich with the exact source IP via 'ip route get <gw>'
 	// This avoids false negatives when multiple default routes exist.
-	if r.GatewayIP != "" {
+	if r.GatewayIP != "" && !strings.Contains(r.GatewayIP, ":") {
 		r.SrcIP = detectRouteSrcIP(ctx, r.GatewayIP)
 	}
 	return r
@@ -639,6 +672,57 @@ func detectGatewayLinux() routeInfo {
 	}
 	defer f.Close()
 	return parseGatewayLinux(f)
+}
+
+func detectGatewayLinuxIPv6() routeInfo {
+	f, err := openFile("/proc/net/ipv6_route") // #nosec G304
+	if err != nil {
+		return routeInfo{}
+	}
+	defer f.Close()
+	return parseIPv6DefaultRoute(f)
+}
+
+// parseIPv6DefaultRoute finds the best default route in /proc/net/ipv6_route.
+// Columns: dest(32 hex) destplen src srcplen nexthop(32 hex) metric refcnt use
+// flags iface. A default route has an all-zero destination and prefix length 0.
+// Reject routes and the loopback "unreachable" entry are skipped; among the rest
+// the lowest metric wins. A link-local next hop is returned with its zone
+// ("fe80::1%eth0") because it is not routable without one.
+func parseIPv6DefaultRoute(r io.Reader) routeInfo {
+	const zeros = "00000000000000000000000000000000"
+	const rtfReject = 0x0200
+	scanner := bufio.NewScanner(r)
+	var best routeInfo
+	bestMetric := uint64(math.MaxUint64)
+	for scanner.Scan() {
+		f := strings.Fields(scanner.Text())
+		if len(f) < 10 || f[0] != zeros || f[1] != "00" || f[9] == "lo" {
+			continue
+		}
+		flags, err := strconv.ParseUint(f[8], 16, 32)
+		if err != nil || flags&rtfReject != 0 {
+			continue
+		}
+		metric, err := strconv.ParseUint(f[5], 16, 64)
+		if err != nil || metric >= bestMetric {
+			continue
+		}
+		cand := routeInfo{Iface: f[9]}
+		if f[4] != zeros {
+			b, err := hex.DecodeString(f[4])
+			if err != nil || len(b) != 16 {
+				continue
+			}
+			ip := net.IP(b)
+			cand.GatewayIP = ip.String()
+			if ip.IsLinkLocalUnicast() {
+				cand.GatewayIP += "%" + f[9]
+			}
+		}
+		best, bestMetric = cand, metric
+	}
+	return best
 }
 
 // detectRouteSrcIP uses 'ip route get <ip>' to find the exact source address

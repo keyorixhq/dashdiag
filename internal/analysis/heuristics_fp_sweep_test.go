@@ -128,10 +128,10 @@ func TestSessionsRootSSHPVEExemption(t *testing.T) {
 		t.Errorf("root SSH on PVE should be INFO, got %+v", got)
 	}
 
-	// Non-PVE host: root SSH is still CRIT.
+	// Non-PVE host: root SSH is a WARN (never CRIT — stock cloud images log in as root).
 	nonPVE := models.SessionsInfo{Checked: true, TotalCount: 1, RootSSH: true, IsPVE: false}
-	if got := checkSessions(nonPVE); !fpHasLevel(got, "CRIT") {
-		t.Errorf("root SSH on a non-PVE host should CRIT, got %+v", got)
+	if got := checkSessions(nonPVE); !fpHasLevel(got, "WARN") || fpHasLevel(got, "CRIT") {
+		t.Errorf("root SSH on a non-PVE host should WARN, got %+v", got)
 	}
 }
 

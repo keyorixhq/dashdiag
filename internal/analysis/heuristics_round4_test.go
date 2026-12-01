@@ -316,7 +316,7 @@ func TestCheckSessions(t *testing.T) {
 	}{
 		{"no sessions is silent", models.SessionsInfo{Checked: true, TotalCount: 0}, ""},
 		{"normal session is clean", models.SessionsInfo{Checked: true, TotalCount: 1}, ""},
-		{"root via SSH is CRIT", models.SessionsInfo{Checked: true, TotalCount: 1, RootSSH: true}, "CRIT"},
+		{"root via SSH is WARN", models.SessionsInfo{Checked: true, TotalCount: 1, RootSSH: true}, "WARN"},
 		{"long-idle session is WARN", models.SessionsInfo{Checked: true, TotalCount: 1, LongIdle: []string{"bob"}}, "WARN"},
 		{"many concurrent is WARN", models.SessionsInfo{Checked: true, TotalCount: 6}, "WARN"},
 		{"w unavailable is INFO, not silent", models.SessionsInfo{Checked: false, TotalCount: 0}, "INFO"},

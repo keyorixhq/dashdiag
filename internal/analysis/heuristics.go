@@ -97,7 +97,33 @@ func ApplyThresholds(results []runner.Result, thresh Thresholds, _ platform.Clou
 		insights = append(insights, got...)
 	}
 	insights = dedupeSELinuxDenials(insights)
+	insights = dedupeKdumpFailure(insights)
 	return AdaptHostHints(insights)
+}
+
+// dedupeKdumpFailure drops the generic Systemd "kdump.service failed" insight
+// when the dedicated Kdump check already reports the same failure (with
+// crash-dump specific hints). Without this `dsd health` raised a Systemd CRIT
+// and a Kdump WARN for one failed unit.
+func dedupeKdumpFailure(insights []models.Insight) []models.Insight {
+	haveKdump := false
+	for _, ins := range insights {
+		if ins.Check == "Kdump" && strings.Contains(ins.Message, "kdump.service") {
+			haveKdump = true
+			break
+		}
+	}
+	if !haveKdump {
+		return insights
+	}
+	out := make([]models.Insight, 0, len(insights))
+	for _, ins := range insights {
+		if ins.Check == "Systemd" && strings.Contains(ins.Message, "kdump.service") {
+			continue
+		}
+		out = append(out, ins)
+	}
+	return out
 }
 
 // dedupeSELinuxDenials collapses the two SELinux-denial verdicts that `dsd health`
