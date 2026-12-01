@@ -4,6 +4,7 @@ package collectors
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"testing"
 	"time"
@@ -74,6 +75,8 @@ func TestPVECollector_Collect_FullHappyPath(t *testing.T) {
 			`[{"vmid":100,"name":"web","status":"running","cpus":2,"maxmem":2147483648}]`, 0)
 		b.PutCmd("pvesh", []string{"get", "/nodes/localhost/lxc", "--output-format", "json"},
 			`[]`, 0)
+		b.PutCmd("pvesh", []string{"get", "/nodes/localhost/qemu/100/snapshot", "--output-format", "json"},
+			`[{"name":"current"}]`, 0)
 		b.PutCmd("pvesh", []string{"get", "/nodes/localhost/tasks", "--output-format", "json", "--typefilter", "vzdump", "--limit", "200"},
 			`[]`, 0)
 		b.PutCmd("pvesh", []string{"get", "/nodes/localhost/tasks", "--limit", "100", "--output-format", "json"},
@@ -1055,5 +1058,51 @@ func TestCollectPVEPerf_MalformedLinesSkipped(t *testing.T) {
 	}
 	if perf.FsyncsPerSec != 2500.00 {
 		t.Errorf("FsyncsPerSec = %v, want 2500 (the one well-formed line after the malformed ones)", perf.FsyncsPerSec)
+	}
+}
+
+func TestCollectPVESnapshots(t *testing.T) {
+	old := time.Now().AddDate(0, 0, -100).Unix()
+	withFixtureSource(t, func(b *source.Bundle) {
+		b.PutCmd("pvesh", []string{"get", "/nodes/localhost/qemu/100/snapshot", "--output-format", "json"},
+			fmt.Sprintf(`[{"name":"pre-upgrade","snaptime":%d},{"name":"recent","snaptime":%d},{"name":"current"}]`, old, time.Now().Unix()), 0)
+		b.PutCmd("pvesh", []string{"get", "/nodes/localhost/lxc/200/snapshot", "--output-format", "json"},
+			`[{"name":"current"}]`, 0)
+	})
+	guests := []models.PVEGuest{{VMID: 100, Type: "qemu"}, {VMID: 200, Type: "lxc"}}
+	if !collectPVESnapshots(context.Background(), guests) {
+		t.Fatal("expected verified")
+	}
+	if guests[0].SnapshotCount != 2 || guests[0].OldestSnapshotDays < 99 || guests[0].OldestSnapshotDays > 101 {
+		t.Errorf("vm100 = %+v, want 2 snapshots, oldest ~100d (current excluded)", guests[0])
+	}
+	if guests[1].SnapshotCount != 0 {
+		t.Errorf("ct200 = %+v, want 0", guests[1])
+	}
+}
+
+func TestCollectPVESnapshots_FailureIsUnverified(t *testing.T) {
+	withFixtureSource(t, func(b *source.Bundle) {
+		b.PutCmd("pvesh", []string{"get", "/nodes/localhost/qemu/100/snapshot", "--output-format", "json"}, "garbage", 0)
+	})
+	if collectPVESnapshots(context.Background(), []models.PVEGuest{{VMID: 100, Type: "qemu"}}) {
+		t.Error("unparseable snapshot list must be unverified")
+	}
+}
+
+func TestCollectPVEHA_FreezeAndStateError(t *testing.T) {
+	withFixtureSource(t, func(b *source.Bundle) {
+		b.PutCmd("pvesh", []string{"get", "/cluster/ha/status/current", "--output-format", "json"},
+			`[{"id":"quorum","type":"quorum","status":"OK"},`+
+				`{"id":"service:vm:100","type":"service","state":"freeze","status":"vm:100"},`+
+				`{"id":"service:vm:101","type":"service","state":"error","status":"vm:101"},`+
+				`{"id":"service:vm:102","type":"service","state":"started","status":"vm:102"}]`, 0)
+	})
+	ok, _, verified, issues := collectPVEHA(context.Background())
+	if !ok || !verified {
+		t.Fatalf("ok=%v verified=%v, want true/true (no fencing-status hit)", ok, verified)
+	}
+	if len(issues) != 2 || issues[0].Level != "WARN" || issues[1].Level != "CRIT" {
+		t.Errorf("issues = %+v, want freeze WARN then error CRIT", issues)
 	}
 }
