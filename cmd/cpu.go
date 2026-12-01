@@ -54,6 +54,11 @@ func runCPU(cmd *cobra.Command, _ []string) error {
 		collectors.NewThermalCollector(),
 		collectors.NewHardwareCollector(),
 	}
+	// Inside a container the cgroup quota and its throttling are what slow the
+	// workload, and the host-wide numbers above hide them: read them too.
+	if ctrCtx.InContainer {
+		cols = append(cols, collectors.NewContainerGuestCollector())
+	}
 	resultByName := make(map[string]runner.Result, len(cols))
 	for r := range runner.RunAll(ctx, cols) {
 		resultByName[r.Name] = r
@@ -116,7 +121,15 @@ func runCPU(cmd *cobra.Command, _ []string) error {
 		hw = &v
 	}
 
-	printCPUReport(ctx, cpuReportData{CPU: cpu, Freq: freq, Thermal: thermal, HW: hw}, mode, elapsed, verdict)
+	var guest *models.ContainerGuestInfo
+	switch v := resultByName["ContainerGuest"].Data.(type) {
+	case *models.ContainerGuestInfo:
+		guest = v
+	case models.ContainerGuestInfo:
+		guest = &v
+	}
+
+	printCPUReport(ctx, cpuReportData{CPU: cpu, Freq: freq, Thermal: thermal, HW: hw, Guest: guest}, mode, elapsed, verdict)
 	return nil
 }
 
@@ -127,10 +140,12 @@ type cpuReportData struct {
 	Freq    *models.CPUFreqInfo
 	Thermal *models.ThermalInfo
 	HW      *models.HardwareInfo
+	Guest   *models.ContainerGuestInfo // set only inside a container
 }
 
 func printCPUReport(ctx context.Context, d cpuReportData, mode output.OutputMode, elapsed time.Duration, v render.VerdictInfo) { //nolint:funlen,cyclop // NOSONAR — flat display renderer — each section is independent
 	cpu, freq, thermal, hw := d.CPU, d.Freq, d.Thermal, d.HW
+	// printed after Load below via cpuContainerRows
 	sep := strings.Repeat("─", 56)
 	timing := fmt.Sprintf(" in %.1fs", elapsed.Seconds())
 
@@ -181,6 +196,14 @@ func printCPUReport(ctx context.Context, d cpuReportData, mode output.OutputMode
 				hint = "  <- hypervisor over-provisioned?"
 			}
 			cpuLine(cpuIcon(cpu.StealPct, analysis.CPUStealWarnPct, analysis.CPUStealCritPct, mode), "Steal:", fmt.Sprintf("%.1f%%%s", cpu.StealPct, hint))
+		}
+	}
+
+	// Container limits: the quota and its throttling, which host-wide Load hides.
+	if rows := cpuContainerRows(d.Guest); len(rows) > 0 {
+		fmt.Println("\nContainer limits (cgroup)")
+		for _, r := range rows {
+			cpuLine(cpuIcon(r.level, 1, 2, mode), r.label, r.value)
 		}
 	}
 
@@ -288,4 +311,34 @@ func cpuIcon(val, warn, crit float64, mode output.OutputMode) string {
 		return asciiOr("warn", iconWarnSp, mode)
 	}
 	return asciiOr("ok", iconOK, mode)
+}
+
+// cpuContainerRow is one line of the container-limits block; level 0 = OK,
+// 1 = WARN, 2 = CRIT (fed to cpuIcon with thresholds 1 and 2).
+type cpuContainerRow struct {
+	label, value string
+	level        float64
+}
+
+// cpuContainerRows describes the cgroup CPU quota, its throttling and OOM kills
+// for `dsd cpu` inside a container. Empty outside one, or when the counters could
+// not be read (nothing is claimed rather than a false "no throttling").
+func cpuContainerRows(g *models.ContainerGuestInfo) []cpuContainerRow {
+	if g == nil || !g.InContainer || (!g.CgroupV2Measured && !g.CgroupV1Measured) {
+		return nil
+	}
+	var rows []cpuContainerRow
+	if g.CPUQuotaCores > 0 {
+		rows = append(rows, cpuContainerRow{"CPU quota:", fmt.Sprintf("%.2f cores (Usage and Load above are host-wide)", g.CPUQuotaCores), 0})
+	}
+	lvl := 0.0
+	hint := ""
+	if g.ThrottledPct >= analysis.ContainerThrottleWarnPct {
+		lvl, hint = 1, "  <- the container keeps hitting its CPU quota"
+	}
+	rows = append(rows, cpuContainerRow{"Throttled:", fmt.Sprintf("%.1f%% of periods%s", g.ThrottledPct, hint), lvl})
+	if g.OOMKills > 0 {
+		rows = append(rows, cpuContainerRow{"OOM kills:", fmt.Sprintf("%d in this cgroup (memory.events)", g.OOMKills), 2})
+	}
+	return rows
 }

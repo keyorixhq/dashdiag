@@ -8,7 +8,7 @@ import (
 
 const (
 	catContainerGuest        = "ContainerGuest"
-	containerThrottleWarnPct = 10.0 // share of scheduler periods throttled at the quota
+	ContainerThrottleWarnPct = 10.0 // share of scheduler periods throttled at the quota
 	containerMemNearPct      = 90.0 // memory.current as a share of memory.max
 )
 
@@ -105,7 +105,7 @@ func checkContainerGuest(v models.ContainerGuestInfo) []models.Insight {
 }
 
 func containerThrottleInsight(v models.ContainerGuestInfo) []models.Insight {
-	if v.ThrottledPct < containerThrottleWarnPct {
+	if v.ThrottledPct < ContainerThrottleWarnPct {
 		return nil
 	}
 	quota := "the CPU quota"
