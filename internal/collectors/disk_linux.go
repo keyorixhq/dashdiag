@@ -77,9 +77,15 @@ func collectPhysicalDrives() []models.PhysicalDrive {
 		}
 		seen[name] = true
 
-		driveType := diskDetectType(name)
 		sizeGB := diskSizeGB(name)
 		model := diskModel(name)
+		driveType := diskDetectType(name)
+		if driveType == models.DriveTypeHDD && isVirtualDisk(models.PhysicalDrive{Name: name, Model: model}) {
+			// Emulated controllers (QEMU HARDDISK, VMware Virtual S, ...) report
+			// rotational=1 regardless of the backing store, so "HDD" is a claim the
+			// guest cannot make; avoid HDD-only latency thresholds on them.
+			driveType = models.DriveTypeSSD
+		}
 
 		var mounts []string
 		hasLinux := false
@@ -102,7 +108,11 @@ func collectPhysicalDrives() []models.PhysicalDrive {
 		// (stable JSON across runs/replays — TRIAGE Section I).
 		sort.Strings(mounts)
 		// Unmounted NVMe on dual-boot → likely Windows
-		if len(mounts) == 0 && !hasLinux && isNVMe {
+		if holders := diskHolders(name); len(mounts) == 0 && len(holders) > 0 {
+			// A member of an md/LVM/device-mapper stack is in use even though it has
+			// no mount of its own; calling it "Windows/other OS" is wrong.
+			mounts = append(mounts, "in use by "+strings.Join(holders, ", "))
+		} else if len(mounts) == 0 && !hasLinux && isNVMe {
 			mounts = append(mounts, "not mounted (Windows/other OS)")
 		} else if len(mounts) == 0 {
 			mounts = append(mounts, "not mounted")
@@ -124,6 +134,35 @@ func collectPhysicalDrives() []models.PhysicalDrive {
 	// has proven non-deterministic on some hosts).
 	sort.Slice(drives, func(i, j int) bool { return drives[i].Name < drives[j].Name })
 	return drives
+}
+
+// diskHolders lists the kernel devices stacked on top of a disk (md0, dm-0, ...),
+// from /sys/block/<disk>/holders and the holders of its partitions.
+func diskHolders(name string) []string {
+	var out []string
+	seen := map[string]bool{}
+	dirs := []string{filepath.Join(diskSysBlock, name, "holders")}
+	if parts, err := readDirNames(filepath.Join(diskSysBlock, name)); err == nil {
+		for _, p := range parts {
+			if strings.HasPrefix(p, name) {
+				dirs = append(dirs, filepath.Join(diskSysBlock, name, p, "holders"))
+			}
+		}
+	}
+	for _, d := range dirs {
+		names, err := readDirNames(d)
+		if err != nil {
+			continue
+		}
+		for _, h := range names {
+			if !seen[h] {
+				seen[h] = true
+				out = append(out, h)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // diskDetectType returns NVMe, SSD, or HDD based on device name / sysfs rotational.

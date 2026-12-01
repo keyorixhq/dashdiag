@@ -98,7 +98,38 @@ func ApplyThresholds(results []runner.Result, thresh Thresholds, _ platform.Clou
 	}
 	insights = dedupeSELinuxDenials(insights)
 	insights = dedupeKdumpFailure(insights)
+	insights = softenDuringRaidRebuild(insights)
 	return AdaptHostHints(insights)
+}
+
+// softenDuringRaidRebuild downgrades the two verdicts a running md rebuild causes
+// itself: IO CRIT (the resyncing member's await spikes because of the rebuild)
+// and the "mdmonitor.service has failed" Systemd CRIT (common on fresh hosts while
+// the array syncs). Both become WARN with a note, so the RAID REBUILDING finding
+// leads instead of two self-inflicted CRITs. Only active when a RAID "REBUILDING"
+// insight is present; a degraded/failed array keeps its own CRIT untouched.
+func softenDuringRaidRebuild(insights []models.Insight) []models.Insight {
+	rebuilding := false
+	for _, ins := range insights {
+		if ins.Check == "RAID" && strings.Contains(ins.Message, "REBUILDING") {
+			rebuilding = true
+			break
+		}
+	}
+	if !rebuilding {
+		return insights
+	}
+	const note = "note: an md rebuild is running — this is expected load/noise until it finishes"
+	for i, ins := range insights {
+		if ins.Level != "CRIT" {
+			continue
+		}
+		if ins.Check == "IO" || (ins.Check == "Systemd" && strings.Contains(ins.Message, "mdmonitor")) {
+			insights[i].Level = "WARN"
+			insights[i].Hints = append(append([]string(nil), ins.Hints...), note)
+		}
+	}
+	return insights
 }
 
 // dedupeKdumpFailure drops the generic Systemd "kdump.service failed" insight
