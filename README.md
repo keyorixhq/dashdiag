@@ -518,7 +518,7 @@ four init systems (systemd, OpenRC, sysvinit, runit), glibc and musl.
 
 Environments: bare metal (Intel, AMD, Apple Silicon), Proxmox VE (LXC and KVM),
 VMware guests, AWS EC2 (x86_64 and Graviton), Azure, Oracle Cloud (Ampere A1),
-and Kubernetes nodes (kubeadm, k0s, RKE2, MicroK8s).
+Scaleway (AMD EPYC and Arm Neoverse), and Kubernetes nodes (kubeadm, k0s, RKE2, MicroK8s).
 
 SteamOS (Steam Deck): the SteamOS checks are validated on a Debian UEFI VM built
 to present as a Steam Deck (real `rauc`, Jupiter DMI); a run on physical Deck
