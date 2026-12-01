@@ -1443,7 +1443,10 @@ func checkSessions(s models.SessionsInfo) []models.Insight {
 				[]string{inspectW},
 			))
 		} else {
-			out = append(out, insight("CRIT", "Sessions",
+			// WARN, not CRIT: a live root session is what stock cloud images
+			// (Scaleway, Hetzner, ...) hand the operator on first login. The
+			// configuration risk is reported separately via PermitRootLogin.
+			out = append(out, insight("WARN", "Sessions",
 				"root is logged in via SSH — direct root SSH access is a security risk",
 				[]string{
 					inspectW,
