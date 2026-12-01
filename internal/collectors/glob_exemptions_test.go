@@ -32,6 +32,7 @@ var globExemptions = map[string]string{
 	"internal/collectors/gpu_linux.go:collectIntelGPUs":                   rsSys,
 	"internal/collectors/gpu_linux.go:detectNvidiaWithoutSMI":             rsSys,
 	"internal/collectors/gpu_linux.go:hasNvidiaCard":                      rsSys,
+	"internal/collectors/gpu_linux.go:detectNvidiaPCIWithoutDriver":       rsSys,
 	"internal/collectors/gpu_linux.go:readSysfsFirstGlob":                 rsSys,
 	"internal/collectors/hardware_linux.go:collectHwmonThermals":          rsSys,
 	"internal/collectors/hba_linux.go:HBACollector.Collect":               rsSys,

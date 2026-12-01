@@ -85,7 +85,7 @@ func printGPUReport(info *models.GPUInfo, elapsed time.Duration, mode output.Out
 
 	fmt.Println("\n🎮 GPU")
 
-	if len(info.Devices) == 0 && len(info.NoDriver) == 0 {
+	if len(info.Devices) == 0 && len(info.NoDriver) == 0 && info.Status == "" {
 		fmt.Printf("\nGPU   %s no GPU detected (virtual machine or no sysfs data)\n", asciiOr("info", iconInfoSp, mode))
 		return
 	}
@@ -96,6 +96,7 @@ func printGPUReport(info *models.GPUInfo, elapsed time.Duration, mode output.Out
 		printGPUDevice(dev, info.DriverVersion, mode)
 	}
 	printGPUNoDriver(info.NoDriver, mode)
+	printGPUSMIFailure(info, mode)
 
 	hints := gpuHints(info, steamOS, mode)
 	if len(hints) > 0 {
@@ -321,11 +322,28 @@ func printGPUNoDriver(noDriver []models.GPUDetected, mode output.OutputMode) {
 	}
 }
 
+// printGPUSMIFailure reports an NVIDIA stack that is present but unusable
+// (driver/library mismatch, or nvidia-smi failing with the driver bound).
+func printGPUSMIFailure(info *models.GPUInfo, mode output.OutputMode) {
+	switch info.Status {
+	case "nvidia-driver-mismatch":
+		fmt.Printf("\nGPU — NVIDIA\n  %s  %s\n", asciiOr("warn", iconWarnSp, mode), output.SanitizeControl(info.StatusReason))
+		fmt.Println("  → kernel module and userspace driver versions differ (usually after a driver upgrade)")
+		fmt.Println("  → fix: reboot, or unload and reload the modules: rmmod nvidia_uvm nvidia_drm nvidia_modeset nvidia && modprobe nvidia")
+	case "nvidia-smi-failed":
+		fmt.Printf("\nGPU — NVIDIA\n  %s  %s\n", asciiOr("warn", iconWarnSp, mode), output.SanitizeControl(info.StatusReason))
+		fmt.Println("  → check: dmesg | grep -i -E 'nvrm|xid'; lsmod | grep nvidia; install nvidia-utils if nvidia-smi is missing")
+	}
+}
+
 // gpuConcerns counts CRIT/WARN devices using the SAME thresholds as
 // analysis.checkGPUDevice. Kept as one pure function so the standalone `dsd gpu`
 // verdict can't drift from `dsd health` (the sibling-divergence class, #275) —
 // pinned by the cmd↔health consistency test (cmd_health_consistency_test.go).
 func gpuConcerns(info *models.GPUInfo) (crits, warns int) {
+	if info.Status == "nvidia-driver-mismatch" || info.Status == "nvidia-smi-failed" {
+		warns++
+	}
 	for _, dev := range info.Devices {
 		// A temperature only drives a thermal verdict when it's physically plausible
 		// — a garbage hwmon read (thousands of °C) must NOT count as a CRIT (§L/§Q,
