@@ -194,12 +194,20 @@ func kmsgRecords(ctx context.Context) ([]string, error) {
 // drained" (EAGAIN/EOF on Read, the ordinary end-of-scan case), which returns
 // (partial-content, nil) same as before.
 func readKmsgLive(ctx context.Context) (string, error) {
+	// The fd is opened and read with raw syscalls on purpose. os.OpenFile with
+	// O_NONBLOCK still registers a pollable device (and /dev/kmsg is one) with
+	// Go's netpoller, after which f.Read does NOT return EAGAIN: it parks the
+	// goroutine until a new kernel message arrives. On a quiet host that is
+	// never, so the drain loop hung until the collector's 10 s deadline (the
+	// 500 ms kmsgCtx cannot interrupt a parked Read), which made every
+	// `dsd health` take ~10 s and left OOM/segfault detection permanently
+	// "not checked". syscall.Read bypasses the poller and returns EAGAIN.
 	// nosemgrep: dsd-collector-raw-fs-bypasses-source -- live-fetch closure of curSource().Cached("kmsg") in kmsgRecords; the RESULT is captured/replayed (/dev/kmsg is a non-blocking stream ReadFile can't model)
-	f, err := os.OpenFile(kmsgPath, os.O_RDONLY|syscall.O_NONBLOCK, 0) // #nosec G304 -- kmsgPath is a fixed internal path, only ever overridden by tests
+	fd, err := syscall.Open(kmsgPath, syscall.O_RDONLY|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0) // #nosec G304 -- kmsgPath is a fixed internal path, only ever overridden by tests
 	if err != nil {
-		return "", err
+		return "", &os.PathError{Op: "open", Path: kmsgPath, Err: err}
 	}
-	defer f.Close() //nolint:errcheck
+	defer syscall.Close(fd) //nolint:errcheck
 	var b strings.Builder
 	buf := make([]byte, 8192)
 	for {
@@ -208,8 +216,14 @@ func readKmsgLive(ctx context.Context) (string, error) {
 			return b.String(), nil
 		default:
 		}
-		n, err := f.Read(buf)
-		if n == 0 || err != nil {
+		n, err := syscall.Read(fd, buf)
+		if err == syscall.EINTR {
+			continue
+		}
+		if err == syscall.EPIPE {
+			continue // record overwritten before we read it; the next read returns the next record
+		}
+		if n <= 0 || err != nil {
 			return b.String(), nil // EAGAIN or EOF — ring buffer exhausted
 		}
 		b.WriteString(strings.TrimRight(string(buf[:n]), "\n"))
