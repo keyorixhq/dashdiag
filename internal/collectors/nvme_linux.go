@@ -345,7 +345,10 @@ func collectSATADrives(ctx context.Context, info *models.NVMeInfo) {
 		}
 
 		// Read SMART data
-		smartOut, err := guarded(validOperand, "device name", d.Name, func() (string, error) { return runCmd(ctx, "smartctl", "--json=c", "-a", d.Name) })
+		// smartctl reports findings (media errors, bad sectors) via its exit-status
+		// bitmask while still writing valid JSON; keep stdout on a non-zero exit
+		// (same as hardware_linux.go) so a drive with errors is not "smartctl failed".
+		smartOut, err := guarded(validOperand, "device name", d.Name, func() (string, error) { return runCmdOutput(ctx, "smartctl", "--json=c", "-a", d.Name) })
 		if err != nil && smartOut == "" {
 			dev.Error = "smartctl failed"
 			dev.SmartUnreadReason = "error"
