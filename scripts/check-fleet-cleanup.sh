@@ -85,6 +85,17 @@ echo "generating throwaway SSH keypair"
 ssh-keygen -t ed25519 -N "" -f "$KEY_PATH" -q -C "dsd-fleet-cleanup-check"
 PUBKEY="$(cat "$KEY_PATH.pub")"
 
+echo "pulling $IMAGE"
+# Registry rate limits (toomanyrequests) are transient CI noise, not an
+# invariant failure — retry with backoff before giving up.
+pulled=0
+for attempt in 1 2 3 4 5; do
+  if docker pull -q "$IMAGE" >/dev/null; then pulled=1; break; fi
+  echo "pull attempt $attempt failed; retrying" >&2
+  sleep $((attempt * 5))
+done
+[ "$pulled" = 1 ] || { echo "FAIL: could not pull $IMAGE" >&2; exit 1; }
+
 echo "starting sshd container ($IMAGE)"
 docker run --rm -d --name "$CONTAINER" -P -e "PUBLIC_KEY=$PUBKEY" "$IMAGE" >/dev/null
 
