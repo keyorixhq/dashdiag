@@ -19,8 +19,8 @@ func TestFirewallCollectorIdentity(t *testing.T) {
 	if c.Name() != "Firewall" {
 		t.Errorf("Name() = %q, want Firewall", c.Name())
 	}
-	if c.Timeout() != 5*time.Second {
-		t.Errorf("Timeout() = %v, want 5s", c.Timeout())
+	if c.Timeout() != 10*time.Second {
+		t.Errorf("Timeout() = %v, want 10s", c.Timeout())
 	}
 }
 

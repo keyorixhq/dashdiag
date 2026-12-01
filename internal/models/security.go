@@ -93,6 +93,8 @@ type SecurityInfo struct {
 	// read nothing, so an empty-password account would otherwise pass as a clean OK.
 	ShadowUnreadable  bool     `json:"shadow_unreadable,omitempty"`
 	WorldWritableDirs []string `json:"world_writable_dirs,omitempty"` // world-writable dirs missing sticky bit
+	// WorldWritableFiles are world-writable regular files under system config/bin trees.
+	WorldWritableFiles []string `json:"world_writable_files,omitempty"`
 
 	// AppArmor (SLES/Ubuntu/Debian)
 	AppArmorMode     string           `json:"apparmor_mode,omitempty"`     // enforce, complain, disabled

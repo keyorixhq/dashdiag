@@ -34,15 +34,20 @@ socket-auth DB account) for the full picture.`,
 
 func runDB(cmd *cobra.Command, _ []string) error {
 	var cols []runner.Collector
+	running := map[string]bool{}
 	if collectors.PostgresAvailable() {
 		cols = append(cols, collectors.NewPostgresCollector())
+		running["PostgreSQL"] = true
 	}
 	if collectors.MySQLAvailable() {
 		cols = append(cols, collectors.NewMySQLCollector())
+		running["MySQL/MariaDB"] = true
 	}
 	if collectors.RedisAvailable() {
 		cols = append(cols, collectors.NewRedisCollector())
+		running["Redis/Valkey"] = true
 	}
+	stopped := collectors.InstalledStoppedDBs(running)
 	if collectors.MemcachedAvailable() {
 		cols = append(cols, collectors.NewMemcachedCollector())
 	}
@@ -50,6 +55,10 @@ func runDB(cmd *cobra.Command, _ []string) error {
 		cols = append(cols, collectors.NewMongoDBCollector())
 	}
 	if len(cols) == 0 {
+		if len(stopped) > 0 {
+			printStoppedDBs(stopped)
+			return nil
+		}
 		fmt.Fprintln(os.Stdout, "\n🗄️  Database\n  No local database server detected (PostgreSQL, MySQL/MariaDB, Redis, Memcached, or MongoDB).")
 		return nil
 	}
@@ -78,9 +87,23 @@ func runDB(cmd *cobra.Command, _ []string) error {
 		},
 		render: func(r []runner.Result, mode output.OutputMode, _ time.Duration) error {
 			printDB(r, mode)
+			printStoppedDBs(stopped)
 			return nil
 		},
 	})
+}
+
+// printStoppedDBs lists database servers that are installed but not running, so a
+// stopped server is not reported as "no database on this host".
+func printStoppedDBs(stopped []collectors.StoppedDB) {
+	if len(stopped) == 0 {
+		return
+	}
+	fmt.Fprintln(os.Stdout, "\n🗄️  Database")
+	for _, d := range stopped {
+		fmt.Fprintf(os.Stdout, "  %s installed but not running (%s) — no listening socket; start the service if it should be up\n",
+			d.Engine, output.SanitizeControl(d.Evidence))
+	}
 }
 
 func printDB(results []runner.Result, mode output.OutputMode) {

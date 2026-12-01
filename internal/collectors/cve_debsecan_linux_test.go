@@ -23,12 +23,11 @@ func TestCheckCVEDebsecan(t *testing.T) {
 			Stdout: []byte("CVE-2024-1234 openssl fix-available remote code execution"), ExitCode: 1,
 		}, models.CVEVulnerable},
 		{
-			// Clean exit, non-empty output, but no parseable package rows (e.g. only
-			// a comment/header line) — guards the "default" (already patched) branch,
-			// distinct from the fully-empty "ran clean, no vulns" case above.
-			name: "ran clean, only a comment line",
-			res:  source.Result{Stdout: []byte("# debsecan report, no matches\n"), ExitCode: 0},
-			want: models.CVEPatched,
+			// Clean exit, output lists other CVEs only: the requested CVE does not
+			// affect any installed package.
+			name: "ran clean, other CVEs only",
+			res:  source.Result{Stdout: []byte("CVE-2020-9999 libfoo\n"), ExitCode: 0},
+			want: models.CVENotAffected,
 		},
 	}
 	for _, c := range cases {

@@ -387,21 +387,26 @@ func checkCVEApt(ctx context.Context, cveID string) *models.CVEResult {
 
 // checkCVEDebsecan uses debsecan (Debian Security Analyzer) when available.
 func checkCVEDebsecan(ctx context.Context, cveID string, result *models.CVEResult) *models.CVEResult {
-	// runCmdOutput (not runCmd) keeps stdout even on a non-zero exit — debsecan may
-	// exit non-zero when it finds a match (grep-style), and we want those findings.
-	out, err := runCmdOutput(ctx, "debsecan", "--cve", cveID, "--format", "detail")
+	// debsecan has no per-CVE option (`--cve` is rejected: "no such option", exit 2,
+	// verified on Debian 13), so list every finding for the host (`--format simple`:
+	// one "CVE-ID package" row each; suite is auto-detected) and filter for cveID.
+	// Run via the Source directly (not runCmdOutput) to keep stderr for an accurate
+	// failure reason; stdout is kept even on a non-zero exit.
+	res, err := curSource().Run(ctx, "debsecan", "--format", "simple")
+	out := string(res.Stdout)
+	if err == nil && res.ExitCode != 0 {
+		err = &cmdError{name: "debsecan", code: res.ExitCode}
+	}
 
 	var pkgs []models.CVEPackage
+	seen := map[string]bool{}
 	for _, line := range strings.Split(out, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 || !strings.EqualFold(fields[0], cveID) || seen[fields[1]] {
 			continue
 		}
-		// debsecan format: "CVE-XXXX package [fix-available] description"
-		fields := strings.Fields(line)
-		if len(fields) >= 2 {
-			pkgs = append(pkgs, models.CVEPackage{Name: fields[1]})
-		}
+		seen[fields[1]] = true
+		pkgs = append(pkgs, models.CVEPackage{Name: fields[1]})
 	}
 
 	switch {
@@ -410,17 +415,18 @@ func checkCVEDebsecan(ctx context.Context, cveID string, result *models.CVEResul
 		result.AffectedPackages = pkgs
 		result.FixCommand = fixAptGetUpgrade
 	case err != nil:
-		// debsecan failed (not installed properly, no vulnerability DB / no network)
-		// and produced no findings — we CANNOT tell whether the host is affected.
+		// debsecan failed (no vulnerability data / no network / bad suite) and
+		// produced no findings — we CANNOT tell whether the host is affected.
 		// Report UNKNOWN, not a clean NOT_AFFECTED (the false-OK: a failed scan read
-		// as "you're safe").
+		// as "you're safe"). Surface debsecan's own message so the cause is visible.
 		result.Status = models.CVEUnknown
 		result.StatusReason = "debsecan could not run — CVE exposure NOT verified for " + cveID
-	case strings.TrimSpace(out) == "":
-		result.Status = models.CVENotAffected
-		result.StatusReason = "debsecan: no vulnerabilities found for " + cveID
+		if msg := firstNonEmptyLine(string(res.Stderr)); msg != "" {
+			result.StatusReason += " (" + truncateRunes(msg, 120) + ")"
+		}
 	default:
-		result.Status = models.CVEPatched
+		result.Status = models.CVENotAffected
+		result.StatusReason = "debsecan: no installed package is affected by " + cveID
 	}
 	return result
 }

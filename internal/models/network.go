@@ -24,6 +24,7 @@ type InterfaceInfo struct {
 	RxPackets uint64    `json:"rx_packets,omitempty"` // denominator for the error-rate gate
 	TxPackets uint64    `json:"tx_packets,omitempty"`
 	SpeedMbps int       `json:"speed_mbps"`
+	MTU       int       `json:"mtu,omitempty"` // 0 = unknown (older capture bundle)
 	IsUSB     bool      `json:"is_usb,omitempty"`
 	Driver    string    `json:"driver,omitempty"`
 	WiFi      *WiFiInfo `json:"wifi,omitempty"` // non-nil for wireless interfaces

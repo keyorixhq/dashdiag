@@ -11,8 +11,16 @@ import (
 	"github.com/keyorixhq/dashdiag/internal/output"
 )
 
-func timeAgo(t time.Time) string {
-	d := time.Since(t)
+func timeAgo(t time.Time) string { return timeAgoSince(t, time.Now()) }
+
+// timeAgoSince renders how long before ref t happened. A diff compares two
+// snapshots, so the gap that matters is between THEM; measuring from wall-clock
+// now labelled a 44-minute gap between two bundles "1 min ago".
+func timeAgoSince(t, ref time.Time) string {
+	d := ref.Sub(t)
+	if d < 0 {
+		d = 0
+	}
 	switch {
 	case d < time.Hour:
 		m := max(int(d.Minutes()), 1)
@@ -53,6 +61,9 @@ func PrintDiff(w io.Writer, before, after *baseline.Snapshot, mode output.Output
 	}
 
 	ago := timeAgo(before.Timestamp)
+	if !after.Timestamp.IsZero() && !before.Timestamp.IsZero() {
+		ago = timeAgoSince(before.Timestamp, after.Timestamp)
+	}
 
 	var changed, unchanged []baseline.DiffEntry
 	for _, e := range entries {

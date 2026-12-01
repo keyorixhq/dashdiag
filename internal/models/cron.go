@@ -23,13 +23,16 @@ type AnacronJob struct {
 
 // CronInfo is the output of CronCollector (`dsd cron`).
 type CronInfo struct {
-	DaemonActive   bool          `json:"daemon_active"`
-	DaemonName     string        `json:"daemon_name"` // "crond", "cron", "fcron"
-	AnacronPresent bool          `json:"anacron_present"`
-	SystemdTimers  int           `json:"systemd_timers,omitempty"` // active timers count when cron not installed
-	QualityIssues  []CronJob     `json:"quality_issues,omitempty"`
-	Failures       []CronFailure `json:"failures,omitempty"`
-	AnacronJobs    []AnacronJob  `json:"anacron_jobs,omitempty"`
+	DaemonActive   bool   `json:"daemon_active"`
+	DaemonName     string `json:"daemon_name"` // "crond", "cron", "fcron"
+	AnacronPresent bool   `json:"anacron_present"`
+	SystemdTimers  int    `json:"systemd_timers,omitempty"` // active timers count when cron not installed
+	// DefinedJobs is the number of crontab entries found (system crontab, cron.d,
+	// user spool) while no cron daemon is running — they will not run.
+	DefinedJobs   int           `json:"defined_jobs,omitempty"`
+	QualityIssues []CronJob     `json:"quality_issues,omitempty"`
+	Failures      []CronFailure `json:"failures,omitempty"`
+	AnacronJobs   []AnacronJob  `json:"anacron_jobs,omitempty"`
 	// FailureScanOK is true when the cron failure history was actually read
 	// (journalctl succeeded OR a /var/log/cron* file was read). False with no
 	// Failures means the scan could not run — recent job failures may be hidden,

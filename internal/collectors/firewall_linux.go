@@ -5,6 +5,7 @@ package collectors
 import (
 	"bufio"
 	"context"
+	"errors"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -41,7 +42,24 @@ type FirewallCollector struct{}
 
 func NewFirewallCollector() *FirewallCollector      { return &FirewallCollector{} }
 func (c *FirewallCollector) Name() string           { return "Firewall" }
-func (c *FirewallCollector) Timeout() time.Duration { return 5 * time.Second }
+func (c *FirewallCollector) Timeout() time.Duration { return 10 * time.Second }
+
+// firewallReadFailReason words a failed ruleset read. A timeout (slow netfilter,
+// busy host) is not a permission problem, so it must not say "run as root?".
+func firewallReadFailReason(tool string, err error) string {
+	msg := err.Error()
+	if errors.Is(err, context.DeadlineExceeded) ||
+		strings.Contains(msg, "WaitDelay expired") ||
+		strings.Contains(msg, "deadline exceeded") ||
+		strings.Contains(msg, "signal: killed") {
+		return "timed out reading " + tool + " rules (slow netfilter or a busy host) — firewall state not verified; re-run when the host is quieter"
+	}
+	label := "rules"
+	if tool == "nftables" {
+		label = "ruleset"
+	}
+	return "could not read " + tool + " " + label + " (run as root?): " + msg
+}
 
 func (c *FirewallCollector) Collect(ctx context.Context) (interface{}, error) {
 	info := &models.FirewallInfo{}
@@ -124,7 +142,7 @@ func collectNFTables(ctx context.Context, info *models.FirewallInfo) (*models.Fi
 		// run (CAP_NET_ADMIN/EPERM). Record it so the verdict says "not verified"
 		// instead of silently leaving Available=false (a clean-looking no-firewall).
 		info.Status = "unverified"
-		info.StatusReason = "could not read nftables ruleset (run as root?): " + err.Error()
+		info.StatusReason = firewallReadFailReason("nftables", err)
 		return info, nil //nolint:nilerr // nft failure is carried in Status=unverified/StatusReason, not the error
 	}
 	parseNFTRuleset(out, info)
@@ -356,7 +374,11 @@ func parseNFTRuleset(out string, info *models.FirewallInfo) {
 					info.Chains[n-1].Policy = "drop"
 				}
 			}
-			if !inNonFilterBlock {
+			// A base-chain declaration (`type filter hook input priority 0;
+			// policy accept;`) is not a rule: `ufw disable` leaves the empty
+			// chains behind, which must not read as an active firewall.
+			isChainDecl := strings.HasPrefix(line, "type ") && strings.Contains(line, " hook ")
+			if !inNonFilterBlock && !isChainDecl {
 				info.TotalRules++
 			}
 		}
@@ -375,7 +397,7 @@ func collectIPTables(ctx context.Context, info *models.FirewallInfo) (*models.Fi
 		// iptables installed but the list read failed (non-root EPERM, most often) —
 		// flag it so the verdict reports "not verified" rather than a silent OK.
 		info.Status = "unverified"
-		info.StatusReason = "could not read iptables rules (run as root?): " + err.Error()
+		info.StatusReason = firewallReadFailReason("iptables", err)
 		return info, nil //nolint:nilerr // iptables failure is carried in Status=unverified/StatusReason, not the error
 	}
 	parseIPTList(out, info)
