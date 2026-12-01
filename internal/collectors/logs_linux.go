@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -850,6 +851,14 @@ func lookbackToSince(d time.Duration) string {
 // collectSeveritySummary reads error and warning counts from the journal
 // for the last hour using journalctl priority filters.
 // Priority levels: 0=emerg 1=alert 2=crit 3=err 4=warning
+// isOOMKillLine reports whether a lower-cased kernel log line records an OOM
+// kill (global or memory-cgroup): "out of memory: killed process N (name)".
+// The kernel's separate "oom-kill:constraint=..." summary line is NOT counted —
+// each kill prints both, so counting both would double the total.
+func isOOMKillLine(lower string) bool {
+	return strings.Contains(lower, "out of memory") && strings.Contains(lower, "kill")
+}
+
 func collectSeveritySummary(ctx context.Context, info *models.LogsInfo, lookback time.Duration) {
 	summaryCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
@@ -882,6 +891,18 @@ func collectSeveritySummary(ctx context.Context, info *models.LogsInfo, lookback
 				continue
 			}
 			info.ErrorCount++
+			// When /dev/kmsg is unreadable (unprivileged container, seccomp) the
+			// kernel-log OOM scan above never ran, but the same kernel messages
+			// reach the journal at err priority. Count them here so the OOM section
+			// agrees with the Errors section instead of printing "none" next to
+			// dozens of OOM-kill errors. Only when kmsg was unreadable: otherwise
+			// parseKmsg already counted them and this would double-count.
+			if info.KmsgUnreadable && isOOMKillLine(strings.ToLower(line)) {
+				info.OOMKills++
+				if proc := extractParenthesized(line); proc != "" && !slices.Contains(info.OOMProcesses, proc) {
+					info.OOMProcesses = append(info.OOMProcesses, proc)
+				}
+			}
 			// Extract message part (after host and unit) for deduplication
 			key := logMessageKey(line)
 			msgCounts[key]++

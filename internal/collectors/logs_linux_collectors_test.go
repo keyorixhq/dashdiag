@@ -1222,3 +1222,31 @@ func TestReadKmsgLive_DoesNotBlockOnQuietPollableFile(t *testing.T) {
 		t.Fatal("readKmsgLive blocked on a quiet pollable file (netpoller hang regression)")
 	}
 }
+
+// With /dev/kmsg unreadable (unprivileged container) the kernel OOM kills still
+// appear in the journal at err priority. The OOM section must count them, once
+// per kill (the "oom-kill:constraint" summary line is not a second kill).
+func TestCollectSeveritySummary_OOMFromJournalWhenKmsgUnreadable(t *testing.T) {
+	withFixtureSource(t, func(b *source.Bundle) {
+		b.PutCmd("journalctl", []string{"-p", "err", "--since", "1 hours ago", "--no-pager", "-q", "--output=short-iso"},
+			"2026-06-03T09:00:00+00:00 host kernel: oom-kill:constraint=CONSTRAINT_MEMCG,nodemask=(null)\n"+
+				"2026-06-03T09:00:00+00:00 host kernel: Memory cgroup out of memory: Killed process 4242 (stress) total-vm:1kB\n"+
+				"2026-06-03T09:01:00+00:00 host kernel: Memory cgroup out of memory: Killed process 4243 (stress) total-vm:1kB\n", 0)
+		b.PutCmd("journalctl", []string{"-p", "warning", "--since", "1 hours ago", "--no-pager", "-q", "--output=short"}, "", 0)
+	})
+	info := &models.LogsInfo{KmsgUnreadable: true}
+	collectSeveritySummary(context.Background(), info, time.Hour)
+	if info.OOMKills != 2 {
+		t.Errorf("OOMKills = %d, want 2 (two kills, summary line not counted)", info.OOMKills)
+	}
+	if len(info.OOMProcesses) != 1 || info.OOMProcesses[0] != "stress" {
+		t.Errorf("OOMProcesses = %v, want [stress]", info.OOMProcesses)
+	}
+
+	// kmsg readable: parseKmsg owns OOM counting, so the journal must not add to it.
+	info2 := &models.LogsInfo{KmsgUnreadable: false}
+	collectSeveritySummary(context.Background(), info2, time.Hour)
+	if info2.OOMKills != 0 {
+		t.Errorf("OOMKills = %d with readable kmsg, want 0 (no double counting)", info2.OOMKills)
+	}
+}

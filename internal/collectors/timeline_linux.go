@@ -432,6 +432,10 @@ var benignKernelErrs = []string{
 	// this at err when BPF LSM can't be used because securityfs isn't mounted. BPF
 	// LSM is optional and securityfs-absent is normal in a container — not a fault.
 	"bpf-lsm support not available",
+	// VMs and containers without vsock: systemd-ssh-generator probes for an
+	// AF_VSOCK socket at boot and logs err when the kernel lacks the family, then
+	// carries on ("ignoring"). One harmless line used to rank as six CRIT incidents.
+	"failed to create af_vsock socket",
 }
 
 // isBenignKernelErr reports whether a lowercased kernel message matches a known
