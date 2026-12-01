@@ -64,6 +64,9 @@ func printCron(info *models.CronInfo, mode output.OutputMode) {
 	// Daemon status
 	if info.DaemonActive {
 		printLine(mode, "ok", cronSectionDaemon, output.SanitizeControl(info.DaemonName)+" active")
+	} else if info.DefinedJobs > 0 {
+		printLine(mode, "warn", cronSectionDaemon,
+			fmt.Sprintf("cron daemon is stopped — %d cron job(s) defined in crontabs will not run", info.DefinedJobs))
 	} else if info.AnacronPresent {
 		printLine(mode, "info", cronSectionDaemon, "anacron only (no persistent cron daemon)")
 	} else if info.SystemdTimers > 0 {

@@ -247,3 +247,16 @@ func TestPrintDiffJSON(t *testing.T) {
 		t.Errorf("Disk entry missing from JSON diff: %s", buf.String())
 	}
 }
+
+// The label is the gap between the two compared snapshots, not time since now.
+func TestTimeAgoSince_UsesTheSecondSnapshot(t *testing.T) {
+	t.Parallel()
+	then := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	if got := timeAgoSince(then, then.Add(44*time.Minute)); got != "44 min ago" {
+		t.Errorf("timeAgoSince 44m gap = %q, want %q", got, "44 min ago")
+	}
+	// A clock-skewed "after" earlier than "before" must not go negative.
+	if got := timeAgoSince(then, then.Add(-time.Hour)); got != "1 min ago" {
+		t.Errorf("negative gap = %q, want %q", got, "1 min ago")
+	}
+}

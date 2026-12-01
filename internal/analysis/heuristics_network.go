@@ -624,6 +624,29 @@ func checkNetwork(net models.NetworkInfo) []models.Insight { //nolint:funlen,cyc
 			[]string{"to inspect: conntrack -C", "to inspect: cat /proc/sys/net/netfilter/nf_conntrack_count"},
 		))
 	}
+	out = append(out, checkInterfaceMTU(net)...)
+	return out
+}
+
+// minSaneMTU is the IPv6 minimum link MTU: an up, addressed interface below it
+// (classic misconfiguration: 576, the IPv4 minimum) fragments or drops ordinary
+// traffic. MTU 0 means unknown (older capture bundle) and is never flagged.
+const minSaneMTU = 1280
+
+func checkInterfaceMTU(net models.NetworkInfo) []models.Insight {
+	var out []models.Insight
+	for _, iface := range net.Interfaces {
+		if !iface.Up || iface.IP == "" || iface.MTU <= 0 || iface.MTU >= minSaneMTU || !looksLikeSafeToken(iface.Name) {
+			continue
+		}
+		out = append(out, insight("WARN", catNetwork,
+			fmt.Sprintf("%s MTU is %d (< %d) — large packets fragment or are dropped; typical Ethernet MTU is 1500", iface.Name, iface.MTU, minSaneMTU),
+			[]string{
+				"to inspect: ip link show " + iface.Name,
+				fmt.Sprintf("to fix: ip link set dev %s mtu 1500  (and persist it in the network config)", iface.Name),
+			},
+		))
+	}
 	return out
 }
 

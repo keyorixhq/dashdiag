@@ -116,6 +116,7 @@ func (c *NetworkCollector) Collect(ctx context.Context) (any, error) {
 			RxPackets: cnt.PacketsRecv,
 			TxPackets: cnt.PacketsSent,
 			SpeedMbps: speedMbps,
+			MTU:       iface.MTU,
 			IsUSB:     isUSB,
 			Driver:    driver,
 			WiFi:      collectWiFiInfo(iface.Name),

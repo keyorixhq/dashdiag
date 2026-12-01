@@ -12,6 +12,17 @@ import (
 func checkCron(c models.CronInfo) []models.Insight {
 	var out []models.Insight
 
+	if !c.DaemonActive && c.DefinedJobs > 0 {
+		// Same wording as `dsd cron` so the two surfaces agree.
+		out = append(out, insight("WARN", "Cron",
+			fmt.Sprintf("cron daemon is stopped — %d cron job(s) defined in crontabs will not run", c.DefinedJobs),
+			[]string{
+				"to start: systemctl enable --now cron  (or crond on RHEL/Fedora)",
+				"to inspect: ls /etc/cron.d /var/spool/cron",
+			},
+		))
+		return out
+	}
 	if !c.DaemonActive && c.AnacronPresent {
 		out = append(out, insight("INFO", "Cron",
 			"no persistent cron daemon — anacron only (jobs run when machine is up, not on exact schedule)",

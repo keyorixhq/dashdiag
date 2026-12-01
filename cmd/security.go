@@ -31,7 +31,7 @@ const (
 
 func init() {
 	rootCmd.AddCommand(securityCmd)
-	securityCmd.Flags().Bool("deep", false, "deep mode: include SUID binary scan (slow on large filesystems)")
+	securityCmd.Flags().Bool("deep", false, "deprecated no-op: the bounded SUID / world-writable scan always runs")
 	securityCmd.Flags().Bool(secKwSUID, false, "alias for --deep (deprecated)")
 	_ = securityCmd.Flags().MarkHidden(secKwSUID)
 	securityCmd.Flags().Bool("save-baseline", false, "save current security state as drift baseline")
@@ -73,13 +73,11 @@ func runSecurity(cmd *cobra.Command, _ []string) error {
 
 	saveBaseline, _ := cmd.Flags().GetBool("save-baseline")
 	drift, _ := cmd.Flags().GetBool("drift")
-	deepFlag, _ := cmd.Flags().GetBool("deep")
-	suidAlias, _ := cmd.Flags().GetBool(secKwSUID)
-	if saveBaseline || deepFlag || suidAlias {
-		// The SUID scan is skipped by Collect() to keep `dsd health` fast; run
-		// it only when explicitly requested or when persisting a baseline.
-		collectors.ScanSUIDBinaries(info)
-	}
+	// The SUID / world-writable scan is skipped by Collect() to keep `dsd health`
+	// fast, but `dsd security` always runs it: it is read-only and bounded (entry
+	// budget + depth cap), so a planted SUID binary or world-writable system file
+	// is no longer missed unless the operator knew to pass --deep.
+	collectors.ScanSUIDBinaries(info)
 	switch {
 	case saveBaseline:
 		return runSaveBaseline(info, mode)
