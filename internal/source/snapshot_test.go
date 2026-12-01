@@ -2,7 +2,9 @@ package source
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -230,8 +232,10 @@ func TestFromSnapshotWithLimits_EntryCountCapped(t *testing.T) {
 	}
 	gz := gzip.NewWriter(f)
 	tw := tar.NewWriter(gz)
-	for i := range 5 {
-		name := "hwsnap-host-x/f" + string(rune('a'+i)) + ".txt"
+	for range 5 {
+		// os-release.txt is a direct-copy name, so each entry yields a real file
+		// (an archive that yields nothing is now rejected as not-a-capture).
+		name := "hwsnap-host-x/os-release.txt"
 		if err := tw.WriteHeader(&tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: 0o644, Size: 1}); err != nil {
 			t.Fatalf("write header: %v", err)
 		}
@@ -272,7 +276,7 @@ func TestFromSnapshotWithLimits_TotalBytesCapped(t *testing.T) {
 	}
 	gz := gzip.NewWriter(f)
 	tw := tar.NewWriter(gz)
-	for _, name := range []string{"hwsnap-host-x/a.txt", "hwsnap-host-x/b.txt", "hwsnap-host-x/c.txt"} {
+	for _, name := range []string{"hwsnap-host-x/os-release.txt", "hwsnap-host-x/os-release.txt", "hwsnap-host-x/os-release.txt"} {
 		body := strings.Repeat("x", 100)
 		if err := tw.WriteHeader(&tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(body))}); err != nil {
 			t.Fatalf("write header: %v", err)
@@ -309,5 +313,27 @@ func TestIngestSnapshotFileNonDumptreeIgnored(t *testing.T) {
 	ingestSnapshotFile(b, "random-notes.txt", "just some free-form text\nwith multiple lines\n")
 	if len(b.files) != 0 {
 		t.Fatalf("expected no files ingested from non-dumptree content, got %d: %+v", len(b.files), b.files)
+	}
+}
+
+// A gzip tarball with unrelated content must be rejected, not ingested as an
+// empty bundle (which made `dsd diff` print "No changes detected").
+func TestFromSnapshot_NonCaptureTarballIsRejected(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "other.tar.gz")
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	body := []byte("hello\n")
+	if err := tw.WriteHeader(&tar.Header{Name: "notes.md", Mode: 0o644, Size: int64(len(body)), Typeflag: tar.TypeReg}); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = tw.Write(body)
+	_ = tw.Close()
+	_ = gz.Close()
+	if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := FromSnapshot(path); !errors.Is(err, ErrNoSnapshotContent) {
+		t.Errorf("FromSnapshot(non-capture tarball) err = %v, want ErrNoSnapshotContent", err)
 	}
 }

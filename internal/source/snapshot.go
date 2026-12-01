@@ -114,8 +114,21 @@ func fromSnapshotWithLimits(tarballPath string, maxEntries int, maxTotalBytes in
 		totalBytes += int64(len(data))
 		ingestSnapshotFile(b, base, string(data))
 	}
+	// A tarball that yields no files is not a hw-snapshot (nor a native capture —
+	// LoadTarball already rejected it). Returning an empty bundle made `dsd diff`
+	// and `dsd replay` run against nothing and print "No changes detected".
+	b.mu.RLock()
+	empty := len(b.files) == 0
+	b.mu.RUnlock()
+	if empty {
+		return nil, ErrNoSnapshotContent
+	}
 	return b, nil
 }
+
+// ErrNoSnapshotContent means the tarball is neither a native dsd capture nor a
+// hw-snapshot.sh dump: no replayable file was found in it.
+var ErrNoSnapshotContent = errors.New("source: tarball contains no dsd capture or hw-snapshot data (not a capture bundle)")
 
 func ingestSnapshotFile(b *Bundle, base, content string) {
 	if realPath, ok := directCopy[base]; ok {

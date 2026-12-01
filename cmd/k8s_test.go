@@ -113,6 +113,8 @@ func TestK8sPodNeedsAttention(t *testing.T) {
 		{"error status", models.K8sPodInfo{Status: "Error"}, true},
 		{"pending", models.K8sPodInfo{Status: "Pending"}, true},
 		{"oom killed", models.K8sPodInfo{Status: "OOMKilled"}, true},
+		{"image pull backoff", models.K8sPodInfo{Status: "ImagePullBackOff"}, true},
+		{"err image pull", models.K8sPodInfo{Status: "ErrImagePull"}, true},
 		{"high restarts", models.K8sPodInfo{Status: "Running", Ready: "1/1", Restarts: 10}, true},
 		{"below restart threshold", models.K8sPodInfo{Status: "Running", Ready: "1/1", Restarts: 9}, false},
 		// 0/1 Running = container reports Running but isn't actually ready —
