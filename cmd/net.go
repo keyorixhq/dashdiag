@@ -344,10 +344,18 @@ func printNetReport(info *models.NetworkInfo, mode output.OutputMode, elapsed ti
 
 	// Connectivity
 	fmt.Println("\nConnectivity")
-	printNetMetric("Gateway ping", info.GatewayPingMs, "ms", 50, 200, mode)
-	printNetMetric("Internet ping", info.InternetPingMs, "ms", 50, 200, mode)
-	printNetMetric("DNS resolution", info.DNSResolvesMs, "ms", analysis.DNSResolveWarnMs, analysis.DNSResolveCritMs, mode)
-	if info.JitterMs > 0 {
+	if info.ConnectivityProbeDisabled {
+		// The probe never ran (offline by default; --network enables it). Zero
+		// values here are "unset", not measurements — don't print "0.0 ms".
+		for _, label := range []string{"Gateway ping", "Internet ping", "DNS resolution"} {
+			fmt.Printf("  %s  %-24s not measured (offline; use --network)\n", netMark("info", mode), label+":")
+		}
+	} else {
+		printNetMetric("Gateway ping", info.GatewayPingMs, "ms", 50, 200, mode)
+		printNetMetric("Internet ping", info.InternetPingMs, "ms", 50, 200, mode)
+		printNetMetric("DNS resolution", info.DNSResolvesMs, "ms", analysis.DNSResolveWarnMs, analysis.DNSResolveCritMs, mode)
+	}
+	if info.JitterMs > 0 && !info.ConnectivityProbeDisabled {
 		printNetMetric("Jitter", info.JitterMs, "ms", 20, 50, mode)
 	}
 	// Packet loss is sampled from 2-3 pings; classify identically to dsd health

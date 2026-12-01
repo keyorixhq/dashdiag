@@ -671,3 +671,17 @@ func TestPrintNetReportPacketLossAndJitter(t *testing.T) {
 		t.Errorf("nonzero packet loss on both gateway and internet should be shown, got:\n%s", out)
 	}
 }
+
+// With the connectivity probe off (the default), zero ping/DNS values are
+// "unset": the report must say "not measured", never print "0.0 ms" as OK.
+func TestPrintNetReport_OfflineProbeIsNotMeasured(t *testing.T) {
+	out := captureStdout(t, func() {
+		printNetReport(&models.NetworkInfo{
+			PrimaryInterface: "eth0", ConnectivityProbeDisabled: true,
+			Interfaces: []models.InterfaceInfo{{Name: "eth0", IP: "10.0.0.5", Up: true}},
+		}, output.ModePlain, 0, platform.ContainerContext{}, cleanVerdict())
+	})
+	if !strings.Contains(out, "not measured") || strings.Contains(out, "0.0 ms") {
+		t.Errorf("offline probe must print 'not measured' and no 0.0 ms, got:\n%s", out)
+	}
+}
