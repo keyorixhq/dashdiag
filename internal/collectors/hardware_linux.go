@@ -274,6 +274,13 @@ func collectHwmonThermals(info *models.HardwareInfo) {
 			continue
 		}
 
+		device := ""
+		if sensorName == "nvme" || sensorName == "drivetemp" {
+			if target, err := readLink(filepath.Join(dir, "device")); err == nil && target != "" {
+				device = filepath.Base(target)
+			}
+		}
+
 		temps, _ := glob(filepath.Join(dir, "temp*_input"))
 		for _, tf := range temps {
 			val, err := readFile(tf) // #nosec G304
@@ -298,6 +305,7 @@ func collectHwmonThermals(info *models.HardwareInfo) {
 				Sensor: sensorName,
 				Label:  label,
 				TempC:  tempC,
+				Device: device,
 			})
 		}
 	}
