@@ -614,8 +614,12 @@ func checkNetwork(net models.NetworkInfo) []models.Insight { //nolint:funlen,cyc
 	}
 	out = append(out, deepTCPCounterInsights(net)...)
 	if net.ConntrackUsedPct >= 80 {
+		lowMax := ""
+		if net.ConntrackMax > 0 && net.ConntrackMax < lowConntrackMax {
+			lowMax = fmt.Sprintf(" (nf_conntrack_max is only %d)", net.ConntrackMax)
+		}
 		out = append(out, insight("CRIT", catNetwork,
-			fmt.Sprintf("conntrack table %.0f%% full — new connections will be dropped when full", net.ConntrackUsedPct),
+			fmt.Sprintf("conntrack table %.0f%% full%s — new connections will be dropped when full", net.ConntrackUsedPct, lowMax),
 			[]string{"to inspect: conntrack -C", "to inspect: cat /proc/sys/net/netfilter/nf_conntrack_count", "to fix: sysctl -w net.netfilter.nf_conntrack_max=262144"},
 		))
 	} else if net.ConntrackUsedPct >= 60 {
@@ -625,6 +629,7 @@ func checkNetwork(net models.NetworkInfo) []models.Insight { //nolint:funlen,cyc
 		))
 	}
 	out = append(out, checkInterfaceMTU(net)...)
+	out = append(out, checkLinkAndLoss(net)...)
 	return out
 }
 

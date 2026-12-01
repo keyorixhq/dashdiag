@@ -97,6 +97,7 @@ func (c *NetworkCollector) Collect(ctx context.Context) (any, error) {
 		}
 		cnt := counterMap[iface.Name]
 		isUSB, driver := readIfaceUSB(iface.Name)
+		carrier, carrierKnown, physical := readIfaceCarrier(iface.Name)
 		// macOS: override with networksetup detection
 		if portName, ok := darwinUSB[iface.Name]; ok {
 			isUSB = true
@@ -105,21 +106,32 @@ func (c *NetworkCollector) Collect(ctx context.Context) (any, error) {
 			}
 		}
 		result.Interfaces = append(result.Interfaces, models.InterfaceInfo{
-			Name:      iface.Name,
-			Up:        up,
-			IP:        ip,
-			RxDrops:   cnt.Dropin,
-			TxDrops:   cnt.Dropout,
-			RxErrors:  cnt.Errin,
-			TxErrors:  cnt.Errout,
-			RxPackets: cnt.PacketsRecv,
-			TxPackets: cnt.PacketsSent,
-			SpeedMbps: readIfaceSpeed(iface.Name),
-			MTU:       iface.MTU,
-			IsUSB:     isUSB,
-			Driver:    driver,
-			WiFi:      collectWiFiInfo(iface.Name),
+			Name:           iface.Name,
+			Up:             up,
+			IP:             ip,
+			RxDrops:        cnt.Dropin,
+			TxDrops:        cnt.Dropout,
+			RxErrors:       cnt.Errin,
+			TxErrors:       cnt.Errout,
+			RxPackets:      cnt.PacketsRecv,
+			TxPackets:      cnt.PacketsSent,
+			SpeedMbps:      readIfaceSpeed(iface.Name),
+			MTU:            iface.MTU,
+			CarrierChanges: carrier,
+			CarrierKnown:   carrierKnown,
+			Physical:       physical,
+			IsUSB:          isUSB,
+			Driver:         driver,
+			WiFi:           collectWiFiInfo(iface.Name),
 		})
+	}
+
+	// Uptime lets the carrier-flap heuristic judge changes-per-day, not a raw
+	// since-boot count (also set by the deep collector).
+	if up, err := readFile("/proc/uptime"); err == nil {
+		if f := strings.Fields(string(up)); len(f) > 0 {
+			result.UptimeSec = parseFloat(f[0])
+		}
 	}
 
 	route := detectDefaultGateway(ctx)
@@ -823,6 +835,27 @@ func readIfaceSpeedDarwin(name string) int {
 		}
 	}
 	return 0
+}
+
+// readIfaceCarrier reads /sys/class/net/<name>/carrier_changes (link up/down
+// transitions since boot) and whether the interface is backed by a physical
+// device (a /device symlink exists; bridges, veth, tun and bonds have none).
+func readIfaceCarrier(name string) (changes uint64, known, physical bool) {
+	if runtime.GOOS == nqOSDarwin {
+		return 0, false, false
+	}
+	if _, err := readLink(nqSysClassNet + name + "/device"); err == nil {
+		physical = true
+	}
+	data, err := readFile(nqSysClassNet + name + "/carrier_changes") // #nosec G304
+	if err != nil {
+		return 0, false, physical
+	}
+	n, err := strconv.ParseUint(strings.TrimSpace(string(data)), 10, 64)
+	if err != nil {
+		return 0, false, physical
+	}
+	return n, true, physical
 }
 
 // readIfaceUSB returns true when the network interface is USB-attached.

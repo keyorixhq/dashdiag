@@ -140,6 +140,11 @@ func parseTCPCounters(info *models.NetworkInfo) {
 							info.TimeWaitCount = n
 						}
 					}
+					if f == "inuse" && i+1 < len(fields) {
+						if n, err := strconv.Atoi(fields[i+1]); err == nil {
+							info.TCPInUse = n
+						}
+					}
 				}
 			}
 		}
@@ -198,6 +203,18 @@ func parseTCPCounters(info *models.NetworkInfo) {
 		}
 	}
 
+	// net.ipv4.ip_local_port_range: "low high"; a narrow range caps outbound
+	// connections regardless of socket buffers.
+	if pr, err := readFile("/proc/sys/net/ipv4/ip_local_port_range"); err == nil {
+		if f := strings.Fields(string(pr)); len(f) == 2 {
+			lo, e1 := strconv.Atoi(f[0])
+			hi, e2 := strconv.Atoi(f[1])
+			if e1 == nil && e2 == nil && hi >= lo {
+				info.EphemeralPortLow, info.EphemeralPortHigh = lo, hi
+			}
+		}
+	}
+
 	// /proc/sys/net/netfilter/nf_conntrack_{count,max} — optional, needs nf_conntrack module
 	countData, err1 := readFile("/proc/sys/net/netfilter/nf_conntrack_count")
 	maxData, err2 := readFile("/proc/sys/net/netfilter/nf_conntrack_max")
@@ -205,6 +222,7 @@ func parseTCPCounters(info *models.NetworkInfo) {
 		count, _ := strconv.Atoi(strings.TrimSpace(string(countData)))
 		maxConn, _ := strconv.Atoi(strings.TrimSpace(string(maxData)))
 		if maxConn > 0 {
+			info.ConntrackMax = maxConn
 			info.ConntrackUsedPct = float64(count) / float64(maxConn) * 100
 		}
 	}
