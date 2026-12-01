@@ -7,6 +7,7 @@ import (
 
 	"github.com/keyorixhq/dashdiag/internal/models"
 	"github.com/keyorixhq/dashdiag/internal/output"
+	"github.com/keyorixhq/dashdiag/internal/render"
 )
 
 func TestPVETaskErrorCritTypes(t *testing.T) {
@@ -235,5 +236,33 @@ func TestCountPVECritical(t *testing.T) {
 	}
 	if got := countPVECritical(&models.PVEInfo{Storages: []models.PVEStorage{{Name: "l", Active: true, UsedPct: 82}}}); got != 0 {
 		t.Errorf("WARN-only storage counted as critical: %d", got)
+	}
+}
+
+func TestCountPVECritical_APIUnreachable(t *testing.T) {
+	t.Parallel()
+	if got := countPVECritical(&models.PVEInfo{IsPVE: true}); got != 1 {
+		t.Errorf("unreachable API counted %d critical, want 1", got)
+	}
+}
+
+func TestPrintPVEReport_SummarySeverity(t *testing.T) {
+	// No t.Parallel(): captureStdout swaps the shared os.Stdout.
+	crit := &models.PVEInfo{IsPVE: true, NeedsRoot: false, APIReachable: false}
+	out := captureStdout(t, func() {
+		printPVEReport(crit, false, 0, output.ModePlain, render.VerdictInfo{})
+	})
+	if !strings.Contains(out, "1 critical") {
+		t.Errorf("summary missing critical count:\n%s", out)
+	}
+	warn := &models.PVEInfo{
+		APIReachable: true,
+		Storages:     []models.PVEStorage{{Name: "l", Active: true, UsedPct: 82}},
+	}
+	out = captureStdout(t, func() {
+		printPVEReport(warn, false, 0, output.ModePlain, render.VerdictInfo{})
+	})
+	if !strings.Contains(out, "concern(s) found") || strings.Contains(out, "critical") {
+		t.Errorf("WARN-only summary wrong:\n%s", out)
 	}
 }
