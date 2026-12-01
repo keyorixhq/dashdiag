@@ -455,13 +455,13 @@ func TestCollectEDAC_CounterReadFails(t *testing.T) {
 
 func TestCollectCPU_X86(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutFile("/proc/cpuinfo", []byte("processor\t: 0\nmodel name\t: Xeon Gold 6230\ncpu cores\t: 4\ncpu MHz\t: 2100.500\n"))
+		b.PutFile("/proc/cpuinfo", []byte("processor\t: 0\nmodel name\t: Xeon Gold 6230\ncpu cores\t: 4\ncpu MHz\t: 2100.500\n\nprocessor\t: 1\nmodel name\t: Xeon Gold 6230\ncpu cores\t: 4\n\nprocessor\t: 2\nmodel name\t: Xeon Gold 6230\ncpu cores\t: 4\n\nprocessor\t: 3\nmodel name\t: Xeon Gold 6230\ncpu cores\t: 4\n"))
 		b.PutFile("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq", []byte("3900000\n"))
 		b.PutFile("/proc/loadavg", []byte("2.0 1.0 0.5 1/300 999\n"))
 	})
 	info := &models.HardwareInfo{}
 	collectCPU(info)
-	if info.CPU.Model != "Xeon Gold 6230" || info.CPU.Cores != 4 || info.CPU.Threads != 1 {
+	if info.CPU.Model != "Xeon Gold 6230" || info.CPU.Cores != 4 || info.CPU.Threads != 4 {
 		t.Errorf("CPU = %+v, unexpected", info.CPU)
 	}
 	if info.CPU.FreqMHz != 2100.5 {
@@ -470,8 +470,8 @@ func TestCollectCPU_X86(t *testing.T) {
 	if info.CPU.MaxFreqMHz != 3900 {
 		t.Errorf("MaxFreqMHz = %v, want 3900", info.CPU.MaxFreqMHz)
 	}
-	if info.CPU.LoadPct != 200 {
-		t.Errorf("LoadPct = %v, want 200 (load1=2.0 / 1 thread * 100)", info.CPU.LoadPct)
+	if info.CPU.LoadPct != 50 {
+		t.Errorf("LoadPct = %v, want 50 (load1=2.0 / 4 threads * 100)", info.CPU.LoadPct)
 	}
 }
 

@@ -54,6 +54,7 @@ func collectPhysicalDrives() []models.PhysicalDrive {
 		"btrfs": true, "f2fs": true, "swap": true, "zfs": true,
 	}
 
+	inContainer := ContainerContextViaSource().InContainer
 	seen := make(map[string]bool)
 	var drives []models.PhysicalDrive
 
@@ -102,7 +103,12 @@ func collectPhysicalDrives() []models.PhysicalDrive {
 		// (stable JSON across runs/replays — TRIAGE Section I).
 		sort.Strings(mounts)
 		// Unmounted NVMe on dual-boot → likely Windows
-		if len(mounts) == 0 && !hasLinux && isNVMe {
+		if len(mounts) == 0 && inContainer {
+			// /proc/partitions is not namespaced: a container sees the host's disks.
+			// An unmounted one is simply not this container's to use (and certainly
+			// not evidence of a dual-boot Windows install).
+			mounts = append(mounts, "not mounted (host device, not used by this container)")
+		} else if len(mounts) == 0 && !hasLinux && isNVMe {
 			mounts = append(mounts, "not mounted (Windows/other OS)")
 		} else if len(mounts) == 0 {
 			mounts = append(mounts, "not mounted")
