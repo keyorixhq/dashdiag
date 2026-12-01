@@ -113,3 +113,16 @@ func TestComputeSysctlDrift(t *testing.T) {
 		t.Errorf("missing Sysctl check should yield nil drift, got %+v", d)
 	}
 }
+
+// uptime_seconds is collection-time metadata; two runs always differ, so it must
+// never be listed as kernel-parameter drift.
+func TestComputeSysctlDrift_IgnoresUptime(t *testing.T) {
+	mk := func(s models.SysctlInfo) *Snapshot {
+		return &Snapshot{Checks: []CheckResult{{Name: "Sysctl", Raw: s}}}
+	}
+	golden := mk(models.SysctlInfo{VMSwappiness: 10, UptimeSeconds: 100})
+	current := mk(models.SysctlInfo{VMSwappiness: 10, UptimeSeconds: 9000})
+	if d := ComputeSysctlDrift(golden, current); len(d) != 0 {
+		t.Errorf("uptime_seconds must not count as drift, got %+v", d)
+	}
+}

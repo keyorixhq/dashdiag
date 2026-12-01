@@ -707,8 +707,8 @@ func collectPVETaskErrors(ctx context.Context) (errsOut []models.PVETaskError, v
 		if t.StartTime < cutoff {
 			continue
 		}
-		exitOK := t.ExitStatus == "" || t.ExitStatus == "OK" || t.Status == pveValRunning
-		if exitOK {
+		msg, failed := pveTaskFailure(t.ExitStatus, t.Status)
+		if !failed {
 			continue
 		}
 		startAt := ""
@@ -719,10 +719,27 @@ func collectPVETaskErrors(ctx context.Context) (errsOut []models.PVETaskError, v
 			Type:    t.Type,
 			VMID:    t.ID,
 			StartAt: startAt,
-			Msg:     t.ExitStatus,
+			Msg:     msg,
 		})
 	}
 	return errs, true
+}
+
+// pveTaskFailure classifies a task-list entry. The task list reports the
+// outcome in "status" ("OK", or the error text such as "start failed: QEMU
+// exited with code 1" / "job errors"); "exitstatus" is only filled by some
+// endpoints. Reading only exitstatus made every finished task look clean, so
+// failed VM starts and vzdump errors were never counted. Any outcome other than
+// empty, "OK" or "running" is a failure.
+func pveTaskFailure(exitStatus, status string) (msg string, failed bool) {
+	outcome := exitStatus
+	if outcome == "" {
+		outcome = status
+	}
+	if outcome == "" || outcome == "OK" || outcome == pveValRunning || status == pveValRunning {
+		return "", false
+	}
+	return outcome, true
 }
 
 // collectPVEBridges reads the node network config and returns one entry per

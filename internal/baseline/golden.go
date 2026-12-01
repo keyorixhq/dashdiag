@@ -126,10 +126,11 @@ func ComputeSysctlDrift(golden, current *Snapshot) []DriftEntry {
 
 	// Fields excluded from drift detection — change too frequently or are OS-specific
 	skip := map[string]bool{
-		"pid_count":     true, // changes every run
-		"status":        true, // metadata, not a tunable
-		"status_reason": true,
-		"workload":      true,
+		"pid_count":      true, // changes every run
+		"uptime_seconds": true, // collection-time metadata (/proc/uptime), not a tunable
+		"status":         true, // metadata, not a tunable
+		"status_reason":  true,
+		"workload":       true,
 	}
 
 	var drift []DriftEntry
