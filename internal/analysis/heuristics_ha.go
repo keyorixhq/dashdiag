@@ -21,7 +21,8 @@ func checkHA(d models.HAInfo) []models.Insight {
 		return nil
 	}
 	if !d.Running {
-		return []models.Insight{insight("WARN", haCatHACluster,
+		// INFO: installed-but-stopped is the normal state of a standalone node.
+		return []models.Insight{insight("INFO", haCatHACluster,
 			"Pacemaker/Corosync is installed but not running — this node is not an active cluster member",
 			[]string{"to inspect: systemctl status corosync pacemaker", "to start: systemctl start corosync pacemaker"})}
 	}
