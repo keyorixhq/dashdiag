@@ -28,6 +28,11 @@ type procCPUInfo struct {
 func parseProcCPUInfo(data string) procCPUInfo {
 	var info procCPUInfo
 	coresSet := false
+	// "cpu cores" is the core count of ONE package. On multi-socket x86 the
+	// machine total is the sum over distinct "physical id" values, so track the
+	// per-package value and add it once per package.
+	curPkg := ""
+	pkgCores := map[string]int{}
 
 	for line := range strings.SplitSeq(data, "\n") {
 		line = strings.TrimSpace(line)
@@ -45,11 +50,16 @@ func parseProcCPUInfo(data string) procCPUInfo {
 			if info.model == "" {
 				info.model = val
 			}
+		case "physical id": // x86: package (socket) of the current logical CPU
+			curPkg = val
 		case "cpu cores": // x86
-			if !coresSet {
-				if n, err := strconv.Atoi(val); err == nil {
+			if n, err := strconv.Atoi(val); err == nil {
+				if !coresSet {
 					info.cores = n
 					coresSet = true
+				}
+				if _, seen := pkgCores[curPkg]; !seen {
+					pkgCores[curPkg] = n
 				}
 			}
 		case "cpu MHz": // x86
@@ -73,6 +83,14 @@ func parseProcCPUInfo(data string) procCPUInfo {
 				info.features = val
 			}
 		}
+	}
+
+	if len(pkgCores) > 1 {
+		total := 0
+		for _, n := range pkgCores {
+			total += n
+		}
+		info.cores = total
 	}
 
 	// ARM: prefer the Hardware field, else a vendor (+ core) description.
