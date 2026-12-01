@@ -326,3 +326,16 @@ func TestPrintHardwareReportNICs(t *testing.T) {
 		t.Errorf("NIC speed and driver should be shown, got:\n%s", speedAndDriver)
 	}
 }
+
+// Cloud VMs report 0 MT/s for DIMM speed; "@ 0 MT/s" would read as a measurement.
+func TestPrintHardwareReportMemorySlotUnknownSpeed(t *testing.T) {
+	out := captureStdout(t, func() {
+		printHardwareReport(&models.HardwareInfo{Memory: models.HardwareMemory{
+			TotalGB: 8,
+			Slots:   []models.MemorySlot{{Locator: "DIMM 0", SizeGB: 8, Type: "RAM", SpeedMT: 0}},
+		}}, output.ModePlain, 0)
+	})
+	if strings.Contains(out, "0 MT/s") || !strings.Contains(out, "speed unknown") {
+		t.Errorf("a zero DIMM speed must read 'speed unknown', got:\n%s", out)
+	}
+}

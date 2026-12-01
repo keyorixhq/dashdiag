@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/keyorixhq/dashdiag/internal/analysis"
 	"github.com/keyorixhq/dashdiag/internal/collectors"
 	"github.com/keyorixhq/dashdiag/internal/drilldown"
 	"github.com/keyorixhq/dashdiag/internal/models"
@@ -173,7 +174,13 @@ func printCPUReport(ctx context.Context, d cpuReportData, mode output.OutputMode
 			cpuLine(cpuIcon(cpu.IOwaitPct, 10, 25, mode), "IOWait:", fmt.Sprintf("%.1f%%", cpu.IOwaitPct))
 		}
 		if cpu.StealPct > 0.1 {
-			cpuLine(cpuIcon(cpu.StealPct, 5, 15, mode), "Steal:", fmt.Sprintf("%.1f%%  <- hypervisor over-provisioned?", cpu.StealPct))
+			// The "over-provisioned?" hint belongs to a WARN/CRIT reading only; on an
+			// OK line (a shared vCPU at 1%) it reads as an accusation.
+			hint := ""
+			if cpu.StealPct >= analysis.CPUStealWarnPct {
+				hint = "  <- hypervisor over-provisioned?"
+			}
+			cpuLine(cpuIcon(cpu.StealPct, analysis.CPUStealWarnPct, analysis.CPUStealCritPct, mode), "Steal:", fmt.Sprintf("%.1f%%%s", cpu.StealPct, hint))
 		}
 	}
 
