@@ -96,7 +96,6 @@ func (c *NetworkCollector) Collect(ctx context.Context) (any, error) {
 			ip = firstGlobalIPv6(iface.Addrs)
 		}
 		cnt := counterMap[iface.Name]
-		speedMbps := readIfaceSpeed(iface.Name)
 		isUSB, driver := readIfaceUSB(iface.Name)
 		// macOS: override with networksetup detection
 		if portName, ok := darwinUSB[iface.Name]; ok {
@@ -115,7 +114,7 @@ func (c *NetworkCollector) Collect(ctx context.Context) (any, error) {
 			TxErrors:  cnt.Errout,
 			RxPackets: cnt.PacketsRecv,
 			TxPackets: cnt.PacketsSent,
-			SpeedMbps: speedMbps,
+			SpeedMbps: readIfaceSpeed(iface.Name),
 			MTU:       iface.MTU,
 			IsUSB:     isUSB,
 			Driver:    driver,
