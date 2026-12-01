@@ -24,35 +24,13 @@ const (
 // /sys/block/*/queue/rotational, and /proc/mounts. Replaces the renderer-side
 // diskEnumeratePhysical() with a collector-side version that populates the model.
 func collectPhysicalDrives() []models.PhysicalDrive {
-	mountsByDev := make(map[string][]string)
-	fstypeByDev := make(map[string]string)
-	if data, err := readFile("/proc/mounts"); err == nil { // #nosec G304
-		for _, line := range strings.Split(string(data), "\n") {
-			fields := strings.Fields(line)
-			if len(fields) < 3 {
-				continue
-			}
-			dev := filepath.Base(fields[0])
-			mnt := fields[1]
-			fstype := fields[2]
-			if mnt != "none" && !strings.HasPrefix(mnt, "/run/netns") {
-				mountsByDev[dev] = append(mountsByDev[dev], mnt)
-				fstypeByDev[dev] = fstype
-			}
-		}
-	}
+	mountsByDev, fstypeByDev := readMountMaps()
 
 	f, err := openFile("/proc/partitions") // #nosec G304
 	if err != nil {
 		return nil
 	}
 	defer f.Close() //nolint:errcheck
-
-	windowsFS := map[string]bool{"ntfs": true, "vfat": true, "exfat": true}
-	linuxFS := map[string]bool{
-		"xfs": true, "ext4": true, "ext3": true, "ext2": true,
-		"btrfs": true, "f2fs": true, "swap": true, "zfs": true,
-	}
 
 	seen := make(map[string]bool)
 	var drives []models.PhysicalDrive
@@ -77,7 +55,6 @@ func collectPhysicalDrives() []models.PhysicalDrive {
 		}
 		seen[name] = true
 
-		sizeGB := diskSizeGB(name)
 		model := diskModel(name)
 		driveType := diskDetectType(name)
 		if driveType == models.DriveTypeHDD && isVirtualDisk(models.PhysicalDrive{Name: name, Model: model}) {
@@ -87,43 +64,12 @@ func collectPhysicalDrives() []models.PhysicalDrive {
 			driveType = models.DriveTypeSSD
 		}
 
-		var mounts []string
-		hasLinux := false
-		for dev, devMounts := range mountsByDev {
-			if !strings.HasPrefix(dev, name) {
-				continue
-			}
-			for _, m := range devMounts {
-				mounts = append(mounts, dev+"->"+m)
-			}
-			fs := fstypeByDev[dev]
-			if linuxFS[fs] {
-				hasLinux = true
-			}
-			if windowsFS[fs] && !linuxFS[fs] {
-				_ = hasLinux // will stay false
-			}
-		}
-		// mounts is built by ranging a map, so sort for deterministic output
-		// (stable JSON across runs/replays — TRIAGE Section I).
-		sort.Strings(mounts)
-		// Unmounted NVMe on dual-boot → likely Windows
-		if holders := diskHolders(name); len(mounts) == 0 && len(holders) > 0 {
-			// A member of an md/LVM/device-mapper stack is in use even though it has
-			// no mount of its own; calling it "Windows/other OS" is wrong.
-			mounts = append(mounts, "in use by "+strings.Join(holders, ", "))
-		} else if len(mounts) == 0 && !hasLinux && isNVMe {
-			mounts = append(mounts, "not mounted (Windows/other OS)")
-		} else if len(mounts) == 0 {
-			mounts = append(mounts, "not mounted")
-		}
-
 		drives = append(drives, models.PhysicalDrive{
 			Name:   name,
-			SizeGB: sizeGB,
+			SizeGB: diskSizeGB(name),
 			Type:   driveType,
 			Model:  model,
-			Mounts: mounts,
+			Mounts: driveMounts(name, isNVMe, mountsByDev, fstypeByDev),
 		})
 	}
 	if err := scanner.Err(); err != nil {
@@ -134,6 +80,66 @@ func collectPhysicalDrives() []models.PhysicalDrive {
 	// has proven non-deterministic on some hosts).
 	sort.Slice(drives, func(i, j int) bool { return drives[i].Name < drives[j].Name })
 	return drives
+}
+
+// readMountMaps indexes /proc/mounts by device basename: mount points and fstype.
+func readMountMaps() (mountsByDev map[string][]string, fstypeByDev map[string]string) {
+	mountsByDev = make(map[string][]string)
+	fstypeByDev = make(map[string]string)
+	data, err := readFile("/proc/mounts") // #nosec G304
+	if err != nil {
+		return mountsByDev, fstypeByDev
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 3 {
+			continue
+		}
+		dev := filepath.Base(fields[0])
+		mnt := fields[1]
+		if mnt != "none" && !strings.HasPrefix(mnt, "/run/netns") {
+			mountsByDev[dev] = append(mountsByDev[dev], mnt)
+			fstypeByDev[dev] = fields[2]
+		}
+	}
+	return mountsByDev, fstypeByDev
+}
+
+// driveMounts describes where a disk (or its partitions) is mounted or used.
+func driveMounts(name string, isNVMe bool, mountsByDev map[string][]string, fstypeByDev map[string]string) []string {
+	linuxFS := map[string]bool{
+		"xfs": true, "ext4": true, "ext3": true, "ext2": true,
+		"btrfs": true, "f2fs": true, "swap": true, "zfs": true,
+	}
+	var mounts []string
+	hasLinux := false
+	for dev, devMounts := range mountsByDev {
+		if !strings.HasPrefix(dev, name) {
+			continue
+		}
+		for _, m := range devMounts {
+			mounts = append(mounts, dev+"->"+m)
+		}
+		if linuxFS[fstypeByDev[dev]] {
+			hasLinux = true
+		}
+	}
+	// mounts is built by ranging a map, so sort for deterministic output
+	// (stable JSON across runs/replays — TRIAGE Section I).
+	sort.Strings(mounts)
+	if len(mounts) > 0 {
+		return mounts
+	}
+	// A member of an md/LVM/device-mapper stack is in use even though it has
+	// no mount of its own; calling it "Windows/other OS" is wrong.
+	if holders := diskHolders(name); len(holders) > 0 {
+		return []string{"in use by " + strings.Join(holders, ", ")}
+	}
+	// Unmounted NVMe on dual-boot → likely Windows
+	if !hasLinux && isNVMe {
+		return []string{"not mounted (Windows/other OS)"}
+	}
+	return []string{"not mounted"}
 }
 
 // diskHolders lists the kernel devices stacked on top of a disk (md0, dm-0, ...),
