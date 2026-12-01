@@ -70,12 +70,6 @@ func collectPhysicalDrives() []models.PhysicalDrive {
 	}
 	defer f.Close() //nolint:errcheck
 
-	windowsFS := map[string]bool{"ntfs": true, "vfat": true, "exfat": true}
-	linuxFS := map[string]bool{
-		"xfs": true, "ext4": true, "ext3": true, "ext2": true,
-		"btrfs": true, "f2fs": true, "swap": true, "zfs": true,
-	}
-
 	inContainer := ContainerContextViaSource().InContainer
 	seen := make(map[string]bool)
 	var drives []models.PhysicalDrive
@@ -100,41 +94,21 @@ func collectPhysicalDrives() []models.PhysicalDrive {
 		}
 		seen[name] = true
 
-		driveType := diskDetectType(name)
-		sizeGB := diskSizeGB(name)
 		model := diskModel(name)
-
-		var mounts []string
-		hasLinux := false
-		for dev, devMounts := range mountsByDev {
-			if !strings.HasPrefix(dev, name) {
-				continue
-			}
-			for _, m := range devMounts {
-				mounts = append(mounts, dev+"->"+m)
-			}
-			fs := fstypeByDev[dev]
-			if linuxFS[fs] {
-				hasLinux = true
-			}
-			if windowsFS[fs] && !linuxFS[fs] {
-				_ = hasLinux // will stay false
-			}
-		}
-		// mounts is built by ranging a map, so sort for deterministic output
-		// (stable JSON across runs/replays — TRIAGE Section I).
-		sort.Strings(mounts)
-		// Unmounted NVMe on dual-boot → likely Windows
-		if len(mounts) == 0 {
-			mounts = append(mounts, unmountedLabel(inContainer, hasLinux, isNVMe))
+		driveType := diskDetectType(name)
+		if driveType == models.DriveTypeHDD && isVirtualDisk(models.PhysicalDrive{Name: name, Model: model}) {
+			// Emulated controllers (QEMU HARDDISK, VMware Virtual S, ...) report
+			// rotational=1 regardless of the backing store, so "HDD" is a claim the
+			// guest cannot make; avoid HDD-only latency thresholds on them.
+			driveType = models.DriveTypeSSD
 		}
 
 		drives = append(drives, models.PhysicalDrive{
 			Name:   name,
-			SizeGB: sizeGB,
+			SizeGB: diskSizeGB(name),
 			Type:   driveType,
 			Model:  model,
-			Mounts: mounts,
+			Mounts: driveMounts(name, isNVMe, inContainer, mountsByDev, fstypeByDev),
 		})
 	}
 	if err := scanner.Err(); err != nil {
@@ -145,6 +119,71 @@ func collectPhysicalDrives() []models.PhysicalDrive {
 	// has proven non-deterministic on some hosts).
 	sort.Slice(drives, func(i, j int) bool { return drives[i].Name < drives[j].Name })
 	return drives
+}
+
+// driveMounts describes where a disk (or its partitions) is mounted or used.
+func driveMounts(name string, isNVMe, inContainer bool, mountsByDev map[string][]string, fstypeByDev map[string]string) []string {
+	linuxFS := map[string]bool{
+		"xfs": true, "ext4": true, "ext3": true, "ext2": true,
+		"btrfs": true, "f2fs": true, "swap": true, "zfs": true,
+	}
+	var mounts []string
+	hasLinux := false
+	for dev, devMounts := range mountsByDev {
+		if !strings.HasPrefix(dev, name) {
+			continue
+		}
+		for _, m := range devMounts {
+			mounts = append(mounts, dev+"->"+m)
+		}
+		if linuxFS[fstypeByDev[dev]] {
+			hasLinux = true
+		}
+	}
+	// mounts is built by ranging a map, so sort for deterministic output
+	// (stable JSON across runs/replays — TRIAGE Section I).
+	sort.Strings(mounts)
+	if len(mounts) > 0 {
+		return mounts
+	}
+	// A member of an md/LVM/device-mapper stack is in use even though it has
+	// no mount of its own; calling it "Windows/other OS" is wrong. Skipped in a
+	// container: /sys is not namespaced, so the holders belong to the host.
+	if !inContainer {
+		if holders := diskHolders(name); len(holders) > 0 {
+			return []string{"in use by " + strings.Join(holders, ", ")}
+		}
+	}
+	return []string{unmountedLabel(inContainer, hasLinux, isNVMe)}
+}
+
+// diskHolders lists the kernel devices stacked on top of a disk (md0, dm-0, ...),
+// from /sys/block/<disk>/holders and the holders of its partitions.
+func diskHolders(name string) []string {
+	var out []string
+	seen := map[string]bool{}
+	dirs := []string{filepath.Join(diskSysBlock, name, "holders")}
+	if parts, err := readDirNames(filepath.Join(diskSysBlock, name)); err == nil {
+		for _, p := range parts {
+			if strings.HasPrefix(p, name) {
+				dirs = append(dirs, filepath.Join(diskSysBlock, name, p, "holders"))
+			}
+		}
+	}
+	for _, d := range dirs {
+		names, err := readDirNames(d)
+		if err != nil {
+			continue
+		}
+		for _, h := range names {
+			if !seen[h] {
+				seen[h] = true
+				out = append(out, h)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // diskDetectType returns NVMe, SSD, or HDD based on device name / sysfs rotational.

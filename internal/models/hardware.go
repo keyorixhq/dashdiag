@@ -49,6 +49,15 @@ type HardwareThermal struct {
 	Sensor string `json:"sensor"`
 	Label  string `json:"label"`
 	TempC  int    `json:"temp_c"`
+	// Device names the device a drive sensor belongs to (e.g. "nvme0"), taken
+	// from the hwmon "device" link. Empty for CPU sensors or when unreadable.
+	Device string `json:"device,omitempty"`
+}
+
+// IsDriveSensor reports whether the sensor measures a storage device rather
+// than a CPU package/core (NVMe "Composite", SATA drivetemp).
+func (t HardwareThermal) IsDriveSensor() bool {
+	return t.Sensor == "nvme" || t.Sensor == "drivetemp"
 }
 
 // MemorySlot holds info about a single RAM slot from dmidecode.

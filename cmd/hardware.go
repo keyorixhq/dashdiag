@@ -250,26 +250,45 @@ func printHardwareDrivesSection(info *models.HardwareInfo, mode output.OutputMod
 
 // printHardwareThermalsSection prints the CPU Thermals section.
 func printHardwareThermalsSection(info *models.HardwareInfo, mode output.OutputMode) {
-	// ── CPU Thermals ──────────────────────────────────────────────────────────
-	if len(info.Thermals) > 0 {
-		fmt.Println(render.StyleBold.Render("CPU Thermals"))
-		for _, t := range info.Thermals {
-			// A sensor reporting the 0-Kelvin sentinel (-273°C) or otherwise out of a
-			// plausible range isn't measuring — common on virtual/cloud hwmon (e.g.
-			// AWS EBS NVMe "Composite" returns 0 K). Don't render it as a healthy
-			// "✅ -273°C" (a green check on an impossible reading); show it as
-			// unreported. Shared plausibility logic (see analysis/temp.go).
-			if !analysis.TempPlausible(float64(t.TempC), analysis.TempCeilSilicon) {
-				fmt.Printf("  %-14s %s  not reported  (%s)\n",
-					output.SanitizeControl(t.Label)+":", output.StatusIcon("info", mode), output.SanitizeControl(t.Sensor))
-				continue
-			}
-			level, note := coreThermalLevel(t.TempC, info.CPU.LoadPct)
-			fmt.Printf("  %-14s %s  %d°C%s  (%s)\n",
-				output.SanitizeControl(t.Label)+":", output.StatusIcon(level, mode), t.TempC, note, output.SanitizeControl(t.Sensor))
+	// CPU sensors and drive sensors (NVMe Composite, drivetemp) are separate
+	// groups: an NVMe "Composite" under "CPU Thermals" reads as a CPU temperature.
+	var cpu, drives []models.HardwareThermal
+	for _, t := range info.Thermals {
+		if t.IsDriveSensor() {
+			drives = append(drives, t)
+		} else {
+			cpu = append(cpu, t)
 		}
-		fmt.Println()
 	}
+	printThermalGroup("CPU Thermals", cpu, info.CPU.LoadPct, mode)
+	printThermalGroup("Drive Thermals", drives, info.CPU.LoadPct, mode)
+}
+
+func printThermalGroup(title string, group []models.HardwareThermal, loadPct float64, mode output.OutputMode) {
+	if len(group) == 0 {
+		return
+	}
+	fmt.Println(render.StyleBold.Render(title))
+	for _, t := range group {
+		label := t.Label
+		if t.Device != "" {
+			label = t.Device + " " + t.Label
+		}
+		// A sensor reporting the 0-Kelvin sentinel (-273°C) or otherwise out of a
+		// plausible range isn't measuring — common on virtual/cloud hwmon (e.g.
+		// AWS EBS NVMe "Composite" returns 0 K). Don't render it as a healthy
+		// "✅ -273°C" (a green check on an impossible reading); show it as
+		// unreported. Shared plausibility logic (see analysis/temp.go).
+		if !analysis.TempPlausible(float64(t.TempC), analysis.TempCeilSilicon) {
+			fmt.Printf("  %-14s %s  not reported  (%s)\n",
+				output.SanitizeControl(label)+":", output.StatusIcon("info", mode), output.SanitizeControl(t.Sensor))
+			continue
+		}
+		level, note := coreThermalLevel(t.TempC, loadPct)
+		fmt.Printf("  %-14s %s  %d°C%s  (%s)\n",
+			output.SanitizeControl(label)+":", output.StatusIcon(level, mode), t.TempC, note, output.SanitizeControl(t.Sensor))
+	}
+	fmt.Println()
 }
 
 // printHardwareNetworkSection prints the Network interfaces section.
