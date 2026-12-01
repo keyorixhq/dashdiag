@@ -126,13 +126,7 @@ func (c *NetworkCollector) Collect(ctx context.Context) (any, error) {
 		})
 	}
 
-	// Uptime lets the carrier-flap heuristic judge changes-per-day, not a raw
-	// since-boot count (also set by the deep collector).
-	if up, err := readFile("/proc/uptime"); err == nil {
-		if f := strings.Fields(string(up)); len(f) > 0 {
-			result.UptimeSec = parseFloat(f[0])
-		}
-	}
+	result.UptimeSec = readUptimeSec() // lets heuristics judge carrier flaps per day
 
 	route := detectDefaultGateway(ctx)
 	debug.Log(ctx, nqCatNetwork, "gateway", "ip", route.GatewayIP, "iface", route.Iface)
@@ -140,15 +134,7 @@ func (c *NetworkCollector) Collect(ctx context.Context) (any, error) {
 	// Detect primary interface state by scanning all interfaces (before skip filter).
 	if route.Iface != "" {
 		result.PrimaryInterface = route.Iface
-		result.PrimaryInterfaceDown = true // assume down until we find it UP
-		for _, iface := range ifaces {
-			if iface.Name == route.Iface {
-				if slices.Contains(iface.Flags, "up") {
-					result.PrimaryInterfaceDown = false
-				}
-				break
-			}
-		}
+		result.PrimaryInterfaceDown = !ifaceUp(ifaces, route.Iface)
 	}
 
 	probeConnectivity(ctx, route.GatewayIP, route.SrcIP, result)
@@ -833,6 +819,28 @@ func readIfaceSpeedDarwin(name string) int {
 				break
 			}
 		}
+	}
+	return 0
+}
+
+// ifaceUp reports whether the named interface is present and flagged up.
+func ifaceUp(ifaces gopsutilnet.InterfaceStatList, name string) bool {
+	for _, iface := range ifaces {
+		if iface.Name == name {
+			return slices.Contains(iface.Flags, "up")
+		}
+	}
+	return false
+}
+
+// readUptimeSec returns host uptime from /proc/uptime, 0 when unreadable.
+func readUptimeSec() float64 {
+	up, err := readFile("/proc/uptime")
+	if err != nil {
+		return 0
+	}
+	if f := strings.Fields(string(up)); len(f) > 0 {
+		return parseFloat(f[0])
 	}
 	return 0
 }
