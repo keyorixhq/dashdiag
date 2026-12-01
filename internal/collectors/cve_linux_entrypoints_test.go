@@ -190,8 +190,8 @@ func TestCheckCVEDNF_QueryFails(t *testing.T) {
 
 func TestCheckCVEApt_DebsecanAvailable(t *testing.T) {
 	withLookPathFixture(t, map[string]bool{"debsecan": true}, func(b *source.Bundle) {
-		b.PutCmd("debsecan", []string{"--cve", "CVE-2026-1234", "--format", "detail"},
-			"CVE-2026-1234 openssl fix-available some description\n", 0)
+		b.PutCmd("debsecan", []string{"--format", "simple"},
+			"CVE-2026-1234 openssl\n", 0)
 	})
 
 	result := checkCVEApt(context.Background(), "CVE-2026-1234")

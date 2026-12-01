@@ -3,6 +3,9 @@
 package collectors
 
 import (
+	"context"
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/keyorixhq/dashdiag/internal/models"
@@ -105,5 +108,47 @@ func TestNFTAndIPTablesActiveAgree(t *testing.T) {
 	}
 	if !r.Active {
 		t.Error("iptables with a rule must be Active")
+	}
+}
+
+// TestParseNFTRulesetChainDeclNotRule: after `ufw disable` the base chains remain
+// (type ... hook ... declarations) but hold no rules; that is not an active firewall.
+func TestParseNFTRulesetChainDeclNotRule(t *testing.T) {
+	const afterUfwDisable = `table inet filter {
+	chain input {
+		type filter hook input priority filter; policy accept;
+	}
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+	}
+	chain output {
+		type filter hook output priority filter; policy accept;
+	}
+}
+`
+	var info models.FirewallInfo
+	parseNFTRuleset(afterUfwDisable, &info)
+	if info.TotalRules != 0 || info.Active {
+		t.Errorf("empty base chains: TotalRules=%d Active=%v, want 0/false", info.TotalRules, info.Active)
+	}
+	if len(info.Chains) != 3 {
+		t.Errorf("chains still recorded: got %d, want 3", len(info.Chains))
+	}
+}
+
+func TestFirewallReadFailReason(t *testing.T) {
+	for _, e := range []error{
+		errors.New("exec: WaitDelay expired before I/O complete"),
+		context.DeadlineExceeded,
+		errors.New("signal: killed"),
+	} {
+		got := firewallReadFailReason("nftables", e)
+		if !strings.Contains(got, "timed out reading nftables rules") || strings.Contains(got, "run as root") {
+			t.Errorf("%v: got %q", e, got)
+		}
+	}
+	got := firewallReadFailReason("iptables", errors.New("exit status 1"))
+	if !strings.Contains(got, "run as root?") || !strings.Contains(got, "exit status 1") {
+		t.Errorf("non-timeout reason lost root hint: %q", got)
 	}
 }

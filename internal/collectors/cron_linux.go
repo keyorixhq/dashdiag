@@ -45,6 +45,8 @@ func (c *CronCollector) Collect(ctx context.Context) (interface{}, error) {
 	// 5. Systemd timers (fallback info when no cron daemon)
 	if !info.DaemonActive {
 		info.SystemdTimers = countSystemdTimers(ctx)
+		// 6. Jobs that exist but have no daemon to run them.
+		info.DefinedJobs = countDefinedCronJobs()
 	}
 
 	return info, nil
@@ -511,4 +513,66 @@ func truncateCron(s string, n int) string {
 		return s
 	}
 	return s[:n] + "…"
+}
+
+// ── defined-job count (stopped-daemon detection) ─────────────────────────────
+
+// countCronJobLines counts real job entries in a crontab body: comment, blank and
+// VAR=value lines are skipped. hasUserField is true for system crontabs
+// (/etc/crontab, /etc/cron.d/*) whose entries carry a user column. Handles both
+// the 5-field schedule and the @reboot/@daily shorthand.
+func countCronJobLines(data string, hasUserField bool) int {
+	n := 0
+	for _, line := range strings.Split(data, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		fields := strings.Fields(line)
+		sched, extra := 5, 0
+		if strings.HasPrefix(fields[0], "@") {
+			sched = 1
+		} else if strings.Contains(fields[0], "=") {
+			continue // variable assignment (PATH=…, MAILTO=…)
+		}
+		if hasUserField {
+			extra = 1
+		}
+		if len(fields) > sched+extra {
+			n++
+		}
+	}
+	return n
+}
+
+// countDefinedCronJobs counts jobs in the system crontab, /etc/cron.d and the
+// per-user spool (Debian crontabs/, RHEL spool root). Read-only; unreadable files
+// are skipped (the quality scan already surfaces that).
+func countDefinedCronJobs() int {
+	total := 0
+	if data, err := readFile("/etc/crontab"); err == nil {
+		total += countCronJobLines(string(data), true)
+	}
+	if names, err := readDirNames("/etc/cron.d"); err == nil {
+		for _, name := range names {
+			if data, err := readFile(filepath.Join("/etc/cron.d", name)); err == nil {
+				total += countCronJobLines(string(data), true)
+			}
+		}
+	}
+	for _, dir := range []string{"/var/spool/cron/crontabs", "/var/spool/cron"} {
+		names, err := readDirNames(dir)
+		if err != nil {
+			continue
+		}
+		for _, name := range names {
+			if name == "crontabs" || strings.HasPrefix(name, ".") {
+				continue
+			}
+			if data, err := readFile(filepath.Join(dir, name)); err == nil {
+				total += countCronJobLines(string(data), false)
+			}
+		}
+	}
+	return total
 }

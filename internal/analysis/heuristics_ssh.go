@@ -166,10 +166,21 @@ func checkStalePasswords(sec models.SecurityInfo) []models.Insight {
 }
 
 func checkWorldWritable(sec models.SecurityInfo) []models.Insight {
-	if len(sec.WorldWritableDirs) == 0 {
-		return nil
+	var files []models.Insight
+	if n := len(sec.WorldWritableFiles); n > 0 {
+		files = append(files, insight("WARN", "Hardening",
+			fmt.Sprintf("%d world-writable file(s) in system paths: %s — any local user can modify them",
+				n, strings.Join(sec.WorldWritableFiles[:min(3, n)], ", ")),
+			[]string{
+				"to fix: chmod o-w <file>",
+				"to inspect: find /etc /usr/bin /usr/sbin /usr/local -xdev -type f -perm -0002 2>/dev/null",
+			},
+		))
 	}
-	return []models.Insight{insight("CRIT", "Hardening",
+	if len(sec.WorldWritableDirs) == 0 {
+		return files
+	}
+	return append(files, insight("CRIT", "Hardening",
 		fmt.Sprintf("world-writable director(y/ies) missing sticky bit: %s — any user can delete others' files",
 			strings.Join(sec.WorldWritableDirs, ", ")),
 		[]string{
@@ -177,5 +188,5 @@ func checkWorldWritable(sec models.SecurityInfo) []models.Insight {
 			"to verify: ls -ld /tmp /var/tmp /dev/shm",
 			"note: sticky bit (t) prevents users from deleting files they don't own",
 		},
-	)}
+	))
 }

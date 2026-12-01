@@ -735,7 +735,10 @@ var knownSUIDBinaries = map[string]bool{
 // the SUID list but must not pay this filesystem-walk cost on every `dsd health`
 // run (Collect intentionally skips it).
 func ScanSUIDBinaries(info *models.SecurityInfo) {
+	budget := fsScanEntryBudget
 	findUnexpectedSUIDs(info)
+	scanSystemSUIDs(&budget, info)
+	findWorldWritableFiles(&budget, info)
 }
 
 // findUnexpectedSUIDs scans non-standard paths for SUID binaries.
@@ -753,24 +756,8 @@ func findUnexpectedSUIDs(info *models.SecurityInfo) {
 // package already maps from the raw stat mode bits — os.ModeSetuid is set
 // exactly when the Unix setuid bit is, so no syscall.Stat_t is needed.
 func walkSUIDDir(dir string, info *models.SecurityInfo) {
-	entries, err := readDirEntries(dir)
-	if err != nil {
-		return
-	}
-	for _, e := range entries {
-		path := filepath.Join(dir, e.Name())
-		if e.IsDir() {
-			walkSUIDDir(path, info)
-			continue
-		}
-		fi, err := statFile(path)
-		if err != nil {
-			continue
-		}
-		if fi.Mode&os.ModeSetuid != 0 && !knownSUIDBinaries[path] {
-			info.SUIDBinaries = append(info.SUIDBinaries, path)
-		}
-	}
+	budget := fsScanEntryBudget
+	walkSUIDDirBudget(dir, 0, &budget, info)
 }
 
 // parseSELinuxExtras adds booleans, AppArmor groups, autorelabel, and PAM

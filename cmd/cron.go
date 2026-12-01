@@ -61,9 +61,21 @@ func printCron(info *models.CronInfo, mode output.OutputMode) {
 		fmt.Fprintln(os.Stdout, "\n⏰  Cron")
 	}
 
-	// Daemon status
+	printCronDaemon(info, mode)
+
+	if info.AnacronPresent {
+		printLine(mode, "ok", "Anacron", "present")
+	}
+	printCronBody(info, mode, human)
+}
+
+// printCronDaemon renders the daemon-status row.
+func printCronDaemon(info *models.CronInfo, mode output.OutputMode) {
 	if info.DaemonActive {
 		printLine(mode, "ok", cronSectionDaemon, output.SanitizeControl(info.DaemonName)+" active")
+	} else if info.DefinedJobs > 0 {
+		printLine(mode, "warn", cronSectionDaemon,
+			fmt.Sprintf("cron daemon is stopped — %d cron job(s) defined in crontabs will not run", info.DefinedJobs))
 	} else if info.AnacronPresent {
 		printLine(mode, "info", cronSectionDaemon, "anacron only (no persistent cron daemon)")
 	} else if info.SystemdTimers > 0 {
@@ -76,11 +88,10 @@ func printCron(info *models.CronInfo, mode output.OutputMode) {
 		printLine(mode, "warn", cronSectionDaemon,
 			"not running — no cron daemon, anacron, or systemd timers; scheduled jobs will not run")
 	}
+}
 
-	if info.AnacronPresent {
-		printLine(mode, "ok", "Anacron", "present")
-	}
-
+// printCronBody renders failures, quality issues, anacron schedules and next steps.
+func printCronBody(info *models.CronInfo, mode output.OutputMode, human bool) {
 	// Recent failures
 	if len(info.Failures) == 0 && !info.FailureScanOK {
 		// Neither journalctl nor /var/log/cron* was readable — an empty list means
