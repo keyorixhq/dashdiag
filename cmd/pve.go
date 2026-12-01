@@ -146,8 +146,31 @@ func printPVEReport(info *models.PVEInfo, deep bool, elapsed time.Duration, mode
 	if issues == 0 {
 		fmt.Println(subcommandSummary(v, "Proxmox VE", asciiOr("ok", iconOK, mode)+" ", asciiOr("warn", iconWarnSp, mode), timing))
 	} else {
-		fmt.Println(render.StyleWarn.Render(fmt.Sprintf("%s %d concern(s) found%s", asciiOr("warn", iconWarnSp, mode), issues, timing)))
+		if crit := countPVECritical(info); crit > 0 {
+			fmt.Println(render.StyleCrit.Render(fmt.Sprintf("%s %d concern(s) found, %d critical%s", asciiOr("fail", iconFail, mode), issues, crit, timing)))
+		} else {
+			fmt.Println(render.StyleWarn.Render(fmt.Sprintf("%s %d concern(s) found%s", asciiOr("warn", iconWarnSp, mode), issues, timing)))
+		}
 	}
+}
+
+// countPVECritical counts the concerns the sections above print as CRIT (lost
+// quorum, an unavailable storage, an unreachable API), so the summary line does
+// not read "WARN" beside red lines.
+func countPVECritical(info *models.PVEInfo) int {
+	if info.IsPVE && !info.NeedsRoot && !info.APIReachable {
+		return 1
+	}
+	n := 0
+	for _, s := range info.Storages {
+		if !s.Active || analysis.PVEStorageLevel(s.UsedPct) == "CRIT" {
+			n++
+		}
+	}
+	if !info.QuorumOK && info.ClusterName != "" {
+		n++
+	}
+	return n
 }
 
 func printPVENode(info *models.PVEInfo, mode output.OutputMode) {
