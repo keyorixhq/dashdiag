@@ -20,27 +20,49 @@ const (
 	diskSysClassBlock = "/sys/class/block/"
 )
 
+// readMountMaps indexes /proc/mounts by device basename (mount points and fstype).
+func readMountMaps() (mountsByDev map[string][]string, fstypeByDev map[string]string) {
+	mountsByDev = make(map[string][]string)
+	fstypeByDev = make(map[string]string)
+	data, err := readFile("/proc/mounts") // #nosec G304
+	if err != nil {
+		return mountsByDev, fstypeByDev
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 3 {
+			continue
+		}
+		dev := filepath.Base(fields[0])
+		mnt := fields[1]
+		if mnt != "none" && !strings.HasPrefix(mnt, "/run/netns") {
+			mountsByDev[dev] = append(mountsByDev[dev], mnt)
+			fstypeByDev[dev] = fields[2]
+		}
+	}
+	return mountsByDev, fstypeByDev
+}
+
+// unmountedLabel explains why a physical drive has no mounts.
+func unmountedLabel(inContainer, hasLinux, isNVMe bool) string {
+	switch {
+	case inContainer:
+		// /proc/partitions is not namespaced: a container sees the host's disks.
+		// An unmounted one is simply not this container's to use (and certainly
+		// not evidence of a dual-boot Windows install).
+		return "not mounted (host device, not used by this container)"
+	case !hasLinux && isNVMe:
+		// Unmounted NVMe on dual-boot → likely Windows
+		return "not mounted (Windows/other OS)"
+	}
+	return "not mounted"
+}
+
 // collectPhysicalDrives builds PhysicalDrive entries from /proc/partitions,
 // /sys/block/*/queue/rotational, and /proc/mounts. Replaces the renderer-side
 // diskEnumeratePhysical() with a collector-side version that populates the model.
 func collectPhysicalDrives() []models.PhysicalDrive {
-	mountsByDev := make(map[string][]string)
-	fstypeByDev := make(map[string]string)
-	if data, err := readFile("/proc/mounts"); err == nil { // #nosec G304
-		for _, line := range strings.Split(string(data), "\n") {
-			fields := strings.Fields(line)
-			if len(fields) < 3 {
-				continue
-			}
-			dev := filepath.Base(fields[0])
-			mnt := fields[1]
-			fstype := fields[2]
-			if mnt != "none" && !strings.HasPrefix(mnt, "/run/netns") {
-				mountsByDev[dev] = append(mountsByDev[dev], mnt)
-				fstypeByDev[dev] = fstype
-			}
-		}
-	}
+	mountsByDev, fstypeByDev := readMountMaps()
 
 	f, err := openFile("/proc/partitions") // #nosec G304
 	if err != nil {
@@ -103,15 +125,8 @@ func collectPhysicalDrives() []models.PhysicalDrive {
 		// (stable JSON across runs/replays — TRIAGE Section I).
 		sort.Strings(mounts)
 		// Unmounted NVMe on dual-boot → likely Windows
-		if len(mounts) == 0 && inContainer {
-			// /proc/partitions is not namespaced: a container sees the host's disks.
-			// An unmounted one is simply not this container's to use (and certainly
-			// not evidence of a dual-boot Windows install).
-			mounts = append(mounts, "not mounted (host device, not used by this container)")
-		} else if len(mounts) == 0 && !hasLinux && isNVMe {
-			mounts = append(mounts, "not mounted (Windows/other OS)")
-		} else if len(mounts) == 0 {
-			mounts = append(mounts, "not mounted")
+		if len(mounts) == 0 {
+			mounts = append(mounts, unmountedLabel(inContainer, hasLinux, isNVMe))
 		}
 
 		drives = append(drives, models.PhysicalDrive{
