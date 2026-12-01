@@ -20,6 +20,44 @@ const (
 	diskSysClassBlock = "/sys/class/block/"
 )
 
+// readMountMaps indexes /proc/mounts by device basename (mount points and fstype).
+func readMountMaps() (mountsByDev map[string][]string, fstypeByDev map[string]string) {
+	mountsByDev = make(map[string][]string)
+	fstypeByDev = make(map[string]string)
+	data, err := readFile("/proc/mounts") // #nosec G304
+	if err != nil {
+		return mountsByDev, fstypeByDev
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 3 {
+			continue
+		}
+		dev := filepath.Base(fields[0])
+		mnt := fields[1]
+		if mnt != "none" && !strings.HasPrefix(mnt, "/run/netns") {
+			mountsByDev[dev] = append(mountsByDev[dev], mnt)
+			fstypeByDev[dev] = fields[2]
+		}
+	}
+	return mountsByDev, fstypeByDev
+}
+
+// unmountedLabel explains why a physical drive has no mounts.
+func unmountedLabel(inContainer, hasLinux, isNVMe bool) string {
+	switch {
+	case inContainer:
+		// /proc/partitions is not namespaced: a container sees the host's disks.
+		// An unmounted one is simply not this container's to use (and certainly
+		// not evidence of a dual-boot Windows install).
+		return "not mounted (host device, not used by this container)"
+	case !hasLinux && isNVMe:
+		// Unmounted NVMe on dual-boot → likely Windows
+		return "not mounted (Windows/other OS)"
+	}
+	return "not mounted"
+}
+
 // collectPhysicalDrives builds PhysicalDrive entries from /proc/partitions,
 // /sys/block/*/queue/rotational, and /proc/mounts. Replaces the renderer-side
 // diskEnumeratePhysical() with a collector-side version that populates the model.
@@ -32,6 +70,7 @@ func collectPhysicalDrives() []models.PhysicalDrive {
 	}
 	defer f.Close() //nolint:errcheck
 
+	inContainer := ContainerContextViaSource().InContainer
 	seen := make(map[string]bool)
 	var drives []models.PhysicalDrive
 
@@ -69,7 +108,7 @@ func collectPhysicalDrives() []models.PhysicalDrive {
 			SizeGB: diskSizeGB(name),
 			Type:   driveType,
 			Model:  model,
-			Mounts: driveMounts(name, isNVMe, mountsByDev, fstypeByDev),
+			Mounts: driveMounts(name, isNVMe, inContainer, mountsByDev, fstypeByDev),
 		})
 	}
 	if err := scanner.Err(); err != nil {
@@ -82,31 +121,8 @@ func collectPhysicalDrives() []models.PhysicalDrive {
 	return drives
 }
 
-// readMountMaps indexes /proc/mounts by device basename: mount points and fstype.
-func readMountMaps() (mountsByDev map[string][]string, fstypeByDev map[string]string) {
-	mountsByDev = make(map[string][]string)
-	fstypeByDev = make(map[string]string)
-	data, err := readFile("/proc/mounts") // #nosec G304
-	if err != nil {
-		return mountsByDev, fstypeByDev
-	}
-	for _, line := range strings.Split(string(data), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) < 3 {
-			continue
-		}
-		dev := filepath.Base(fields[0])
-		mnt := fields[1]
-		if mnt != "none" && !strings.HasPrefix(mnt, "/run/netns") {
-			mountsByDev[dev] = append(mountsByDev[dev], mnt)
-			fstypeByDev[dev] = fields[2]
-		}
-	}
-	return mountsByDev, fstypeByDev
-}
-
 // driveMounts describes where a disk (or its partitions) is mounted or used.
-func driveMounts(name string, isNVMe bool, mountsByDev map[string][]string, fstypeByDev map[string]string) []string {
+func driveMounts(name string, isNVMe, inContainer bool, mountsByDev map[string][]string, fstypeByDev map[string]string) []string {
 	linuxFS := map[string]bool{
 		"xfs": true, "ext4": true, "ext3": true, "ext2": true,
 		"btrfs": true, "f2fs": true, "swap": true, "zfs": true,
@@ -131,15 +147,14 @@ func driveMounts(name string, isNVMe bool, mountsByDev map[string][]string, fsty
 		return mounts
 	}
 	// A member of an md/LVM/device-mapper stack is in use even though it has
-	// no mount of its own; calling it "Windows/other OS" is wrong.
-	if holders := diskHolders(name); len(holders) > 0 {
-		return []string{"in use by " + strings.Join(holders, ", ")}
+	// no mount of its own; calling it "Windows/other OS" is wrong. Skipped in a
+	// container: /sys is not namespaced, so the holders belong to the host.
+	if !inContainer {
+		if holders := diskHolders(name); len(holders) > 0 {
+			return []string{"in use by " + strings.Join(holders, ", ")}
+		}
 	}
-	// Unmounted NVMe on dual-boot → likely Windows
-	if !hasLinux && isNVMe {
-		return []string{"not mounted (Windows/other OS)"}
-	}
-	return []string{"not mounted"}
+	return []string{unmountedLabel(inContainer, hasLinux, isNVMe)}
 }
 
 // diskHolders lists the kernel devices stacked on top of a disk (md0, dm-0, ...),

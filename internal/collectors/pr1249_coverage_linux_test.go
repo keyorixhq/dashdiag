@@ -58,17 +58,20 @@ func TestDriveMounts_Branches(t *testing.T) {
 	mounts := map[string][]string{"sda1": {"/boot"}, "sda2": {"/"}}
 	fstype := map[string]string{"sda1": "ext4", "sda2": "xfs"}
 
-	got := driveMounts("sda", false, mounts, fstype)
+	got := driveMounts("sda", false, false, mounts, fstype)
 	if len(got) != 2 || got[0] != "sda1->/boot" || got[1] != "sda2->/" {
 		t.Errorf("mounted disk = %v, want sorted partition mounts", got)
 	}
-	if got := driveMounts("nvme1n1", true, nil, nil); len(got) != 1 || got[0] != "in use by md0" {
+	if got := driveMounts("nvme1n1", true, false, nil, nil); len(got) != 1 || got[0] != "in use by md0" {
 		t.Errorf("md member = %v, want [in use by md0]", got)
 	}
-	if got := driveMounts("nvme0n1", true, nil, nil); len(got) != 1 || got[0] != "not mounted (Windows/other OS)" {
+	if got := driveMounts("nvme0n1", true, false, nil, nil); len(got) != 1 || got[0] != "not mounted (Windows/other OS)" {
 		t.Errorf("unmounted nvme = %v, want Windows/other OS note", got)
 	}
-	if got := driveMounts("sdb", false, nil, nil); len(got) != 1 || got[0] != "not mounted" {
+	if got := driveMounts("nvme1n1", true, true, nil, nil); len(got) != 1 || got[0] != unmountedLabel(true, false, true) {
+		t.Errorf("host md member seen from a container = %v, want the host-device label", got)
+	}
+	if got := driveMounts("sdb", false, false, nil, nil); len(got) != 1 || got[0] != "not mounted" {
 		t.Errorf("unmounted sata = %v, want not mounted", got)
 	}
 }

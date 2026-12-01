@@ -93,6 +93,13 @@ func parseProcCPUInfo(data string) procCPUInfo {
 		info.cores = total
 	}
 
+	// Inside an LXC container lxcfs trims the "processor" lines to the CPUs the
+	// container may use but leaves "cpu cores" at the host's value, which gave
+	// "16 cores / 2 threads". Physical cores can never exceed visible logical CPUs.
+	if info.threads > 0 && info.cores > info.threads {
+		info.cores = info.threads
+	}
+
 	// ARM: prefer the Hardware field, else a vendor (+ core) description.
 	if info.model == "" {
 		info.model = info.hardware
