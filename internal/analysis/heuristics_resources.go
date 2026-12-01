@@ -463,12 +463,19 @@ func checkHealthDeep(d models.HealthDeepInfo) []models.Insight {
 // the remediation from the generic "migrate to a less-loaded host" (which does NOT
 // help against a configured limit) to "remove the limit in vSphere" (§N.4). The
 // severity still tracks the steal magnitude (≥20% CRIT, ≥10% WARN).
+// CPU steal thresholds shared by `dsd health` (cpuStealInsight) and `dsd cpu`, so
+// the two commands cannot disagree on the same reading (sibling-divergence class).
+const (
+	CPUStealWarnPct = 10.0
+	CPUStealCritPct = 20.0
+)
+
 func cpuStealInsight(stealPct float64, hostCPULimitMHz int) (models.Insight, bool) {
 	level := ""
 	switch {
-	case stealPct >= 20:
+	case stealPct >= CPUStealCritPct:
 		level = "CRIT"
-	case stealPct >= 10:
+	case stealPct >= CPUStealWarnPct:
 		level = "WARN"
 	default:
 		return models.Insight{}, false

@@ -129,8 +129,14 @@ func printHardwareMemorySection(info *models.HardwareInfo, mode output.OutputMod
 	if info.Memory.TotalGB > 0 {
 		fmt.Printf("  %-14s %.0f GB total\n", "RAM:", info.Memory.TotalGB)
 		for _, s := range info.Memory.Slots {
-			fmt.Printf("  %-14s %s — %.0f GB %s @ %d MT/s\n",
-				"", s.Locator, s.SizeGB, s.Type, s.SpeedMT)
+			// Cloud VMs report 0 MT/s (the hypervisor does not expose DIMM speed):
+			// "@ 0 MT/s" reads as a measurement, so say unknown instead.
+			speed := "speed unknown"
+			if s.SpeedMT > 0 {
+				speed = fmt.Sprintf("@ %d MT/s", s.SpeedMT)
+			}
+			fmt.Printf("  %-14s %s — %.0f GB %s %s\n",
+				"", s.Locator, s.SizeGB, s.Type, speed)
 		}
 	}
 	if !info.Memory.EDACAvailable {

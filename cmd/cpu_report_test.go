@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/keyorixhq/dashdiag/internal/analysis"
 	"github.com/keyorixhq/dashdiag/internal/models"
 	"github.com/keyorixhq/dashdiag/internal/output"
 )
@@ -133,5 +134,22 @@ func TestRunCPU(t *testing.T) {
 	})
 	if !strings.Contains(jsonOut, `"cpu"`) {
 		t.Errorf("json mode should emit a top-level cpu key, got: %q", jsonOut)
+	}
+}
+
+// An OK steal reading (1% on a shared vCPU) must not carry the accusatory
+// "over-provisioned?" hint, and `dsd cpu` must use the same 10% WARN threshold as
+// `dsd health` (8.8% right after boot is not a WARN).
+func TestPrintCPUReportStealHintOnlyAtWarn(t *testing.T) {
+	for _, pct := range []float64{1.0, 8.8} {
+		out := captureStdout(t, func() {
+			printCPUReport(context.Background(), cpuReportData{CPU: &models.CPUInfo{NumCPU: 2, StealPct: pct}}, output.ModePlain, 0, cleanVerdict())
+		})
+		if strings.Contains(out, "over-provisioned") {
+			t.Errorf("steal %.1f%% (below the %.0f%% WARN) must not print the hint, got:\n%s", pct, analysis.CPUStealWarnPct, out)
+		}
+		if !strings.Contains(out, "Steal:") {
+			t.Errorf("steal %.1f%% should still be shown, got:\n%s", pct, out)
+		}
 	}
 }
