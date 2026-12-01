@@ -76,9 +76,9 @@ func TestContainerThrottleInsight_Boundaries(t *testing.T) {
 		pct      float64
 		wantWarn bool
 	}{
-		{"below threshold", containerThrottleWarnPct - 0.1, false},
-		{"at threshold", containerThrottleWarnPct, true},
-		{"above threshold", containerThrottleWarnPct + 10, true},
+		{"below threshold", ContainerThrottleWarnPct - 0.1, false},
+		{"at threshold", ContainerThrottleWarnPct, true},
+		{"above threshold", ContainerThrottleWarnPct + 10, true},
 	}
 	for _, tt := range tests {
 		tt := tt
