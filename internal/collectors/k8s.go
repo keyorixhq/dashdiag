@@ -242,6 +242,7 @@ func collectK8sPods(ctx context.Context, bin string, info *models.K8sInfo) {
 					LastTerminationState struct {
 						Terminated struct {
 							Message string `json:"message"`
+							Reason  string `json:"reason"`
 						} `json:"terminated"`
 					} `json:"lastState"`
 				} `json:"containerStatuses"`
@@ -333,6 +334,7 @@ func summarizeContainerStatuses(statuses []struct {
 	LastTerminationState struct {
 		Terminated struct {
 			Message string `json:"message"`
+			Reason  string `json:"reason"`
 		} `json:"terminated"`
 	} `json:"lastState"`
 }) (ready, maxRestarts int, statusOverride, terminationMsg string) {
@@ -345,6 +347,14 @@ func summarizeContainerStatuses(statuses []struct {
 		}
 		if cs.State.Waiting.Reason != "" {
 			statusOverride = cs.State.Waiting.Reason
+		} else if !cs.Ready && statusOverride == "" && cs.RestartCount > 0 {
+			// Between restarts the container is not waiting yet, so the pod phase
+			// still reads "Running" while its last exit was an OOM kill or error.
+			// Surface that real reason (OOMKilled, Error) instead.
+			switch r := cs.LastTerminationState.Terminated.Reason; r {
+			case "OOMKilled", "Error", "ContainerCannotRun", "DeadlineExceeded":
+				statusOverride = r
+			}
 		}
 		if msg := cs.LastTerminationState.Terminated.Message; msg != "" {
 			terminationMsg = msg

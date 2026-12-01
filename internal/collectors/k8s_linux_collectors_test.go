@@ -360,6 +360,7 @@ func TestSummarizeContainerStatuses(t *testing.T) {
 	}
 	type terminated = struct {
 		Message string `json:"message"`
+		Reason  string `json:"reason"`
 	}
 	type lastTermination = struct {
 		Terminated terminated `json:"terminated"`
@@ -389,6 +390,43 @@ func TestSummarizeContainerStatuses(t *testing.T) {
 	}
 	if terminationMsg != "OOMKilled" {
 		t.Errorf("terminationMsg = %q, want OOMKilled", terminationMsg)
+	}
+}
+
+// Between restarts a crashing container is not "waiting" yet, so the pod phase
+// still reads Running. The last termination reason (OOMKilled) must surface.
+func TestSummarizeContainerStatuses_LastTerminationReasonWhenNotWaiting(t *testing.T) {
+	type waiting = struct {
+		Reason string `json:"reason"`
+	}
+	type state = struct {
+		Waiting waiting `json:"waiting"`
+	}
+	type terminated = struct {
+		Message string `json:"message"`
+		Reason  string `json:"reason"`
+	}
+	type lastTermination = struct {
+		Terminated terminated `json:"terminated"`
+	}
+	type cs = struct {
+		Ready                bool            `json:"ready"`
+		RestartCount         int             `json:"restartCount"`
+		State                state           `json:"state"`
+		LastTerminationState lastTermination `json:"lastState"`
+	}
+	_, _, got, _ := summarizeContainerStatuses([]cs{
+		{Ready: false, RestartCount: 4, LastTerminationState: lastTermination{Terminated: terminated{Reason: "OOMKilled"}}},
+	})
+	if got != "OOMKilled" {
+		t.Errorf("statusOverride = %q, want OOMKilled", got)
+	}
+	// A ready container that restarted long ago must NOT be relabelled.
+	_, _, got, _ = summarizeContainerStatuses([]cs{
+		{Ready: true, RestartCount: 4, LastTerminationState: lastTermination{Terminated: terminated{Reason: "OOMKilled"}}},
+	})
+	if got != "" {
+		t.Errorf("ready container relabelled as %q, want no override", got)
 	}
 }
 
