@@ -249,6 +249,14 @@ func netConcerns(info *models.NetworkInfo) int {
 	if analysis.TimeWaitLevel(info.TimeWaitCount) != "" {
 		issues++
 	}
+	if lv, _, _ := analysis.EphemeralPortLevel(*info); lv != "" {
+		issues++
+	}
+	for _, iface := range info.Interfaces {
+		if analysis.CarrierFlapping(iface, info.UptimeSec) || analysis.TxDropsHigh(iface.TxDrops, iface.TxPackets) {
+			issues++
+		}
+	}
 	return issues
 }
 
