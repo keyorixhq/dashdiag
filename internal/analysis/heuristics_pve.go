@@ -47,6 +47,7 @@ func checkPVE(p models.PVEInfo) []models.Insight {
 	out = append(out, checkPVEStorage(p)...)
 	out = append(out, checkPVEBackups(p)...)
 	out = append(out, checkPVETaskErrors(p)...)
+	out = append(out, checkPVESnapshotsHA(p)...)
 	return out
 }
 

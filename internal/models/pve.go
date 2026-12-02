@@ -45,6 +45,20 @@ type PVEGuest struct {
 	CPUs       int     `json:"cpus,omitempty"`
 	MaxMemGB   float64 `json:"max_mem_gb,omitempty"`
 	IsTemplate bool    `json:"is_template,omitempty"` // template=1 — excluded from backup audit
+
+	// Snapshots (excluding the "current" pseudo-entry). OldestSnapshotDays is 0
+	// when SnapshotCount is 0.
+	SnapshotCount      int `json:"snapshot_count,omitempty"`
+	OldestSnapshotDays int `json:"oldest_snapshot_days,omitempty"`
+}
+
+// PVEHAIssue is an HA-managed resource (or manager entry) in an error, fence or
+// freeze state, from /cluster/ha/status/current (the data behind `ha-manager status`).
+type PVEHAIssue struct {
+	ID    string `json:"id"`    // e.g. "service:vm:100"
+	Type  string `json:"type"`  // "service", "lrm", "master", ...
+	State string `json:"state"` // raw state/status text
+	Level string `json:"level"` // "CRIT" (error/fence) or "WARN" (freeze)
 }
 
 // PVEBackupStatus is the per-VM/CT backup audit result.
@@ -93,6 +107,9 @@ type PVEInfo struct {
 	Nodes        []PVENode `json:"nodes,omitempty"`
 	HAFencingOK  bool      `json:"ha_fencing_ok"`
 	HAFencingMsg string    `json:"ha_fencing_msg,omitempty"`
+	// HAIssues lists HA resources in error/fence/freeze state not already
+	// covered by HAFencingOK.
+	HAIssues []PVEHAIssue `json:"ha_issues,omitempty"`
 
 	// This node
 	PVEVersion    string  `json:"pve_version,omitempty"`    // pve-manager version, e.g. "8.2.2"
@@ -147,6 +164,9 @@ type PVEInfo struct {
 	TasksVerified    bool `json:"tasks_verified"`
 	BackupVerified   bool `json:"backup_verified"`
 	HAVerified       bool `json:"ha_verified"`
+	// SnapshotsVerified is false when at least one guest's snapshot list could
+	// not be read (so a 0 SnapshotCount there means "not measured").
+	SnapshotsVerified bool `json:"snapshots_verified"`
 	// GuestsVerified/BridgesVerified: internal-models-11-02/11-03. Guests and
 	// Bridges have no verified flag either, and Guests in particular feeds the
 	// backup-audit CRIT (BackupStatuses is built per-guest) — an enumeration

@@ -80,13 +80,16 @@ func (c *PVECollector) Collect(ctx context.Context) (interface{}, error) {
 	info.ClusterName, info.QuorumOK, info.Nodes, info.APIReachable = collectPVECluster(ctx)
 
 	// HA fencing
-	info.HAFencingOK, info.HAFencingMsg, info.HAVerified = collectPVEHAFencing(ctx)
+	info.HAFencingOK, info.HAFencingMsg, info.HAVerified, info.HAIssues = collectPVEHA(ctx)
 
 	// Storage usage
 	info.Storages, info.StoragesVerified = collectPVEStorages(ctx)
 
 	// VMs and LXC containers (collected before backups so the audit can map per-VM)
 	info.Guests, info.RunningCount, info.StoppedCount, info.PausedCount, info.GuestsVerified = collectPVEGuests(ctx)
+
+	// Snapshot counts / ages per guest
+	info.SnapshotsVerified = collectPVESnapshots(ctx, info.Guests)
 
 	// Backup tasks — global age + per-VM audit
 	info.RecentBackups, info.BackupAgeDays, info.BackupStatuses, info.BackupVerified = collectPVEBackups(ctx, info.Guests)
@@ -262,30 +265,97 @@ func collectPVECluster(ctx context.Context) (name string, quorumOK bool, nodes [
 // permission error or a wedged pmxcfs must not read as "HA not configured" — the
 // sibling collectPVECluster likewise reports a pvesh error as unreachable.
 func collectPVEHAFencing(ctx context.Context) (ok bool, msg string, verified bool) {
+	ok, msg, verified, _ = collectPVEHA(ctx)
+	return ok, msg, verified
+}
+
+// collectPVEHA is collectPVEHAFencing plus the per-resource error/freeze issues
+// that `ha-manager status` would show (same data, one pvesh call).
+func collectPVEHA(ctx context.Context) (ok bool, msg string, verified bool, issues []models.PVEHAIssue) {
 	out, err := runCmdCombined(ctx, pveCmdPvesh, pveCmdGet, "/cluster/ha/status/current", pveFlagOutFmt, pveFmtJSON)
 	if err != nil {
 		lower := strings.ToLower(out)
 		absent := strings.Contains(lower, "501") || strings.Contains(lower, "not implemented")
-		return true, "", absent
+		return true, "", absent, nil
 	}
 	var entries []struct {
 		ID     string `json:"id"`
 		Type   string `json:"type"`
 		Status string `json:"status"`
+		State  string `json:"state"`
 	}
 	if err := json.Unmarshal([]byte(out), &entries); err != nil {
 		// The API responded but we couldn't parse it — fencing state NOT verified.
-		return true, "", false
+		return true, "", false, nil
 	}
 	// Conservatively flag only an explicit error/fence state on any entry; an idle
 	// node's quorum entry is "OK" and healthy HA services are "started"/pveValRunning.
+	ok, verified = true, true
 	for _, e := range entries {
 		s := strings.ToLower(e.Status)
 		if strings.Contains(s, "fence") || strings.Contains(s, "error") {
-			return false, fmt.Sprintf("HA %s %q is in %q state", e.Type, e.ID, e.Status), true
+			if ok {
+				ok, msg = false, fmt.Sprintf("HA %s %q is in %q state", e.Type, e.ID, e.Status)
+			}
+			continue
+		}
+		// Not caught by the fencing check: the dedicated state field, or a freeze.
+		raw := strings.TrimSpace(e.State + " " + e.Status)
+		l := strings.ToLower(raw)
+		switch {
+		case strings.Contains(l, "error") || strings.Contains(l, "fence"):
+			issues = append(issues, models.PVEHAIssue{ID: e.ID, Type: e.Type, State: raw, Level: "CRIT"})
+		case strings.Contains(l, "freeze") || strings.Contains(l, "frozen"):
+			issues = append(issues, models.PVEHAIssue{ID: e.ID, Type: e.Type, State: raw, Level: "WARN"})
 		}
 	}
-	return true, "", true
+	return ok, msg, verified, issues
+}
+
+// maxSnapshotGuests bounds the per-guest snapshot queries (one pvesh call each).
+const maxSnapshotGuests = 200
+
+// collectPVESnapshots fills SnapshotCount/OldestSnapshotDays on each guest from
+// `pvesh get /nodes/localhost/<qemu|lxc>/<vmid>/snapshot`. verified is false if
+// any guest's list could not be read or parsed, or the guest list was truncated.
+func collectPVESnapshots(ctx context.Context, guests []models.PVEGuest) (verified bool) {
+	verified = true
+	for i := range guests {
+		if i >= maxSnapshotGuests {
+			return false
+		}
+		g := &guests[i]
+		path := fmt.Sprintf("/nodes/localhost/%s/%d/snapshot", g.Type, g.VMID)
+		out, err := runCmd(ctx, pveCmdPvesh, pveCmdGet, path, pveFlagOutFmt, pveFmtJSON)
+		if err != nil {
+			verified = false
+			continue
+		}
+		var snaps []struct {
+			Name     string `json:"name"`
+			SnapTime int64  `json:"snaptime"`
+		}
+		if err := json.Unmarshal([]byte(out), &snaps); err != nil {
+			verified = false
+			continue
+		}
+		var oldest int64
+		for _, sn := range snaps {
+			if sn.Name == "current" { // pseudo-entry for the running state
+				continue
+			}
+			g.SnapshotCount++
+			if sn.SnapTime > 0 && (oldest == 0 || sn.SnapTime < oldest) {
+				oldest = sn.SnapTime
+			}
+		}
+		if oldest > 0 {
+			if d := int(time.Since(time.Unix(oldest, 0)).Hours() / 24); d > 0 {
+				g.OldestSnapshotDays = d
+			}
+		}
+	}
+	return verified
 }
 
 // collectPVEStorages reads storage usage from pvesh. verified is false when the

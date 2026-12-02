@@ -122,14 +122,15 @@ var guardedUnverifiedSignals = map[string]string{
 	"FilesystemInfo.BusyCheckNeedsRoot":        "analysis/heuristics_disk_busy_test.go (TestCheckDisk_BusyProcessHints_NeedsRoot: non-root busy-process scan → explicit caveat hint, not a silent 'no processes found')",
 
 	// PVE — API/section verified flags; folded by the PVE heuristic.
-	"PVEInfo.APIReachable":     "analysis/pve_apireachable_test.go",
-	"PVEInfo.NeedsRoot":        "analysis/pve_apireachable_test.go + pve_unverified_test.go",
-	"PVEInfo.StoragesVerified": "analysis/pve_unverified_test.go",
-	"PVEInfo.TasksVerified":    "analysis/pve_unverified_test.go",
-	"PVEInfo.BackupVerified":   "analysis/pve_unverified_test.go + heuristics_round5_test.go",
-	"PVEInfo.HAVerified":       "analysis/pve_unverified_test.go",
-	"PVEInfo.GuestsVerified":   "analysis/pve_unverified_test.go + heuristics_round5_test.go TestCheckPVEBackups_GuestsUnverifiedNotSilentlyVoidsAudit",
-	"PVEInfo.BridgesVerified":  "cmd/pve.go printPVEBridges (dsd pve-only rendering; bridges have no separate analysis-layer check)",
+	"PVEInfo.APIReachable":      "analysis/pve_apireachable_test.go",
+	"PVEInfo.NeedsRoot":         "analysis/pve_apireachable_test.go + pve_unverified_test.go",
+	"PVEInfo.StoragesVerified":  "analysis/pve_unverified_test.go",
+	"PVEInfo.TasksVerified":     "analysis/pve_unverified_test.go",
+	"PVEInfo.BackupVerified":    "analysis/pve_unverified_test.go + heuristics_round5_test.go",
+	"PVEInfo.HAVerified":        "analysis/pve_unverified_test.go",
+	"PVEInfo.SnapshotsVerified": "analysis/heuristics_pve_extras_test.go TestCheckPVE_SnapshotsUnverified",
+	"PVEInfo.GuestsVerified":    "analysis/pve_unverified_test.go + heuristics_round5_test.go TestCheckPVEBackups_GuestsUnverifiedNotSilentlyVoidsAudit",
+	"PVEInfo.BridgesVerified":   "cmd/pve.go printPVEBridges (dsd pve-only rendering; bridges have no separate analysis-layer check)",
 
 	// Cloud / virt / other — heuristic folds the unmeasured state to INFO/WARN.
 	"AWSInfo.EBSNeedsRoot":              "analysis/heuristics_aws_test.go (non-root EBS read → INFO)",
