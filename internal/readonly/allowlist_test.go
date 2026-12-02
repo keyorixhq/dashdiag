@@ -210,7 +210,7 @@ var execAllowlistContract = map[string]toolRule{
 	"grep":       {prefixes: [][]string{{"-E", "Failed password|Invalid user", wildcardToken}}},
 	"which":      {prefixes: [][]string{{"sshd"}, {"brew"}}},
 	"last":       {prefixes: [][]string{{"-x", "-n", "20"}}},
-	"nvidia-smi": {prefixes: [][]string{{"--query-gpu=index,name,temperature.gpu,utilization.gpu,memory.used,memory.total,power.draw,driver_version,power.limit", "--format=csv,noheader,nounits"}, {"--query-compute-apps=pid,used_memory,name", "--format=csv,noheader,nounits"}}},
+	"nvidia-smi": {prefixes: [][]string{{"--query-gpu=index,name,temperature.gpu,utilization.gpu,memory.used,memory.total,power.draw,driver_version,power.limit", "--format=csv,noheader,nounits"}, {"--query-compute-apps=pid,used_memory,name", "--format=csv,noheader,nounits"}, {"--query-gpu=index,ecc.mode.current,ecc.mode.pending", "--format=csv,noheader"}}},
 
 	// macOS-only entries (never reached under GOOS=linux; kept so the port is a
 	// 1:1 mirror the drift-check can validate).

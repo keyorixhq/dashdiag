@@ -78,6 +78,7 @@ func (c *GPUCollector) Collect(ctx context.Context) (interface{}, error) {
 			}
 			info.Devices = append(info.Devices, dev)
 		}
+		applyNvidiaECC(smiCtx, info)
 	} else {
 		classifyNvidiaFailure(smiCtx, info, nvidiaPresent)
 	}
@@ -750,3 +751,34 @@ func detectNvidiaPCIWithoutDriver() []models.GPUDetected {
 	}
 	return found
 }
+
+// applyNvidiaECC records each NVIDIA GPU's current and pending ECC mode. Best
+// effort: a failed query or "[N/A]" values (no ECC, old driver) leave the fields
+// empty, which the heuristic treats as "nothing to report".
+func applyNvidiaECC(ctx context.Context, info *models.GPUInfo) {
+	out, err := runCmd(ctx, "nvidia-smi",
+		"--query-gpu=index,ecc.mode.current,ecc.mode.pending", "--format=csv,noheader")
+	if err != nil {
+		return
+	}
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		f := strings.Split(line, ",")
+		if len(f) != 3 {
+			continue
+		}
+		idx, err := strconv.Atoi(strings.TrimSpace(f[0]))
+		if err != nil {
+			continue
+		}
+		cur, pend := strings.TrimSpace(f[1]), strings.TrimSpace(f[2])
+		for i := range info.Devices {
+			if info.Devices[i].Vendor == gpuDriverNvidia && info.Devices[i].Index == idx {
+				if isECCMode(cur) && isECCMode(pend) {
+					info.Devices[i].ECCCurrent, info.Devices[i].ECCPending = cur, pend
+				}
+			}
+		}
+	}
+}
+
+func isECCMode(s string) bool { return s == "Enabled" || s == "Disabled" }

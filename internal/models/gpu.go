@@ -26,6 +26,13 @@ type GPUDevice struct {
 	// to 0 and the device reads as a perfectly healthy 0°C/0% GPU (a false-OK).
 	Unreadable bool `json:"unreadable,omitempty"`
 
+	// ECCCurrent / ECCPending are nvidia-smi's ecc.mode.current / ecc.mode.pending
+	// ("Enabled"/"Disabled"). Empty when the GPU has no ECC or the query was not
+	// answered. A differing pair means a mode change is queued and only takes effect
+	// after a GPU reset or reboot, so the running state is not the configured one.
+	ECCCurrent string `json:"ecc_current,omitempty"`
+	ECCPending string `json:"ecc_pending,omitempty"`
+
 	// Clock speeds
 	ClockMHz    int `json:"clock_mhz,omitempty"`     // current GPU core clock
 	ClockMaxMHz int `json:"clock_max_mhz,omitempty"` // max available clock
