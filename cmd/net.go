@@ -217,6 +217,9 @@ func netMark(level string, mode output.OutputMode) string {
 func netConcerns(info *models.NetworkInfo) int {
 	issues := 0
 	issues += countSteamOSWifiIssues(info.SteamOSWifi)
+	if len(analysis.NetUpWithoutAddress(*info)) > 0 {
+		issues++
+	}
 	if info.PrimaryInterfaceDown {
 		issues++
 	}
@@ -277,7 +280,17 @@ func printNetReport(info *models.NetworkInfo, mode output.OutputMode, elapsed ti
 		}
 		visible = append(visible, iface)
 	}
-	fmt.Printf("\nInterfaces (%d)\n", len(visible))
+	// A host whose only up interfaces have no address (link-local IPv6 only, no
+	// route) used to print "Interfaces (0)" and a healthy verdict.
+	if bare := analysis.NetUpWithoutAddress(*info); len(bare) > 0 {
+		fmt.Printf("\nInterfaces (%d)\n", len(bare))
+		for _, name := range bare {
+			fmt.Printf("  %s  %-12s no IP address (link-local only)\n", netMark("warn", mode), name)
+		}
+		visible = visible[:0]
+	} else {
+		fmt.Printf("\nInterfaces (%d)\n", len(visible))
+	}
 	for _, iface := range visible {
 		statusIcon := netMark("ok", mode)
 		if !iface.Up {
