@@ -30,9 +30,10 @@ import (
 func TestMC3SDKReflectsControlsRaw(t *testing.T) {
 	// deep is declared bool on dsd_health; a string value forces the SDK to emit a
 	// validation error quoting the offending value — the reflection channel.
+	// serveOnce already prepends the handshake; adding it here sent a duplicate
+	// initialize, making the reflection race with the server's error path.
 	mk := func(payload string) []byte {
-		return append(mc1Handshake(),
-			[]byte(`{"jsonrpc":"2.0","id":0,"method":"tools/call","params":{"name":"dsd_health","arguments":{"deep":"`+payload+`"}}}`+"\n")...)
+		return []byte(`{"jsonrpc":"2.0","id":0,"method":"tools/call","params":{"name":"dsd_health","arguments":{"deep":"` + payload + `"}}}` + "\n")
 	}
 	cases := []struct {
 		name     string
