@@ -734,7 +734,13 @@ func checkRHELSecurityHardening(sec models.SecurityInfo) []models.Insight {
 
 	// RHEL/Rocky: auditd running but no rules — security theater
 	if sec.AuditRules == 0 && sec.SELinuxMode != "" {
-		out = append(out, insight("WARN", secCatHardening,
+		// A stock cloud image ships auditd running with an empty ruleset; that is the
+		// provider default, not a regression, so don't raise a WARN on every fresh node.
+		lvl := "WARN"
+		if sec.CloudProvider != "" {
+			lvl = "INFO"
+		}
+		out = append(out, insight(lvl, secCatHardening,
 			"auditd is running but has no active rules — system calls and file access are not being audited",
 			[]string{
 				"to inspect: auditctl -l",
@@ -1178,6 +1184,16 @@ func cloudFirewallLabels(provider string) (label, term, where string) {
 		return "Azure", "Network Security Group (NSG)", "check the NIC/subnet NSG in the Azure portal or `az network nsg rule list`"
 	case "gcp":
 		return "GCP", "VPC firewall rules", "check the VPC firewall in the GCP console or `gcloud compute firewall-rules list`"
+	case "scaleway":
+		return "Scaleway", "Security Group", "check the instance's Security Group in the Scaleway console"
+	case "hetzner":
+		return "Hetzner Cloud", "Cloud Firewall", "check the Cloud Firewall attached to the server in the Hetzner console"
+	case "digitalocean":
+		return "DigitalOcean", "Cloud Firewall", "check the Cloud Firewall in the DigitalOcean control panel"
+	case "vultr":
+		return "Vultr", "Firewall Group", "check the Firewall Group in the Vultr control panel"
+	case "ovh":
+		return "OVHcloud", "network firewall", "check the OVHcloud network firewall / security rules in the manager"
 	default:
 		return "cloud", "cloud network firewall", "check your provider's network firewall / security group configuration"
 	}

@@ -52,6 +52,10 @@ type SecurityInfo struct {
 	PortsNeedRoot  bool        `json:"ports_need_root,omitempty"` // true when process names unavailable
 
 	// Firewall
+	// CloudProvider is set on a detected cloud guest (aws/azure/gcp/scaleway/...):
+	// a network firewall / security group sits in front of it, so an empty host
+	// firewall or a stock auditd without rules is expected, not a misconfiguration.
+	CloudProvider    string   `json:"cloud_provider,omitempty"`
 	FirewallActive   bool     `json:"firewall_active"`             // any firewall running
 	FirewallType     string   `json:"firewall_type,omitempty"`     // firewalld, ufw, nftables, iptables
 	FirewallZone     string   `json:"firewall_zone,omitempty"`     // active zone (firewalld only)
