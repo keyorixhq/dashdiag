@@ -379,20 +379,7 @@ func TestCheckServiceLive_TCP(t *testing.T) {
 
 	t.Run("unreachable", func(t *testing.T) {
 		t.Parallel()
-		// Bind and immediately close to get a port nothing is listening on.
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		host, portStr, err := net.SplitHostPort(ln.Addr().String())
-		if err != nil {
-			t.Fatal(err)
-		}
-		_ = ln.Close()
-		port, perr := strconv.Atoi(portStr)
-		if perr != nil {
-			t.Fatal(perr)
-		}
+		host, port := closedLocalPort(t)
 		svc := config.ServiceConfig{Name: "closed", Host: host, Port: port, Protocol: "tcp"}
 		res := checkServiceLive(context.Background(), svc)
 		if res.Reachable || res.Status != "WARN" || res.Error == "" {
@@ -469,4 +456,34 @@ func TestCheckServiceLive_HTTP(t *testing.T) {
 			t.Errorf("checkServiceLive(https connection refused) = %+v, want Reachable=false Status=WARN with an Error", res)
 		}
 	})
+}
+
+// closedLocalPort returns a loopback host and a port nothing is listening on.
+// A just-closed ephemeral port can be handed to another parallel test's
+// listener before the probe runs (seen as Reachable=true on CI), so each
+// candidate is verified with a dial that must be refused before it is used.
+func closedLocalPort(t *testing.T) (string, int) {
+	t.Helper()
+	for range 50 {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		host, portStr, err := net.SplitHostPort(ln.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = ln.Close()
+		port, err := strconv.Atoi(portStr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn, derr := net.DialTimeout("tcp", net.JoinHostPort(host, portStr), 200*time.Millisecond)
+		if derr != nil {
+			return host, port // refused: nothing is listening
+		}
+		_ = conn.Close()
+	}
+	t.Fatal("could not find a closed loopback port after 50 attempts")
+	return "", 0
 }
