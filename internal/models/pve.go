@@ -122,6 +122,11 @@ type PVEInfo struct {
 	RecentBackups  []PVEBackupTask   `json:"recent_backups,omitempty"`
 	BackupAgeDays  int               `json:"backup_age_days"`           // days since last successful backup (-1 = never)
 	BackupStatuses []PVEBackupStatus `json:"backup_statuses,omitempty"` // per-VM/CT backup audit
+	// BackupJobs counts the scheduled vzdump jobs in the cluster config; it is only
+	// meaningful when BackupJobsKnown (the config was readable). With no job at all,
+	// "no backup yet" is an unconfigured node (WARN), not a broken schedule (CRIT).
+	BackupJobs      int  `json:"backup_jobs,omitempty"`
+	BackupJobsKnown bool `json:"backup_jobs_known,omitempty"`
 
 	// Network bridges
 	Bridges []PVEBridge `json:"bridges,omitempty"`

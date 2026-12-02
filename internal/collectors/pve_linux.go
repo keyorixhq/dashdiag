@@ -93,6 +93,7 @@ func (c *PVECollector) Collect(ctx context.Context) (interface{}, error) {
 
 	// Backup tasks — global age + per-VM audit
 	info.RecentBackups, info.BackupAgeDays, info.BackupStatuses, info.BackupVerified = collectPVEBackups(ctx, info.Guests)
+	info.BackupJobs, info.BackupJobsKnown = countPVEBackupJobs()
 
 	// Resource overcommit
 	info.TotalVCPUs, info.TotalMemGB = collectPVEResourceUsage(info.Guests)
@@ -916,4 +917,41 @@ func collectPVEPerf(ctx context.Context, path string) *models.PVEPerf {
 		}
 	}
 	return perf
+}
+
+// countPVEBackupJobs counts scheduled vzdump jobs: PVE 7+ keeps them as "vzdump:"
+// sections in /etc/pve/jobs.cfg, older releases as cron lines in /etc/pve/vzdump.cron.
+// known is false when neither file could be read (not a PVE cluster filesystem, or
+// no permission), so an unreadable config is never taken as "no jobs".
+func countPVEBackupJobs() (jobs int, known bool) {
+	if data, err := readFile("/etc/pve/jobs.cfg"); err == nil {
+		known = true
+		jobs += countVzdumpJobSections(string(data))
+	}
+	if data, err := readFile("/etc/pve/vzdump.cron"); err == nil {
+		known = true
+		jobs += countVzdumpCronLines(string(data))
+	}
+	return jobs, known
+}
+
+func countVzdumpJobSections(cfg string) int {
+	n := 0
+	for _, line := range strings.Split(cfg, "\n") {
+		if strings.HasPrefix(line, "vzdump:") {
+			n++
+		}
+	}
+	return n
+}
+
+func countVzdumpCronLines(cron string) int {
+	n := 0
+	for _, line := range strings.Split(cron, "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" && !strings.HasPrefix(line, "#") && strings.Contains(line, "vzdump") {
+			n++
+		}
+	}
+	return n
 }
