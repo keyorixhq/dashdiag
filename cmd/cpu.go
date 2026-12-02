@@ -182,7 +182,15 @@ func printCPUReport(ctx context.Context, d cpuReportData, mode output.OutputMode
 	if cpu != nil {
 		load1Pct := cpu.LoadAvg1 / float64(numCPU) * 100
 		cpuLine(cpuIcon(cpu.UsagePct, 70, 90, mode), "Usage:", fmt.Sprintf("%.1f%%", cpu.UsagePct))
-		cpuLine(cpuIcon(load1Pct, 70, 90, mode), "Load avg 1m:", fmt.Sprintf("%.2f  (%d%% of capacity)", cpu.LoadAvg1, int(load1Pct)))
+		if cpuLoadIsHostWide(d.Guest) {
+			// /proc/loadavg is not namespaced: inside LXC/Docker it is the HOST's
+			// load, so rating it against the container's core count raised a WARN
+			// for a host that was half idle. Show it, unrated; the cgroup's own
+			// CPU pressure (Container limits below) is the container-level signal.
+			cpuLine(noIcon, "Load avg 1m:", fmt.Sprintf("%.2f  (host-wide)", cpu.LoadAvg1))
+		} else {
+			cpuLine(cpuIcon(load1Pct, 70, 90, mode), "Load avg 1m:", fmt.Sprintf("%.2f  (%d%% of capacity)", cpu.LoadAvg1, int(load1Pct)))
+		}
 		cpuLine(noIcon, "Load avg 5m:", fmt.Sprintf("%.2f", cpu.LoadAvg5))
 		cpuLine(noIcon, "Load avg 15m:", fmt.Sprintf("%.2f", cpu.LoadAvg15))
 		if cpu.IOwaitPct > 0.5 {
@@ -263,7 +271,7 @@ func printCPUReport(ctx context.Context, d cpuReportData, mode output.OutputMode
 	fmt.Println(sep)
 	issues := 0
 	if cpu != nil {
-		if cpu.UsagePct > 90 || cpu.LoadAvg1/float64(numCPU)*100 > 90 {
+		if cpu.UsagePct > 90 || (!cpuLoadIsHostWide(d.Guest) && cpu.LoadAvg1/float64(numCPU)*100 > 90) {
 			issues++
 		}
 		if cpu.StealPct > 10 {
@@ -320,6 +328,12 @@ type cpuContainerRow struct {
 	level        float64
 }
 
+// cpuLoadIsHostWide reports whether the load average shown is the host's rather
+// than the container's: true inside any container whose cgroup was measured.
+func cpuLoadIsHostWide(g *models.ContainerGuestInfo) bool {
+	return g != nil && g.InContainer
+}
+
 // cpuContainerRows describes the cgroup CPU quota, its throttling and OOM kills
 // for `dsd cpu` inside a container. Empty outside one, or when the counters could
 // not be read (nothing is claimed rather than a false "no throttling").
@@ -335,6 +349,13 @@ func cpuContainerRows(g *models.ContainerGuestInfo) []cpuContainerRow {
 	hint := ""
 	if g.ThrottledPct >= analysis.ContainerThrottleWarnPct {
 		lvl, hint = 1, "  <- the container keeps hitting its CPU quota"
+	}
+	if g.CPUPressureKnown {
+		plvl, phint := 0.0, ""
+		if g.CPUPressureSome60 >= analysis.CPUPressureWarnPct {
+			plvl, phint = 1, "  <- tasks in this container wait for CPU time"
+		}
+		rows = append(rows, cpuContainerRow{"CPU pressure:", fmt.Sprintf("%.1f%% avg60 (this cgroup)%s", g.CPUPressureSome60, phint), plvl})
 	}
 	rows = append(rows, cpuContainerRow{"Throttled:", fmt.Sprintf("%.1f%% of periods%s", g.ThrottledPct, hint), lvl})
 	if g.OOMKills > 0 {

@@ -424,3 +424,23 @@ func TestRootfsWritable(t *testing.T) {
 		t.Error("no root mount → must not report writable")
 	}
 }
+
+func TestCgroupCPUPressureSome60(t *testing.T) {
+	cases := []struct {
+		in   string
+		want float64
+		ok   bool
+	}{
+		{"some avg10=0.00 avg60=1.50 avg300=0.10 total=123\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0", 1.5, true},
+		{"", 0, false},
+		{"full avg10=0.00 avg60=9.00 avg300=0.00 total=0", 0, false},
+		{"some avg10=0.00 avg60=nan avg300=0.00 total=0", 0, false},
+		{"some avg10=0.00 avg60=250 avg300=0.00 total=0", 0, false},
+	}
+	for _, c := range cases {
+		got, ok := cgroupCPUPressureSome60(c.in)
+		if got != c.want || ok != c.ok {
+			t.Errorf("cgroupCPUPressureSome60(%q) = %v,%v want %v,%v", c.in, got, ok, c.want, c.ok)
+		}
+	}
+}
