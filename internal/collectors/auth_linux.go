@@ -36,8 +36,14 @@ func (c *AuthCollector) Collect(ctx context.Context) (interface{}, error) {
 	// without journal access this returns nothing (the sshd entries live in the
 	// system journal), so an empty result is NOT proof of "no failures" — fall
 	// through to the text logs to decide.
-	out, err := runCmd(ctx, "journalctl", "_COMM=sshd", "--since", "24 hours ago",
+	// OpenSSH >= 9.8 logs from the sshd-session child, so match both names (same-field
+	// matches are ORed); fall back to the sshd-only query when the combined one fails.
+	out, err := runCmd(ctx, "journalctl", "_COMM=sshd", "_COMM=sshd-session", "--since", "24 hours ago",
 		"--no-pager", "-o", "cat")
+	if err != nil {
+		out, err = runCmd(ctx, "journalctl", "_COMM=sshd", "--since", "24 hours ago",
+			"--no-pager", "-o", "cat")
+	}
 	if err != nil || strings.TrimSpace(out) == "" {
 		fileOut, readable, denied := readAuthLog(ctx)
 		switch {

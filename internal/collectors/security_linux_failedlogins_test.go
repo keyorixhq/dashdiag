@@ -197,3 +197,25 @@ func TestAuthLogSourceLines_CapsLineCount(t *testing.T) {
 		t.Errorf("expected the TAIL %d lines preserved, got first=%q last=%q", varLogTailLines, got[0], got[len(got)-1])
 	}
 }
+
+// OpenSSH >= 9.8 logs authentication failures from the sshd-session child, which a
+// bare _COMM=sshd match never sees (Debian 13 reported 0 failed logins). The
+// combined query returns both processes' lines.
+func TestParseFailedLogins_SshdSessionProcess(t *testing.T) {
+	recent := time.Now().Add(-5 * time.Minute).Format(time.Stamp)
+	withFixtureSource(t, func(b *source.Bundle) {
+		lines := []string{
+			fmt.Sprintf("%s host sshd-session[1]: Failed password for invalid user admin from 203.0.113.5 port 40001 ssh2", recent),
+			fmt.Sprintf("%s host sshd-session[2]: Failed password for invalid user admin from 203.0.113.5 port 40002 ssh2", recent),
+			fmt.Sprintf("%s host sshd-session[3]: Failed password for invalid user admin from 203.0.113.5 port 40003 ssh2", recent),
+		}
+		b.PutCmd("journalctl", []string{"_COMM=sshd", "_COMM=sshd-session", "--since=1 hour ago", "--no-pager", "-q"}, strings.Join(lines, "\n")+"\n", 0)
+		// The sshd-only query would have said nothing.
+		b.PutCmd("journalctl", []string{"_COMM=sshd", "--since=1 hour ago", "--no-pager", "-q"}, "", 0)
+	})
+	info := &models.SecurityInfo{}
+	parseFailedLogins(context.Background(), info)
+	if info.FailedLogins != 3 {
+		t.Errorf("sshd-session failures not counted: got %d, want 3", info.FailedLogins)
+	}
+}

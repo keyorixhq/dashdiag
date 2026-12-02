@@ -393,3 +393,23 @@ func TestReadAuthLogFrom(t *testing.T) {
 		}
 	})
 }
+
+// OpenSSH >= 9.8 logs auth failures from sshd-session; the combined _COMM query
+// must surface them (Debian 13 read "0 failed logins" with 60 invalid-user lines).
+func TestAuthCollector_Collect_SshdSessionFailures(t *testing.T) {
+	journal := "Dec  1 10:00:00 host sshd-session[1]: Invalid user a from 1.2.3.4 port 4000\n" +
+		"Dec  1 10:00:05 host sshd-session[2]: Invalid user b from 1.2.3.4 port 4001\n"
+	withCombinedFixture(t, nil, nil, func(b *source.Bundle) {
+		b.PutCmd("pgrep", []string{"-x", "sshd"}, "1234\n", 0)
+		b.PutCmd("journalctl", []string{"_COMM=sshd", "_COMM=sshd-session", "--since", "24 hours ago", "--no-pager", "-o", "cat"}, journal, 0)
+		b.PutCmd("journalctl", []string{"_COMM=sshd", "--since", "24 hours ago", "--no-pager", "-o", "cat"}, "", 0)
+		b.PutCmdNotFound("sshd", []string{"-T"})
+	})
+	res, err := NewAuthCollector().Collect(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got := res.(*models.AuthInfo).FailedLast24h; got != 2 {
+		t.Errorf("FailedLast24h = %d, want 2 (sshd-session lines)", got)
+	}
+}
