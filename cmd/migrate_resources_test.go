@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/keyorixhq/dashdiag/internal/models"
@@ -40,5 +41,28 @@ func TestCollectMigrateResources_TypedNil(t *testing.T) {
 	})
 	if got.Present {
 		t.Errorf("typed-nil results must yield nothing, got %+v", got)
+	}
+}
+
+func TestMigrateResourceChanges_RootFilesystem(t *testing.T) {
+	t.Parallel()
+	src := migrateResources{VCPUs: 2, MemGB: 4, RootGB: 40, Present: true}
+	dst := migrateResources{VCPUs: 2, MemGB: 4, RootGB: 20, Present: true}
+	got := migrateResourceChanges(src, dst)
+	if len(got) != 1 || got[0] != "root filesystem: 40.0 GB → 20.0 GB" {
+		t.Errorf("root filesystem shrink not reported: %v", got)
+	}
+}
+
+func TestPrintResourceChanges(t *testing.T) {
+	// Not parallel: captureStdout swaps the process-wide os.Stdout.
+	if out := captureStdout(t, func() { printResourceChanges(nil) }); out != "" {
+		t.Errorf("no changes must print nothing, got %q", out)
+	}
+	out := captureStdout(t, func() { printResourceChanges([]string{"vCPUs: 2 → 4", "RAM: 2.0 GB → 1.0 GB"}) })
+	for _, want := range []string{"Resource changes (informational", "  • vCPUs: 2 → 4", "  • RAM: 2.0 GB → 1.0 GB"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %q:\n%s", want, out)
+		}
 	}
 }
