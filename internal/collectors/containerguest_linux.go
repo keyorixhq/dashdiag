@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -59,6 +60,7 @@ func (c *ContainerGuestCollector) Collect(_ context.Context) (interface{}, error
 		info.MemCurrentBytes = parseInt64(memCurrent)
 		info.OOMKills = cgroupKeyedValue(memEvents, "oom_kill")
 		info.ThrottledPct = cgroupThrottledPct(cpuStat)
+		info.CPUPressureSome60, info.CPUPressureKnown = cgroupCPUPressureSome60(readFileTrimmedLocal(filepath.Join(cgDir, "cpu.pressure")))
 		// Measured only if a counter file was actually readable — mirrors the v1
 		// guard below. A TOCTOU race, hardened LSM profile, minimal cgroupfs mount,
 		// or a --cgroupns=host self-path resolution failure must not silently read
@@ -175,6 +177,29 @@ func cgroupThrottledPct(cpuStat string) float64 {
 		return 0
 	}
 	return float64(throttled) / float64(periods) * 100
+}
+
+// cgroupCPUPressureSome60 returns the "some avg60" value from a cgroup v2
+// cpu.pressure file ("some avg10=0.00 avg60=1.50 avg300=0.10 total=123"). The
+// bool is false when the file is empty or the line is missing/garbled, so an
+// absent PSI is never reported as "0% pressure".
+func cgroupCPUPressureSome60(content string) (float64, bool) {
+	for _, line := range strings.Split(content, "\n") {
+		f := strings.Fields(line)
+		if len(f) == 0 || f[0] != "some" {
+			continue
+		}
+		for _, kv := range f[1:] {
+			if v, ok := strings.CutPrefix(kv, "avg60="); ok {
+				n, err := strconv.ParseFloat(v, 64)
+				if err != nil || math.IsNaN(n) || n < 0 || n > 100 {
+					return 0, false
+				}
+				return n, true
+			}
+		}
+	}
+	return 0, false
 }
 
 // rootfsWritable reports whether / is mounted read-write (vs an immutable read-only

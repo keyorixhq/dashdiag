@@ -36,6 +36,13 @@ type ContainerGuestInfo struct {
 	CPUQuotaCores float64 `json:"cpu_quota_cores"`
 	ThrottledPct  float64 `json:"throttled_pct"`
 
+	// CPUPressureSome60 is the cgroup's own PSI "some avg60" for CPU: the share of
+	// the last minute at least one task of THIS container waited for CPU. Unlike
+	// /proc/loadavg (host-wide under LXC/Docker) it reflects the container alone.
+	// CPUPressureKnown is false when cpu.pressure is absent (no PSI, cgroup v1).
+	CPUPressureSome60 float64 `json:"cpu_pressure_some60,omitempty"`
+	CPUPressureKnown  bool    `json:"cpu_pressure_known,omitempty"`
+
 	RunAsRoot      bool `json:"run_as_root"`     // effective uid 0 inside the container
 	WritableRootfs bool `json:"writable_rootfs"` // / mounted rw (vs an immutable read-only root)
 

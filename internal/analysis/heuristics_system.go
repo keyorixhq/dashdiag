@@ -1317,7 +1317,7 @@ func checkPressure(p models.PressureInfo) []models.Insight {
 		))
 	}
 	// CPU stall > 30% in last 60s (some stall, not full — CPU is never "full" stalled)
-	if p.CPUSome.Avg60 >= 30 {
+	if p.CPUSome.Avg60 >= CPUPressureWarnPct {
 		out = append(out, insight("WARN", "Pressure",
 			fmt.Sprintf("CPU pressure %.1f%% avg60 — tasks waiting for CPU time", p.CPUSome.Avg60),
 			[]string{
@@ -1653,3 +1653,8 @@ func unique(ss []string) []string {
 	}
 	return out
 }
+
+// CPUPressureWarnPct is the PSI "some avg60" level (percent of the last minute
+// with tasks waiting for CPU) at which CPU pressure is flagged, host-wide and
+// per container cgroup alike.
+const CPUPressureWarnPct = 30.0
