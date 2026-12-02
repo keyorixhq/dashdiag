@@ -626,8 +626,7 @@ func TestTimelineCollector_Collect_TallyAndSort(t *testing.T) {
 	}, "\n")
 	withFixtureSource(t, func(b *source.Bundle) {
 		b.PutFile("/proc/loadavg", []byte("0.10 0.20 0.30 1/200 999\n"))
-		b.PutCmd("journalctl", []string{"--no-pager", "--output=json",
-			"--since", since.Format("2006-01-02 15:04:05"), "--priority=warning"}, lines, 0)
+		putJournalSinceWindow(b, since, lines)
 		b.PutCmdNotFound("dmesg", []string{"-x", "--time-format", "iso", "--level=err,warn,crit,emerg,alert"})
 		b.PutCmdNotFound("dmesg", nil)
 	})
@@ -670,8 +669,7 @@ func TestTimelineCollector_Collect_CapAt200(t *testing.T) {
 	}
 	withFixtureSource(t, func(b *source.Bundle) {
 		b.PutFile("/proc/loadavg", []byte("0.10 0.20 0.30 1/200 999\n"))
-		b.PutCmd("journalctl", []string{"--no-pager", "--output=json",
-			"--since", since.Format("2006-01-02 15:04:05"), "--priority=warning"}, strings.Join(lines, "\n"), 0)
+		putJournalSinceWindow(b, since, strings.Join(lines, "\n"))
 		b.PutCmdNotFound("dmesg", []string{"-x", "--time-format", "iso", "--level=err,warn,crit,emerg,alert"})
 		b.PutCmdNotFound("dmesg", nil)
 	})
@@ -690,6 +688,17 @@ func TestTimelineCollector_Collect_CapAt200(t *testing.T) {
 }
 
 // ── collectJournalEvents ──────────────────────────────────────────────────────
+
+// putJournalSinceWindow seeds the journalctl fixture for every whole second in
+// [since, since+3s]. The collector computes its own time.Now()-based "--since"
+// string, so a fixture keyed to the test's own second misses whenever the clock
+// ticks over between the two calls (seen on a loaded race-detector CI run).
+func putJournalSinceWindow(b *source.Bundle, since time.Time, out string) {
+	for i := range 4 {
+		b.PutCmd("journalctl", []string{"--no-pager", "--output=json",
+			"--since", since.Add(time.Duration(i) * time.Second).Format("2006-01-02 15:04:05"), "--priority=warning"}, out, 0)
+	}
+}
 
 func TestCollectJournalEvents(t *testing.T) {
 	since := time.Unix(1_700_000_000, 0).UTC()
