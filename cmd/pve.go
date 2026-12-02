@@ -278,9 +278,16 @@ func printPVEGuests(info *models.PVEInfo, mode output.OutputMode) {
 		if g.Type == "lxc" {
 			typeStr = "CT"
 		}
+		if g.SnapshotCount > 0 {
+			note += fmt.Sprintf("  [%d snapshot(s), oldest %dd]", g.SnapshotCount, g.OldestSnapshotDays)
+			if analysis.PVESnapshotLevel(g) == "WARN" && icon == asciiOr("ok", iconOK, mode) {
+				icon = asciiOr("warn", iconWarnSp, mode)
+			}
+		}
 		fmt.Printf("  %s  %s  %-4d  %-20s  %s%s\n",
 			icon, typeStr, g.VMID, output.SanitizeControl(g.Name), g.Status, note)
 	}
+	printPVEHAIssues(info, mode)
 
 	// Resource overcommit check
 	if info.PhysicalCores > 0 && info.TotalVCPUs > 0 {
@@ -565,6 +572,22 @@ func formatPVEUptime(sec int64) string {
 	}
 }
 
+// printPVEHAIssues lists HA resources in error/fence/freeze state.
+func printPVEHAIssues(info *models.PVEInfo, mode output.OutputMode) {
+	if len(info.HAIssues) == 0 {
+		return
+	}
+	fmt.Printf("\n[HA]\n")
+	for _, h := range info.HAIssues {
+		icon := asciiOr("warn", iconWarnSp, mode)
+		if h.Level == "CRIT" {
+			icon = asciiOr("fail", iconFail, mode)
+		}
+		fmt.Printf("  %s  %s %s: %s\n", icon, output.SanitizeControl(h.Type), output.SanitizeControl(h.ID), output.SanitizeControl(h.State))
+	}
+	fmt.Println("    → to inspect: ha-manager status")
+}
+
 func countPVEIssues(info *models.PVEInfo) int {
 	// pvesh API unreachable (root path) — nothing below was actually verified, so
 	// the unreachable API is the one real concern; everything else is empty by
@@ -601,6 +624,12 @@ func countPVEIssues(info *models.PVEInfo) int {
 		n++
 	}
 	n += len(info.TaskErrors)
+	n += len(info.HAIssues)
+	for _, g := range info.Guests {
+		if analysis.PVESnapshotLevel(g) == "WARN" {
+			n++
+		}
+	}
 	if info.PhysicalCores > 0 && float64(info.TotalVCPUs)/float64(info.PhysicalCores) > 4 {
 		n++
 	}

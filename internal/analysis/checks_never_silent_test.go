@@ -392,6 +392,14 @@ var neverSilentChecks = []neverSilentCheck{
 		},
 		wantSubstr: "could not verify",
 	},
+	{
+		name:    "checkPVESnapshotsHA: guest snapshot lists unreadable",
+		checkFn: "checkPVESnapshotsHA",
+		run: func() []models.Insight {
+			return checkPVESnapshotsHA(models.PVEInfo{Guests: []models.PVEGuest{{VMID: 100, Type: "qemu"}}})
+		},
+		wantSubstr: "snapshot lists could NOT be read",
+	},
 }
 
 func TestChecksNeverSilentlySkip(t *testing.T) {
