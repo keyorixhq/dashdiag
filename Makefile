@@ -196,12 +196,26 @@ test-contract:
 ## in a golang container — no remote host needed. Named volumes cache the build +
 ## module downloads so reruns are fast. Mirrors what CI runs on ubuntu.
 DOCKER_GO ?= golang:1.27.4
+# 2026-12-02: the fast loop no longer runs with -race and the container is CPU-capped,
+# so a local run does not saturate the Mac (OrbStack VM). `make test-linux-race` (or CI)
+# keeps the race detector. Narrow the run: make test-linux TEST_PKG=./internal/collectors/ TEST_RUN=TestFoo
+DOCKER_CPUS ?= 2
+TEST_PKG ?= ./internal/collectors/
+TEST_RUN ?= .
 test-linux:
-	@echo "→ Running linux-gated collector tests in $(DOCKER_GO)"
-	docker run --rm -v "$(CURDIR)":/src \
+	@echo "→ Running linux-gated collector tests in $(DOCKER_GO) (no -race, --cpus=$(DOCKER_CPUS))"
+	docker run --rm --cpus=$(DOCKER_CPUS) -v "$(CURDIR)":/src \
 		-v dashdiag-gocache:/root/.cache/go-build -v dashdiag-gomod:/go/pkg/mod \
 		-w /src $(DOCKER_GO) \
-		sh -c 'go vet ./internal/collectors/ && go test -race -count=1 -timeout 120s ./internal/collectors/'
+		sh -c 'go vet $(TEST_PKG) && GOMAXPROCS=$(DOCKER_CPUS) go test -p 1 -count=1 -timeout 120s -run "$(TEST_RUN)" $(TEST_PKG)'
+
+.PHONY: test-linux-race
+test-linux-race:
+	@echo "→ Running linux-gated collector tests with -race in $(DOCKER_GO) (--cpus=$(DOCKER_CPUS))"
+	docker run --rm --cpus=$(DOCKER_CPUS) -v "$(CURDIR)":/src \
+		-v dashdiag-gocache:/root/.cache/go-build -v dashdiag-gomod:/go/pkg/mod \
+		-w /src $(DOCKER_GO) \
+		sh -c 'go vet $(TEST_PKG) && GOMAXPROCS=$(DOCKER_CPUS) go test -race -p 1 -count=1 -timeout 120s -run "$(TEST_RUN)" $(TEST_PKG)'
 
 .PHONY: test-all
 test-all: test test-integration test-contract
