@@ -159,6 +159,10 @@ func TestCmdHealthConsistency_Net(t *testing.T) {
 		// TimeWaitCount at all (a red row under a green "✅ Network healthy" summary).
 		{"time_wait high", models.NetworkInfo{GatewayPingMs: 1, TimeWaitCount: 60000}},
 		// Link/loss findings share analysis.CarrierFlapping/TxDropsHigh/EphemeralPortLevel.
+		// Up interface, no address anywhere, no default route (link-local IPv6 only):
+		// previously "Interfaces (0)" under a green "Network healthy".
+		{"up without any address", models.NetworkInfo{GatewayPingMs: 1, Interfaces: []models.InterfaceInfo{
+			{Name: "eth0", Up: true}}}},
 		{"carrier flapping", models.NetworkInfo{GatewayPingMs: 1, UptimeSec: 3600, Interfaces: []models.InterfaceInfo{
 			{Name: "eth0", Up: true, Physical: true, CarrierKnown: true, CarrierChanges: 12}}}},
 		{"tx drops", models.NetworkInfo{GatewayPingMs: 1, Interfaces: []models.InterfaceInfo{

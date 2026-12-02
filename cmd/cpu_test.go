@@ -82,3 +82,44 @@ func TestCPUTotalFailureErr(t *testing.T) {
 		})
 	}
 }
+
+func TestCPULoadIsHostWide(t *testing.T) {
+	if cpuLoadIsHostWide(nil) {
+		t.Error("nil guest (bare metal / VM) must rate load normally")
+	}
+	if cpuLoadIsHostWide(&models.ContainerGuestInfo{InContainer: false}) {
+		t.Error("not in a container: load is the machine's own")
+	}
+	if !cpuLoadIsHostWide(&models.ContainerGuestInfo{InContainer: true}) {
+		t.Error("in a container /proc/loadavg is host-wide and must not be rated against container cores")
+	}
+}
+
+func TestCPUContainerRowsPressure(t *testing.T) {
+	g := &models.ContainerGuestInfo{InContainer: true, CgroupV2Measured: true, CPUPressureKnown: true, CPUPressureSome60: 42}
+	rows := cpuContainerRows(g)
+	var found bool
+	for _, r := range rows {
+		if r.label == "CPU pressure:" {
+			found = true
+			if r.level != 1 {
+				t.Errorf("42%% pressure level = %v, want WARN(1)", r.level)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("CPU pressure row missing")
+	}
+	g.CPUPressureSome60 = 2
+	for _, r := range cpuContainerRows(g) {
+		if r.label == "CPU pressure:" && r.level != 0 {
+			t.Errorf("2%% pressure level = %v, want OK", r.level)
+		}
+	}
+	g.CPUPressureKnown = false
+	for _, r := range cpuContainerRows(g) {
+		if r.label == "CPU pressure:" {
+			t.Error("unknown PSI must not print a 0% row")
+		}
+	}
+}

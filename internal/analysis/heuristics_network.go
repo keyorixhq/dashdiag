@@ -406,6 +406,13 @@ func checkNetwork(net models.NetworkInfo) []models.Insight { //nolint:funlen,cyc
 		out = append(out, checkSteamOSWifi(net.SteamOSWifi)...)
 	}
 
+	if names := NetUpWithoutAddress(net); len(names) > 0 {
+		out = append(out, insight("WARN", catNetwork,
+			fmt.Sprintf("no network interface has an IP address (%s up, link-local only) — host is not reachable", strings.Join(names, ", ")),
+			[]string{netInspectIPLink, "to inspect: ip -6 addr", "to inspect: nmcli device status"},
+		))
+	}
+
 	// WiFi signal quality checks. iface.Name is spliced unescaped into a
 	// copy-pasteable "to inspect: nmcli …" hint below; validate before use
 	// (see looksLikeSafeToken), same guard this function already applies for
@@ -964,4 +971,26 @@ func isUSBNetworkInterface(iface string) bool {
 		return false
 	}
 	return strings.Contains(strings.ToLower(subsystem), "usb")
+}
+
+// NetUpWithoutAddress returns the names of the up interfaces when NO interface
+// carries an IP address and there is no primary (default-route) interface: a
+// host that cannot be reached or reach anything, which both `dsd net` and
+// `dsd health` must not call healthy. nil when any interface has an address,
+// when the interface list could not be read, or when nothing is up (a
+// container with --network none has no up interface and is not flagged).
+func NetUpWithoutAddress(net models.NetworkInfo) []string {
+	if net.InterfacesUnreadable || net.PrimaryInterface != "" {
+		return nil
+	}
+	var up []string
+	for _, i := range net.Interfaces {
+		if i.IP != "" {
+			return nil
+		}
+		if i.Up {
+			up = append(up, i.Name)
+		}
+	}
+	return up
 }
