@@ -63,3 +63,17 @@ func TestCheckPVE_SnapshotsUnverified(t *testing.T) {
 		t.Error("unverified snapshots must INFO")
 	}
 }
+
+func TestCapListAndSafePVEName(t *testing.T) {
+	t.Parallel()
+	if got := capList([]string{"a", "b"}); got != "a; b" {
+		t.Errorf("capList short = %q", got)
+	}
+	got := capList([]string{"1", "2", "3", "4", "5", "6", "7"})
+	if got != "1; 2; 3; 4; 5; +2 more" {
+		t.Errorf("capList long = %q", got)
+	}
+	if got := safePVEName("we\x1b[31mb\x7f\n"); got != "we[31mb" {
+		t.Errorf("safePVEName = %q", got)
+	}
+}

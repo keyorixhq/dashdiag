@@ -1106,3 +1106,51 @@ func TestCollectPVEHA_FreezeAndStateError(t *testing.T) {
 		t.Errorf("issues = %+v, want freeze WARN then error CRIT", issues)
 	}
 }
+
+func TestCollectPVEHA_Branches(t *testing.T) {
+	path := []string{"get", "/cluster/ha/status/current", "--output-format", "json"}
+	cases := []struct {
+		name       string
+		seed       func(b *source.Bundle)
+		wantOK     bool
+		wantVerif  bool
+		wantMsg    string
+		wantIssues int
+	}{
+		{"pvesh error not implemented", func(b *source.Bundle) { b.PutCmd("pvesh", path, "501 not implemented", 1) }, true, true, "", 0},
+		{"pvesh error other", func(b *source.Bundle) { b.PutCmd("pvesh", path, "permission denied", 1) }, true, false, "", 0},
+		{"unparseable", func(b *source.Bundle) { b.PutCmd("pvesh", path, "garbage", 0) }, true, false, "", 0},
+		{"fencing hit keeps first message", func(b *source.Bundle) {
+			b.PutCmd("pvesh", path, `[{"id":"a","type":"service","status":"fence"},{"id":"b","type":"service","status":"error"}]`, 0)
+		}, false, true, `HA service "a" is in "fence" state`, 0},
+		{"state error is CRIT issue", func(b *source.Bundle) {
+			b.PutCmd("pvesh", path, `[{"id":"c","type":"service","state":"fence","status":"x"}]`, 0)
+		}, true, true, "", 1},
+	}
+	for _, c := range cases {
+		withFixtureSource(t, c.seed)
+		ok, msg, verified, issues := collectPVEHA(context.Background())
+		if ok != c.wantOK || verified != c.wantVerif || msg != c.wantMsg || len(issues) != c.wantIssues {
+			t.Errorf("%s: ok=%v verified=%v msg=%q issues=%d", c.name, ok, verified, msg, len(issues))
+		}
+	}
+	// The wrapper keeps the original three-value contract.
+	withFixtureSource(t, func(b *source.Bundle) { b.PutCmd("pvesh", path, `[]`, 0) })
+	if ok, _, verified := collectPVEHAFencing(context.Background()); !ok || !verified {
+		t.Errorf("collectPVEHAFencing ok=%v verified=%v, want true/true", ok, verified)
+	}
+}
+
+func TestCollectPVESnapshots_ReadErrorAndCap(t *testing.T) {
+	withFixtureSource(t, func(b *source.Bundle) {}) // no pvesh seeded: every call errors
+	if collectPVESnapshots(context.Background(), []models.PVEGuest{{VMID: 1, Type: "qemu"}}) {
+		t.Error("unreadable snapshot list must be unverified")
+	}
+	guests := make([]models.PVEGuest, maxSnapshotGuests+1)
+	for i := range guests {
+		guests[i] = models.PVEGuest{VMID: i + 1, Type: "qemu"}
+	}
+	if collectPVESnapshots(context.Background(), guests) {
+		t.Error("truncated guest list must be unverified")
+	}
+}
