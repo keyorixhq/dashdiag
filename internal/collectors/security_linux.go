@@ -308,7 +308,12 @@ func parseSSHDuration(s string) int {
 //   - Legacy (OpenSSH ≤8): "Failed password for [invalid user] X from IP port P ssh2"
 //   - Modern (OpenSSH 9+): "drop connection #N from [IP]:P on [IP]:P penalty: failed authentication"
 func parseFailedLogins(ctx context.Context, info *models.SecurityInfo) {
-	lines, unreadable := authLogSourceLines(ctx, "_COMM=sshd", "--since=1 hour ago", svcNoPager, "-q")
+	// OpenSSH >= 9.8 logs from the sshd-session child, so match both process names
+	// (same-field matches are ORed). The legacy sshd-only query stays as the fallback
+	// for journalctl builds/replays that lack the combined form.
+	lines, unreadable := authLogSourceLinesAny(ctx,
+		[]string{"_COMM=sshd", "_COMM=sshd-session", "--since=1 hour ago", svcNoPager, "-q"},
+		[]string{"_COMM=sshd", "--since=1 hour ago", svcNoPager, "-q"})
 	if unreadable {
 		info.FailedLoginsUnreadable = true
 		return
@@ -374,10 +379,19 @@ func parseFailedLogins(ctx context.Context, info *models.SecurityInfo) {
 // be read at all (no journalctl access and the file needs root, or auth
 // logging isn't configured) — distinct from "read fine, found nothing".
 func authLogSourceLines(ctx context.Context, journalArgs ...string) (lines []string, unreadable bool) {
-	jCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	if out, err := runCmd(jCtx, "journalctl", journalArgs...); err == nil {
-		return strings.Split(out, "\n"), false
+	return authLogSourceLinesAny(ctx, journalArgs)
+}
+
+// authLogSourceLinesAny tries each journalctl argument set in order (first success
+// wins), then falls back to the text auth logs exactly like authLogSourceLines.
+func authLogSourceLinesAny(ctx context.Context, argSets ...[]string) (lines []string, unreadable bool) {
+	for _, journalArgs := range argSets {
+		jCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		out, err := runCmd(jCtx, "journalctl", journalArgs...)
+		cancel()
+		if err == nil {
+			return strings.Split(out, "\n"), false
+		}
 	}
 
 	paths := []string{"/var/log/secure", "/var/log/auth.log"}

@@ -14,20 +14,27 @@ type WiFiInfo struct {
 }
 
 type InterfaceInfo struct {
-	Name      string    `json:"name"`
-	IP        string    `json:"ip"`
-	Up        bool      `json:"up"`
-	RxDrops   uint64    `json:"rx_drops"`
-	TxDrops   uint64    `json:"tx_drops"`
-	RxErrors  uint64    `json:"rx_errors,omitempty"`
-	TxErrors  uint64    `json:"tx_errors,omitempty"`
-	RxPackets uint64    `json:"rx_packets,omitempty"` // denominator for the error-rate gate
-	TxPackets uint64    `json:"tx_packets,omitempty"`
-	SpeedMbps int       `json:"speed_mbps"`
-	MTU       int       `json:"mtu,omitempty"` // 0 = unknown (older capture bundle)
-	IsUSB     bool      `json:"is_usb,omitempty"`
-	Driver    string    `json:"driver,omitempty"`
-	WiFi      *WiFiInfo `json:"wifi,omitempty"` // non-nil for wireless interfaces
+	Name      string `json:"name"`
+	IP        string `json:"ip"`
+	Up        bool   `json:"up"`
+	RxDrops   uint64 `json:"rx_drops"`
+	TxDrops   uint64 `json:"tx_drops"`
+	RxErrors  uint64 `json:"rx_errors,omitempty"`
+	TxErrors  uint64 `json:"tx_errors,omitempty"`
+	RxPackets uint64 `json:"rx_packets,omitempty"` // denominator for the error-rate gate
+	TxPackets uint64 `json:"tx_packets,omitempty"`
+	SpeedMbps int    `json:"speed_mbps"`
+	MTU       int    `json:"mtu,omitempty"` // 0 = unknown (older capture bundle)
+	// CarrierChanges is /sys/class/net/<if>/carrier_changes (link up/down
+	// transitions since boot); CarrierKnown distinguishes an unreadable file from 0.
+	CarrierChanges uint64 `json:"carrier_changes,omitempty"`
+	CarrierKnown   bool   `json:"carrier_known,omitempty"`
+	// Physical is true when the interface has a backing /sys/class/net/<if>/device
+	// (virtual links - bridges, veth, tun, bond - have none).
+	Physical bool      `json:"physical,omitempty"`
+	IsUSB    bool      `json:"is_usb,omitempty"`
+	Driver   string    `json:"driver,omitempty"`
+	WiFi     *WiFiInfo `json:"wifi,omitempty"` // non-nil for wireless interfaces
 }
 
 type NetworkInfo struct {
@@ -71,8 +78,14 @@ type NetworkInfo struct {
 	// read but no well-formed "TcpExt:" row was found — leaving SynRetransCount/
 	// ListenOverflows/RetransFailCount at their zero values, indistinguishable
 	// from a genuinely quiet host (DeepTCPCounterLevel floors out at 0 == "").
-	NetstatUnreadable bool            `json:"netstat_unreadable,omitempty"`
-	ConntrackUsedPct  float64         `json:"conntrack_used_pct,omitempty"` // nf_conntrack fill %
+	NetstatUnreadable bool    `json:"netstat_unreadable,omitempty"`
+	ConntrackUsedPct  float64 `json:"conntrack_used_pct,omitempty"` // nf_conntrack fill %
+	ConntrackMax      int     `json:"conntrack_max,omitempty"`      // nf_conntrack_max (0 = unknown)
+	// TCPInUse is the "inuse" TCP socket count from /proc/net/sockstat;
+	// EphemeralPortLow/High is net.ipv4.ip_local_port_range (0 = unreadable).
+	TCPInUse          int             `json:"tcp_inuse,omitempty"`
+	EphemeralPortLow  int             `json:"ephemeral_port_low,omitempty"`
+	EphemeralPortHigh int             `json:"ephemeral_port_high,omitempty"`
 	Status            string          `json:"status"`
 	StatusReason      string          `json:"status_reason"`
 	Bonds             []BondInterface `json:"bonds,omitempty"`

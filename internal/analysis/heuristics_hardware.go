@@ -190,6 +190,26 @@ func checkGPU(gpu models.GPUInfo) []models.Insight {
 	}
 	var out []models.Insight
 
+	switch gpu.Status {
+	case "nvidia-driver-mismatch":
+		out = append(out, insight("WARN", corrCatGPU,
+			"NVIDIA driver/library version mismatch — GPU unusable: "+gpu.StatusReason,
+			[]string{
+				"to fix: reboot, or reload the modules: rmmod nvidia_uvm nvidia_drm nvidia_modeset nvidia && modprobe nvidia",
+				"to inspect: cat /proc/driver/nvidia/version",
+				"note: usually caused by a driver package upgrade without a reboot",
+			},
+		))
+	case "nvidia-smi-failed":
+		out = append(out, insight("WARN", corrCatGPU,
+			"NVIDIA GPU present but nvidia-smi fails — driver unusable: "+gpu.StatusReason,
+			[]string{
+				"to inspect: dmesg | grep -i -E 'nvrm|xid'",
+				"to inspect: lsmod | grep nvidia",
+			},
+		))
+	}
+
 	// NVIDIA detected but driver/nvidia-smi not available
 	if gpu.Status == "nvidia-no-driver" {
 		out = append(out, insight("INFO", corrCatGPU,
