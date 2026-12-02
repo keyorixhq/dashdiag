@@ -311,3 +311,22 @@ func TestRunGPU(t *testing.T) {
 		t.Error("runGPU (json) produced no output")
 	}
 }
+
+func TestPrintGPUReportDriverMismatch(t *testing.T) {
+	info := &models.GPUInfo{
+		Status:       "nvidia-driver-mismatch",
+		StatusReason: "nvidia-smi: Failed to initialize NVML: Driver/library version mismatch",
+	}
+	out := captureStdout(t, func() { printGPUReport(info, 0, output.ModePlain, cleanVerdict()) })
+	if strings.Contains(out, "no GPU detected") {
+		t.Errorf("driver mismatch must not read as no GPU, got:\n%s", out)
+	}
+	for _, want := range []string{"version mismatch", "reboot", "GPU elevated"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %q:\n%s", want, out)
+		}
+	}
+	if c, w := gpuConcerns(info); c != 0 || w != 1 {
+		t.Errorf("gpuConcerns = %d/%d, want 0/1", c, w)
+	}
+}

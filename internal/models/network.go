@@ -67,6 +67,8 @@ type NetworkInfo struct {
 	SynRetransCount  int     `json:"syn_retrans_count,omitempty"`  // TCPSynRetrans — SYN retransmissions
 	ListenOverflows  int     `json:"listen_overflows,omitempty"`   // ListenOverflows — SYN backlog saturation
 	RetransFailCount int     `json:"retrans_fail_count,omitempty"` // TCPRetransFail — persistent retransmit failures
+	TCPOutSegs       int64   `json:"tcp_out_segs,omitempty"`       // /proc/net/snmp Tcp OutSegs (since boot)
+	TCPRetransSegs   int64   `json:"tcp_retrans_segs,omitempty"`   // /proc/net/snmp Tcp RetransSegs (since boot)
 	UptimeSec        float64 `json:"uptime_sec,omitempty"`         // host uptime — to rate-normalize the since-boot counters above
 	// SockstatUnreadable is true when /proc/net/sockstat couldn't be read,
 	// leaving TimeWaitCount at its zero value — indistinguishable from a

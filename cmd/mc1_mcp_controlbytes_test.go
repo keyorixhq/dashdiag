@@ -30,9 +30,10 @@ import (
 func TestMC3SDKReflectsControlsRaw(t *testing.T) {
 	// deep is declared bool on dsd_health; a string value forces the SDK to emit a
 	// validation error quoting the offending value — the reflection channel.
+	// serveOnce already prepends the handshake; adding it here sent a duplicate
+	// initialize, making the reflection race with the server's error path.
 	mk := func(payload string) []byte {
-		return append(mc1Handshake(),
-			[]byte(`{"jsonrpc":"2.0","id":0,"method":"tools/call","params":{"name":"dsd_health","arguments":{"deep":"`+payload+`"}}}`+"\n")...)
+		return []byte(`{"jsonrpc":"2.0","id":0,"method":"tools/call","params":{"name":"dsd_health","arguments":{"deep":"` + payload + `"}}}` + "\n")
 	}
 	cases := []struct {
 		name     string
@@ -48,16 +49,26 @@ func TestMC3SDKReflectsControlsRaw(t *testing.T) {
 		{"CSI_U+009B", "\xc2\x9b", 0x9b, true, false},
 		{"OSC_U+009D", "\xc2\x9d", 0x9d, true, false},
 	}
+	// serveOnce's drain window (3ms settle / 20ms ceiling) is tuned for fuzz
+	// throughput; on a loaded -race runner it can cut the input before the server has
+	// answered, returning empty output. Retry up to mc3Attempts times: a leak of a
+	// forbidden byte on ANY attempt fails at once, and a wanted-raw byte passes as soon
+	// as one attempt reflects it.
+	const mc3Attempts = 10
 	for _, c := range cases {
-		out, _ := serveOnce(mk(c.payload))
-		gotRaw := strings.ContainsRune(string(out), c.r)
-		if gotRaw != c.wantRaw {
+		gotRaw := false
+		var out []byte
+		for i := 0; i < mc3Attempts && !gotRaw; i++ {
+			out, _ = serveOnce(mk(c.payload))
+			gotRaw = strings.ContainsRune(string(out), c.r)
 			if c.security && gotRaw {
 				t.Fatalf("%s: SECURITY REGRESSION — raw control byte %U now leaks into MCP output: %q",
 					c.name, c.r, clip(out))
 			}
-			t.Fatalf("%s: control-reflection behaviour changed: rawPresent=%v want=%v (revisit F-MC3-1): %q",
-				c.name, gotRaw, c.wantRaw, clip(out))
+		}
+		if gotRaw != c.wantRaw {
+			t.Fatalf("%s: control-reflection behaviour changed: rawPresent=%v want=%v after %d attempts (revisit F-MC3-1): %q",
+				c.name, gotRaw, c.wantRaw, mc3Attempts, clip(out))
 		}
 	}
 }

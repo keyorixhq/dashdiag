@@ -180,3 +180,20 @@ func TestCheckGPU_NvidiaNoDriver(t *testing.T) {
 		t.Errorf("nvidia-no-driver status must INFO, got %+v", out)
 	}
 }
+
+func TestCheckGPU_NvidiaDriverMismatch(t *testing.T) {
+	t.Parallel()
+	gpu := models.GPUInfo{Status: "nvidia-driver-mismatch", StatusReason: "nvidia-smi: Failed to initialize NVML: Driver/library version mismatch"}
+	out := checkGPU(gpu)
+	if !hasInsightMsg(out, "WARN", "driver/library version mismatch") {
+		t.Errorf("driver/library mismatch must WARN, got %+v", out)
+	}
+}
+
+func TestCheckGPU_NvidiaSMIFailed(t *testing.T) {
+	t.Parallel()
+	out := checkGPU(models.GPUInfo{Status: "nvidia-smi-failed", StatusReason: "NVIDIA GPU present but nvidia-smi failed"})
+	if !hasInsightMsg(out, "WARN", "nvidia-smi failed") {
+		t.Errorf("nvidia-smi failure with bound driver must WARN, got %+v", out)
+	}
+}

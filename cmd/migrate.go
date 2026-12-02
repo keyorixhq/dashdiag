@@ -153,8 +153,9 @@ func runMigrateCertify(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	_, _, srcSnap := replayBundle(src, deep, pkg, false, false)
-	_, _, dstSnap := replayBundle(dst, deep, pkg, false, false)
+	srcRes, _, srcSnap := replayBundle(src, deep, pkg, false, false)
+	dstRes, _, dstSnap := replayBundle(dst, deep, pkg, false, false)
+	resChanges := migrateResourceChanges(collectMigrateResources(srcRes), collectMigrateResources(dstRes))
 
 	diff := baseline.ComputeDiff(srcSnap, dstSnap)
 	verdict, regressions, unconfirmed := certifyVerdict(diff)
@@ -163,6 +164,7 @@ func runMigrateCertify(cmd *cobra.Command, args []string) error {
 		return emitCertifyJSON(src, dst, verdict, regressions, unconfirmed)
 	}
 	printCertifyReport(src, dst, verdict, regressions, unconfirmed, srcSnap, dstSnap)
+	printResourceChanges(resChanges)
 	switch verdict {
 	case certFail:
 		recordExitCode(2)
@@ -386,4 +388,18 @@ func manifestOS(b *source.Bundle) string {
 		return b.Manifest.OS
 	}
 	return b.Manifest.GOOS
+}
+
+// printResourceChanges lists capacity that differs between source and destination
+// (a smaller VM is a common migration surprise a health diff never mentions).
+// Informational: it does not change the verdict.
+func printResourceChanges(changes []string) {
+	if len(changes) == 0 {
+		return
+	}
+	fmt.Println()
+	fmt.Println("Resource changes (informational, not part of the verdict):")
+	for _, c := range changes {
+		fmt.Printf("  • %s\n", c)
+	}
 }
