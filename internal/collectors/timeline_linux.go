@@ -209,7 +209,11 @@ func parseJournalLine(line string) *models.TimelineEvent {
 	// coincidental overlap) must stay CRIT, never get silently downgraded to
 	// INFO because isBenignKernelErr also happens to match.
 	msgLower := strings.ToLower(msg)
-	if level == "CRIT" && !isCatastropheKernelMsg(msgLower) && isBenignKernelErr(msgLower) {
+	// The unit is not part of MESSAGE, so match "unit: message" too (irqbalance,
+	// scaleway-vmagent are identified by their unit). Both CRIT and WARN downgrade:
+	// a benign vendor/daemon line must not rank in the timeline at either level.
+	if level != "INFO" && !isCatastropheKernelMsg(msgLower) &&
+		(isBenignKernelErr(msgLower) || isBenignKernelErr(strings.ToLower(unit)+": "+msgLower)) {
 		level = "INFO"
 	}
 
@@ -436,6 +440,20 @@ var benignKernelErrs = []string{
 	// AF_VSOCK socket at boot and logs err when the kernel lacks the family, then
 	// carries on ("ignoring"). One harmless line used to rank as six CRIT incidents.
 	"failed to create af_vsock socket",
+	// Scaleway instances: the vendor management agent logs unit warnings (metadata
+	// service hiccups, restarts) that carry no signal about the host's own health.
+	"scaleway-vmagent",
+}
+
+// benignKernelErrPairs are benign only when BOTH lowercase substrings appear —
+// the second alone ("operation not permitted") is far too generic.
+var benignKernelErrPairs = [][2]string{
+	// irqbalance in a VM, container or locked-down kernel cannot write
+	// /proc/irq/N/smp_affinity and logs "Cannot change IRQ N affinity: Operation
+	// not permitted" on every run; nothing actionable, the IRQs stay where they are.
+	{"irqbalance", "operation not permitted"},
+	// Same message when the journal MESSAGE is matched without its unit prefix.
+	{"cannot change irq", "operation not permitted"},
 }
 
 // isBenignKernelErr reports whether a lowercased kernel message matches a known
@@ -443,6 +461,11 @@ var benignKernelErrs = []string{
 func isBenignKernelErr(msgLower string) bool {
 	for _, b := range benignKernelErrs {
 		if strings.Contains(msgLower, b) {
+			return true
+		}
+	}
+	for _, p := range benignKernelErrPairs {
+		if strings.Contains(msgLower, p[0]) && strings.Contains(msgLower, p[1]) {
 			return true
 		}
 	}
