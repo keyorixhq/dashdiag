@@ -477,9 +477,9 @@ func runCVEInfo() {
 			fmt.Println("    nixpkgs security tracking: https://github.com/NixOS/nixpkgs/issues?q=label:9.needs:security")
 			fmt.Println("    per-package CVE status:    https://search.nixos.org/packages")
 		} else {
-			fmt.Println("  Download from SUSE:")
-			fmt.Println("    curl -O https://ftp.suse.com/pub/projects/security/oval/suse.linux.enterprise.server.16.xml.bz2")
-			fmt.Println("    mkdir -p /var/lib/dsd/oval && mv *.xml.bz2 /var/lib/dsd/oval/")
+			for _, l := range ovalHintLines(cvedata.DetectDistroID()) {
+				fmt.Println(l)
+			}
 		}
 	}
 
