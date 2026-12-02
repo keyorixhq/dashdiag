@@ -289,8 +289,44 @@ func tcpCounterLevel(count int, uptimeSec, warnRate, critRate float64) string {
 // totals since boot, not live readings, so a single old spike on a long-uptime
 // host would otherwise read as a current outage. Severity comes from the shared
 // DeepTCPCounterLevel; the wording here makes the since-boot/rate nature explicit.
+// TCP retransmission-rate thresholds (RetransSegs / OutSegs since boot). 2% is the
+// usual "the path is lossy" line; 10% means connections are crawling. The minimum
+// segment count keeps a quiet host from reading a handful of retransmits as a rate.
+const (
+	TCPRetransWarnPct = 2.0
+	TCPRetransCritPct = 10.0
+	tcpRetransMinSegs = 5000
+)
+
+// TCPRetransLevel classifies the retransmit ratio: "" (fine or too few segments to
+// judge), "WARN" or "CRIT".
+func TCPRetransLevel(out, retrans int64) string {
+	if out < tcpRetransMinSegs || retrans <= 0 {
+		return ""
+	}
+	pct := float64(retrans) / float64(out) * 100
+	switch {
+	case pct >= TCPRetransCritPct:
+		return "CRIT"
+	case pct >= TCPRetransWarnPct:
+		return "WARN"
+	}
+	return ""
+}
+
+func tcpRetransInsight(net models.NetworkInfo) []models.Insight {
+	lvl := TCPRetransLevel(net.TCPOutSegs, net.TCPRetransSegs)
+	if lvl == "" {
+		return nil
+	}
+	pct := float64(net.TCPRetransSegs) / float64(net.TCPOutSegs) * 100
+	return []models.Insight{insight(lvl, catNetwork,
+		fmt.Sprintf("%.1f%% of TCP segments were retransmitted since boot (%d of %d) — packet loss or a congested path", pct, net.TCPRetransSegs, net.TCPOutSegs),
+		[]string{"to inspect: nstat -az TcpRetransSegs TcpOutSegs", "to inspect: ss -ti   (per-connection retrans)", "to inspect: ip -s link   (errors/drops)"})}
+}
+
 func deepTCPCounterInsights(net models.NetworkInfo) []models.Insight {
-	var out []models.Insight
+	out := tcpRetransInsight(net)
 
 	if lvl := DeepTCPCounterLevel(netKwSynRetrans, net.SynRetransCount, net.UptimeSec); lvl != "" {
 		rate := eventsPerHour(net.SynRetransCount, net.UptimeSec)
@@ -614,8 +650,12 @@ func checkNetwork(net models.NetworkInfo) []models.Insight { //nolint:funlen,cyc
 	}
 	out = append(out, deepTCPCounterInsights(net)...)
 	if net.ConntrackUsedPct >= 80 {
+		lowMax := ""
+		if net.ConntrackMax > 0 && net.ConntrackMax < lowConntrackMax {
+			lowMax = fmt.Sprintf(" (nf_conntrack_max is only %d)", net.ConntrackMax)
+		}
 		out = append(out, insight("CRIT", catNetwork,
-			fmt.Sprintf("conntrack table %.0f%% full — new connections will be dropped when full", net.ConntrackUsedPct),
+			fmt.Sprintf("conntrack table %.0f%% full%s — new connections will be dropped when full", net.ConntrackUsedPct, lowMax),
 			[]string{"to inspect: conntrack -C", "to inspect: cat /proc/sys/net/netfilter/nf_conntrack_count", "to fix: sysctl -w net.netfilter.nf_conntrack_max=262144"},
 		))
 	} else if net.ConntrackUsedPct >= 60 {
@@ -625,6 +665,7 @@ func checkNetwork(net models.NetworkInfo) []models.Insight { //nolint:funlen,cyc
 		))
 	}
 	out = append(out, checkInterfaceMTU(net)...)
+	out = append(out, checkLinkAndLoss(net)...)
 	return out
 }
 

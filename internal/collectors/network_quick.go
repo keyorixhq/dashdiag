@@ -97,6 +97,7 @@ func (c *NetworkCollector) Collect(ctx context.Context) (any, error) {
 		}
 		cnt := counterMap[iface.Name]
 		isUSB, driver := readIfaceUSB(iface.Name)
+		carrier, carrierKnown, physical := readIfaceCarrier(iface.Name)
 		// macOS: override with networksetup detection
 		if portName, ok := darwinUSB[iface.Name]; ok {
 			isUSB = true
@@ -105,22 +106,27 @@ func (c *NetworkCollector) Collect(ctx context.Context) (any, error) {
 			}
 		}
 		result.Interfaces = append(result.Interfaces, models.InterfaceInfo{
-			Name:      iface.Name,
-			Up:        up,
-			IP:        ip,
-			RxDrops:   cnt.Dropin,
-			TxDrops:   cnt.Dropout,
-			RxErrors:  cnt.Errin,
-			TxErrors:  cnt.Errout,
-			RxPackets: cnt.PacketsRecv,
-			TxPackets: cnt.PacketsSent,
-			SpeedMbps: readIfaceSpeed(iface.Name),
-			MTU:       iface.MTU,
-			IsUSB:     isUSB,
-			Driver:    driver,
-			WiFi:      collectWiFiInfo(iface.Name),
+			Name:           iface.Name,
+			Up:             up,
+			IP:             ip,
+			RxDrops:        cnt.Dropin,
+			TxDrops:        cnt.Dropout,
+			RxErrors:       cnt.Errin,
+			TxErrors:       cnt.Errout,
+			RxPackets:      cnt.PacketsRecv,
+			TxPackets:      cnt.PacketsSent,
+			SpeedMbps:      readIfaceSpeed(iface.Name),
+			MTU:            iface.MTU,
+			CarrierChanges: carrier,
+			CarrierKnown:   carrierKnown,
+			Physical:       physical,
+			IsUSB:          isUSB,
+			Driver:         driver,
+			WiFi:           collectWiFiInfo(iface.Name),
 		})
 	}
+
+	result.UptimeSec = readUptimeSec() // lets heuristics judge carrier flaps per day
 
 	route := detectDefaultGateway(ctx)
 	debug.Log(ctx, nqCatNetwork, "gateway", "ip", route.GatewayIP, "iface", route.Iface)
@@ -128,15 +134,7 @@ func (c *NetworkCollector) Collect(ctx context.Context) (any, error) {
 	// Detect primary interface state by scanning all interfaces (before skip filter).
 	if route.Iface != "" {
 		result.PrimaryInterface = route.Iface
-		result.PrimaryInterfaceDown = true // assume down until we find it UP
-		for _, iface := range ifaces {
-			if iface.Name == route.Iface {
-				if slices.Contains(iface.Flags, "up") {
-					result.PrimaryInterfaceDown = false
-				}
-				break
-			}
-		}
+		result.PrimaryInterfaceDown = !ifaceUp(ifaces, route.Iface)
 	}
 
 	probeConnectivity(ctx, route.GatewayIP, route.SrcIP, result)
@@ -823,6 +821,49 @@ func readIfaceSpeedDarwin(name string) int {
 		}
 	}
 	return 0
+}
+
+// ifaceUp reports whether the named interface is present and flagged up.
+func ifaceUp(ifaces gopsutilnet.InterfaceStatList, name string) bool {
+	for _, iface := range ifaces {
+		if iface.Name == name {
+			return slices.Contains(iface.Flags, "up")
+		}
+	}
+	return false
+}
+
+// readUptimeSec returns host uptime from /proc/uptime, 0 when unreadable.
+func readUptimeSec() float64 {
+	up, err := readFile("/proc/uptime")
+	if err != nil {
+		return 0
+	}
+	if f := strings.Fields(string(up)); len(f) > 0 {
+		return parseFloat(f[0])
+	}
+	return 0
+}
+
+// readIfaceCarrier reads /sys/class/net/<name>/carrier_changes (link up/down
+// transitions since boot) and whether the interface is backed by a physical
+// device (a /device symlink exists; bridges, veth, tun and bonds have none).
+func readIfaceCarrier(name string) (changes uint64, known, physical bool) {
+	if runtime.GOOS == nqOSDarwin {
+		return 0, false, false
+	}
+	if _, err := readLink(nqSysClassNet + name + "/device"); err == nil {
+		physical = true
+	}
+	data, err := readFile(nqSysClassNet + name + "/carrier_changes") // #nosec G304
+	if err != nil {
+		return 0, false, physical
+	}
+	n, err := strconv.ParseUint(strings.TrimSpace(string(data)), 10, 64)
+	if err != nil {
+		return 0, false, physical
+	}
+	return n, true, physical
 }
 
 // readIfaceUSB returns true when the network interface is USB-attached.

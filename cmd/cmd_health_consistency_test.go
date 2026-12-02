@@ -158,6 +158,13 @@ func TestCmdHealthConsistency_Net(t *testing.T) {
 		// WARN/CRITs via analysis.TimeWaitLevel, but netConcerns never read
 		// TimeWaitCount at all (a red row under a green "✅ Network healthy" summary).
 		{"time_wait high", models.NetworkInfo{GatewayPingMs: 1, TimeWaitCount: 60000}},
+		// Link/loss findings share analysis.CarrierFlapping/TxDropsHigh/EphemeralPortLevel.
+		{"carrier flapping", models.NetworkInfo{GatewayPingMs: 1, UptimeSec: 3600, Interfaces: []models.InterfaceInfo{
+			{Name: "eth0", Up: true, Physical: true, CarrierKnown: true, CarrierChanges: 12}}}},
+		{"tx drops", models.NetworkInfo{GatewayPingMs: 1, Interfaces: []models.InterfaceInfo{
+			{Name: "eth0", Up: true, TxDrops: 5000, TxPackets: 1_000_000}}}},
+		{"ephemeral ports exhausted", models.NetworkInfo{GatewayPingMs: 1,
+			EphemeralPortLow: 32768, EphemeralPortHigh: 33267, TimeWaitCount: 600}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

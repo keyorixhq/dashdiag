@@ -805,6 +805,7 @@ func checkLVMThinPools(pools []models.LVMThinPool) []models.Insight {
 					fmt.Sprintf(inspectLVSFmt, safeVG, safePool),
 					fmt.Sprintf("to extend:  lvextend -l +50%%FREE %s/%s", safeVG, safePool),
 					"note: thin pool exhaustion silently freezes all VMs writing to it",
+					"note: filesystems on a thin volume report their virtual size, so `dsd disk` and df can read OK while writes already fail; trust this line",
 					"note: set lvm.conf thin_pool_autoextend_threshold=80 to auto-extend",
 				},
 			))

@@ -47,6 +47,7 @@ func (c *NetworkDeepCollector) Collect(ctx context.Context) (any, error) {
 
 	// TCP kernel counters from /proc/net/netstat and /proc/net/sockstat
 	parseTCPCounters(info)
+	parseTCPSegments(info)
 
 	return info, nil
 }
@@ -140,6 +141,11 @@ func parseTCPCounters(info *models.NetworkInfo) {
 							info.TimeWaitCount = n
 						}
 					}
+					if f == "inuse" && i+1 < len(fields) {
+						if n, err := strconv.Atoi(fields[i+1]); err == nil {
+							info.TCPInUse = n
+						}
+					}
 				}
 			}
 		}
@@ -198,6 +204,18 @@ func parseTCPCounters(info *models.NetworkInfo) {
 		}
 	}
 
+	// net.ipv4.ip_local_port_range: "low high"; a narrow range caps outbound
+	// connections regardless of socket buffers.
+	if pr, err := readFile("/proc/sys/net/ipv4/ip_local_port_range"); err == nil {
+		if f := strings.Fields(string(pr)); len(f) == 2 {
+			lo, e1 := strconv.Atoi(f[0])
+			hi, e2 := strconv.Atoi(f[1])
+			if e1 == nil && e2 == nil && hi >= lo {
+				info.EphemeralPortLow, info.EphemeralPortHigh = lo, hi
+			}
+		}
+	}
+
 	// /proc/sys/net/netfilter/nf_conntrack_{count,max} — optional, needs nf_conntrack module
 	countData, err1 := readFile("/proc/sys/net/netfilter/nf_conntrack_count")
 	maxData, err2 := readFile("/proc/sys/net/netfilter/nf_conntrack_max")
@@ -205,7 +223,43 @@ func parseTCPCounters(info *models.NetworkInfo) {
 		count, _ := strconv.Atoi(strings.TrimSpace(string(countData)))
 		maxConn, _ := strconv.Atoi(strings.TrimSpace(string(maxData)))
 		if maxConn > 0 {
+			info.ConntrackMax = maxConn
 			info.ConntrackUsedPct = float64(count) / float64(maxConn) * 100
 		}
+	}
+}
+
+// parseTCPSegments reads the TCP segment totals from /proc/net/snmp (Tcp: OutSegs,
+// RetransSegs). Their ratio is the retransmission rate: sustained packet loss
+// (netem, a flaky link) raises it long before any ping check notices, and the
+// TcpExt SYN counters above only cover connection setup. Left at zero when the
+// file or the columns are missing, which the heuristic reads as "not measured".
+func parseTCPSegments(info *models.NetworkInfo) {
+	data, err := readFile("/proc/net/snmp")
+	if err != nil {
+		return
+	}
+	lines := strings.Split(string(data), "\n")
+	for i := 0; i+1 < len(lines); i++ {
+		if !strings.HasPrefix(lines[i], "Tcp:") || !strings.HasPrefix(lines[i+1], "Tcp:") {
+			continue
+		}
+		headers, values := strings.Fields(lines[i]), strings.Fields(lines[i+1])
+		if len(headers) != len(values) {
+			continue
+		}
+		for j, h := range headers {
+			n, err := strconv.ParseInt(values[j], 10, 64)
+			if err != nil {
+				continue
+			}
+			switch h {
+			case "OutSegs":
+				info.TCPOutSegs = n
+			case "RetransSegs":
+				info.TCPRetransSegs = n
+			}
+		}
+		return
 	}
 }

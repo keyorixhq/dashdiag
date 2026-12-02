@@ -78,17 +78,8 @@ func (c *GPUCollector) Collect(ctx context.Context) (interface{}, error) {
 			}
 			info.Devices = append(info.Devices, dev)
 		}
-	} else if nvidiaPresent {
-		// NVIDIA GPU detected but nvidia-smi unavailable.
-		// Determine why: nouveau (open-source, no power/memory metrics) vs truly no driver.
-		nvidiaCards := detectNvidiaWithoutSMI()
-		info.NoDriver = append(info.NoDriver, nvidiaCards...)
-		if len(info.NoDriver) > 0 {
-			info.Status = "nvidia-no-driver"
-			info.StatusReason = fmt.Sprintf(
-				"%d NVIDIA GPU(s) found without proprietary driver — nvidia-smi unavailable",
-				len(info.NoDriver))
-		}
+	} else {
+		classifyNvidiaFailure(smiCtx, info, nvidiaPresent)
 	}
 
 	// Mesa version is system-wide — detect once and apply to AMD/Intel devices.
@@ -653,4 +644,109 @@ func readSysfsFirstGlob(pattern string) string {
 		return ""
 	}
 	return readSysfsStr(matches[0])
+}
+
+// GPUInfo.Status values set when nvidia-smi fails.
+const (
+	gpuStatusNoDriver = "nvidia-no-driver"
+	gpuStatusMismatch = "nvidia-driver-mismatch"
+	gpuStatusSMIError = "nvidia-smi-failed"
+)
+
+// classifyNvidiaFailure explains why nvidia-smi did not yield any device and
+// records it on info. A kernel-module/userspace-library version mismatch leaves
+// the nvidia module bound (so detectNvidiaWithoutSMI skips the card) and used to
+// surface as "no GPU detected"; it is now reported as its own status.
+func classifyNvidiaFailure(ctx context.Context, info *models.GPUInfo, nvidiaPresent bool) {
+	// runCmd drops the output of a failed command; re-read it with stderr (the
+	// message nvidia-smi prints on init failure) through the same source.
+	smiOut, smiErr := runCmdCombined(ctx, "nvidia-smi",
+		"--query-gpu=index,name,temperature.gpu,utilization.gpu,memory.used,memory.total,power.draw,driver_version,power.limit",
+		"--format=csv,noheader,nounits")
+	msg := firstLine(smiOut)
+	if msg == "" && smiErr != nil {
+		msg = smiErr.Error() // no output at all (e.g. nvidia-smi not installed)
+	}
+	if strings.Contains(strings.ToLower(smiOut), "driver/library version mismatch") {
+		info.Status = gpuStatusMismatch
+		info.StatusReason = "nvidia-smi: " + msg
+		return
+	}
+	if nvidiaPresent {
+		// nouveau (open-source, no power/memory metrics), vfio, or truly no driver.
+		info.NoDriver = append(info.NoDriver, detectNvidiaWithoutSMI()...)
+	} else {
+		// No DRM card node (driver never loaded): fall back to the PCI bus.
+		info.NoDriver = append(info.NoDriver, detectNvidiaPCIWithoutDriver()...)
+	}
+	if len(info.NoDriver) > 0 {
+		info.Status = gpuStatusNoDriver
+		info.StatusReason = fmt.Sprintf(
+			"%d NVIDIA GPU(s) found without proprietary driver — nvidia-smi unavailable",
+			len(info.NoDriver))
+		return
+	}
+	if nvidiaPresent {
+		// Driver is bound but nvidia-smi still failed (module wedged, GPU fell off
+		// the bus, or nvidia-utils missing) — never read as "no GPU".
+		info.Status = gpuStatusSMIError
+		info.StatusReason = "NVIDIA GPU present but nvidia-smi failed"
+		if msg != "" {
+			info.StatusReason += ": " + msg
+		}
+	}
+}
+
+// firstLine returns the first non-empty line of s, capped for display.
+func firstLine(s string) string {
+	for _, l := range strings.Split(s, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			if len(l) > 200 {
+				l = l[:200]
+			}
+			return l
+		}
+	}
+	return ""
+}
+
+// detectNvidiaPCIWithoutDriver lists NVIDIA display-class PCI devices (class
+// 0x03xx) that have no driver bound, or nouveau, straight from sysfs — for hosts
+// where the proprietary driver never loaded so no /sys/class/drm card exists.
+// vfio-pci-bound devices are passthrough by design and not reported.
+func detectNvidiaPCIWithoutDriver() []models.GPUDetected {
+	devs, _ := glob("/sys/bus/pci/devices/*")
+	var found []models.GPUDetected
+	for _, d := range devs {
+		if !strings.EqualFold(strings.TrimSpace(readSysfsStr(d+"/vendor")), "0x10de") {
+			continue
+		}
+		if !strings.HasPrefix(strings.TrimSpace(readSysfsStr(d+"/class")), "0x03") {
+			continue
+		}
+		uevent := readSysfsStr(d + gpuUeventFile)
+		driverName, name := "", "NVIDIA GPU"
+		for _, line := range strings.Split(uevent, "\n") {
+			switch {
+			case strings.HasPrefix(line, "DRIVER="):
+				driverName = strings.TrimSpace(strings.TrimPrefix(line, "DRIVER="))
+			case strings.HasPrefix(line, gpuPCIIDPrefix):
+				if parts := strings.SplitN(strings.TrimPrefix(line, gpuPCIIDPrefix), ":", 2); len(parts) == 2 {
+					name = "NVIDIA GPU (" + parts[1] + ")"
+				}
+			}
+		}
+		if driverName == "vfio-pci" || driverName == gpuDriverNvidia {
+			continue
+		}
+		if driverName != "" {
+			name += " [" + driverName + "]"
+		}
+		found = append(found, models.GPUDetected{
+			Name:    name,
+			Vendor:  gpuDriverNvidia,
+			PCIAddr: filepath.Base(d),
+		})
+	}
+	return found
 }
