@@ -279,6 +279,7 @@ var execAllowlistContract = map[string]toolRule{
 	"nvidia-smi": {prefixes: [][]string{
 		{"--query-gpu=index,name,temperature.gpu,utilization.gpu,memory.used,memory.total,power.draw,driver_version,power.limit", "--format=csv,noheader,nounits"},
 		{"--query-compute-apps=pid,used_memory,name", "--format=csv,noheader,nounits"},
+		{"--query-gpu=index,ecc.mode.current,ecc.mode.pending", "--format=csv,noheader"}, // gpu_linux.go applyNvidiaECC
 	}},
 
 	// --- macOS-only collectors (read-only query) ---
