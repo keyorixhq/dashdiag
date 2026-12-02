@@ -72,3 +72,51 @@ func TestIsAvailableMethods(t *testing.T) {
 		})
 	}
 }
+
+// TestIsAvailableMethods_AbsenceFlags covers the IsAvailable() methods of the
+// collectors that signal absence with Detected (or Present) rather than Available:
+// the flag must be what decides whether the check counts as applicable.
+func TestIsAvailableMethods_AbsenceFlags(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		fn   func(on bool) bool
+	}{
+		{"AlertmanagerInfo", func(on bool) bool { return AlertmanagerInfo{Detected: on}.IsAvailable() }},
+		{"ApacheInfo", func(on bool) bool { return ApacheInfo{Detected: on}.IsAvailable() }},
+		{"BatteryInfo", func(on bool) bool { return BatteryInfo{Present: on}.IsAvailable() }},
+		{"BINDInfo", func(on bool) bool { return BINDInfo{Detected: on}.IsAvailable() }},
+		{"ElasticsearchInfo", func(on bool) bool { return ElasticsearchInfo{Detected: on}.IsAvailable() }},
+		{"EnvoyInfo", func(on bool) bool { return EnvoyInfo{Detected: on}.IsAvailable() }},
+		{"GrafanaInfo", func(on bool) bool { return GrafanaInfo{Detected: on}.IsAvailable() }},
+		{"HAProxyInfo", func(on bool) bool { return HAProxyInfo{Detected: on}.IsAvailable() }},
+		{"K8sInfo", func(on bool) bool { return K8sInfo{Detected: on}.IsAvailable() }},
+		{"KafkaInfo", func(on bool) bool { return KafkaInfo{Detected: on}.IsAvailable() }},
+		{"KVMInfo", func(on bool) bool { return KVMInfo{Detected: on}.IsAvailable() }},
+		{"MemcachedInfo", func(on bool) bool { return MemcachedInfo{Detected: on}.IsAvailable() }},
+		{"MongoDBInfo", func(on bool) bool { return MongoDBInfo{Detected: on}.IsAvailable() }},
+		{"MySQLInfo", func(on bool) bool { return MySQLInfo{Detected: on}.IsAvailable() }},
+		{"NetworkdConfigInfo", func(on bool) bool { return NetworkdConfigInfo{Detected: on}.IsAvailable() }},
+		{"NginxInfo", func(on bool) bool { return NginxInfo{Detected: on}.IsAvailable() }},
+		{"PostgresInfo", func(on bool) bool { return PostgresInfo{Detected: on}.IsAvailable() }},
+		{"PrometheusInfo", func(on bool) bool { return PrometheusInfo{Detected: on}.IsAvailable() }},
+		{"RabbitMQInfo", func(on bool) bool { return RabbitMQInfo{Detected: on}.IsAvailable() }},
+		{"RedisInfo", func(on bool) bool { return RedisInfo{Detected: on}.IsAvailable() }},
+		{"SteamOSInfo", func(on bool) bool { return SteamOSInfo{Detected: on}.IsAvailable() }},
+		{"TraefikInfo", func(on bool) bool { return TraefikInfo{Detected: on}.IsAvailable() }},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if !tt.fn(true) {
+				t.Errorf("%s.IsAvailable() with the flag set = false, want true", tt.name)
+			}
+			if tt.fn(false) {
+				t.Errorf("%s.IsAvailable() with the flag clear = true, want false", tt.name)
+			}
+		})
+	}
+}
