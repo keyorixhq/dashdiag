@@ -311,6 +311,14 @@ func checkGPUDevice(dev models.GPUDevice, prefix string, steamOS bool) []models.
 			[]string{"to inspect: nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader"},
 		))
 	}
+	// A queued ECC mode change is not in effect yet: the GPU runs in its old mode
+	// until it is reset or the host rebooted, so "healthy" would overstate it.
+	if dev.ECCCurrent != "" && dev.ECCPending != "" && dev.ECCCurrent != dev.ECCPending {
+		out = append(out, insight("WARN", corrCatGPU,
+			fmt.Sprintf("%s ECC mode change pending (%s now, %s after the next GPU reset or reboot) — the running mode is not the configured one", prefix, dev.ECCCurrent, dev.ECCPending),
+			[]string{"to inspect: nvidia-smi -q -d ECC", "to apply: reboot (or reset the GPU with no workloads running)"},
+		))
+	}
 	// Junction (hotspot/die) temperature — runs hotter than edge; its own thresholds.
 	// Same plausibility gate as the edge sensor.
 	if !GPUTempPlausible(dev.TempJunctionC) {
