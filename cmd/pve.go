@@ -414,6 +414,8 @@ func printPVEBackup(info *models.PVEInfo, mode output.OutputMode) {
 	}
 
 	switch {
+	case info.BackupAgeDays < 0 && info.BackupJobsKnown && info.BackupJobs == 0:
+		fmt.Println("  " + asciiOr("warn", iconWarnSp, mode) + "  No backup job configured and no successful backup found")
 	case info.BackupAgeDays < 0:
 		fmt.Println("  " + asciiOr("fail", iconFail, mode) + "  No successful backup found")
 	case info.BackupAgeDays == 0:
@@ -430,11 +432,14 @@ func printPVEBackup(info *models.PVEInfo, mode output.OutputMode) {
 }
 
 // pveBackupIconAge maps backup age (days; -1 = never) to an icon and label.
-// > 30 days or never → CRIT, > 7 days → WARN, otherwise OK.
+// > 30 days → CRIT, never or > 7 days → WARN, otherwise OK.
 func pveBackupIconAge(days int, mode output.OutputMode) (icon, ageStr string) {
 	switch {
 	case days < 0:
-		return asciiOr("fail", iconFail, mode), "never"
+		// A guest with no backup is WARN: on a node without backup jobs (a lab) it is
+		// the normal state, and a CRIT per guest buries the real alarms. The node-wide
+		// "backups are broken" CRIT lives in the health PVE check.
+		return asciiOr("warn", iconWarnSp, mode), "never"
 	case days == 0:
 		return asciiOr("ok", iconOK, mode), "today"
 	case days == 1:

@@ -317,8 +317,14 @@ func checkPVEBackups(p models.PVEInfo) []models.Insight {
 		// Gate on BackupStatuses (one entry per NON-template guest): a fresh node
 		// or a template-only node has nothing to back up, so "no recovery point"
 		// there is a false positive — don't CRIT when there's nothing to protect.
-		out = append(out, insight("CRIT", pveCatPVE,
-			"no successful backup found — VMs have no recovery point",
+		// CRIT when a schedule exists (or could not be read) and still nothing
+		// succeeded: that is a broken backup. With no backup job configured it is an
+		// unconfigured node (a lab, a fresh install): WARN, once per node.
+		lvl, msg := "CRIT", "no successful backup found — VMs have no recovery point"
+		if p.BackupJobsKnown && p.BackupJobs == 0 {
+			lvl, msg = "WARN", "no backup job is configured and no successful backup exists — VMs have no recovery point"
+		}
+		out = append(out, insight(lvl, pveCatPVE, msg,
 			[]string{
 				inspectPVETasks,
 				"to schedule: Datacenter → Backup → Add",
