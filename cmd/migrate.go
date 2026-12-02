@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -119,6 +120,9 @@ func printMigrationReadiness(path string, insights []models.Insight) {
 	fmt.Println()
 	fmt.Printf("Migration baseline written: %s\n", path)
 	fmt.Println("Carry this bundle to the destination and run: dsd migrate certify <this> <destination>")
+	for _, l := range migrateFetchHint(path, bundleRestricted(path)) {
+		fmt.Println(l)
+	}
 	fmt.Println()
 	switch {
 	case crit > 0:
@@ -129,6 +133,36 @@ func printMigrationReadiness(path string, insights []models.Insight) {
 		fmt.Printf("Pre-flight readiness: %d warning(s) on the SOURCE, no critical issues — OK to migrate.\n", warn)
 	default:
 		fmt.Println("Pre-flight readiness: clean source, no pre-existing issues — good to migrate.")
+	}
+}
+
+// bundleRestricted reports whether the baseline bundle is unreadable by other
+// users (the capture writes it owner-only, deliberately: it can hold sensitive
+// host data). An unstattable path is treated as restricted.
+func bundleRestricted(path string) bool {
+	fi, err := os.Stat(path)
+	return err != nil || fi.Mode().Perm()&0o044 == 0
+}
+
+// migrateFetchHint tells the operator how to pull the bundle off the source guest.
+// The file is intentionally NOT made group/world-readable, so a plain `scp` as an
+// unprivileged user (or as a different account than the one that ran dsd, e.g.
+// root under sudo) fails with "Permission denied".
+func migrateFetchHint(path string, restricted bool) []string {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		abs = path
+	}
+	if !restricted {
+		return []string{"Fetch it with: scp <user>@<this-host>:" + abs + " ."}
+	}
+	q := "'" + strings.ReplaceAll(abs, "'", `'\''`) + "'"
+	return []string{
+		"The bundle is readable only by its owner (mode 0600) because it can contain sensitive host data,",
+		"so a plain scp from another account will fail with 'Permission denied'. To fetch it, either:",
+		"  - scp as the owner (as root, when dsd ran under sudo): scp root@<this-host>:" + q + " .",
+		"  - or hand it to your login user first: sudo cp " + q + " ~/ && sudo chown \"$USER\" ~/" + filepath.Base(abs) + "   (then scp from ~/)",
+		"  Delete the copies once certified; add --sanitize at capture time to redact secrets.",
 	}
 }
 
@@ -153,8 +187,9 @@ func runMigrateCertify(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	_, _, srcSnap := replayBundle(src, deep, pkg, false, false)
-	_, _, dstSnap := replayBundle(dst, deep, pkg, false, false)
+	srcRes, _, srcSnap := replayBundle(src, deep, pkg, false, false)
+	dstRes, _, dstSnap := replayBundle(dst, deep, pkg, false, false)
+	resChanges := migrateResourceChanges(collectMigrateResources(srcRes), collectMigrateResources(dstRes))
 
 	diff := baseline.ComputeDiff(srcSnap, dstSnap)
 	verdict, regressions, unconfirmed := certifyVerdict(diff)
@@ -163,6 +198,7 @@ func runMigrateCertify(cmd *cobra.Command, args []string) error {
 		return emitCertifyJSON(src, dst, verdict, regressions, unconfirmed)
 	}
 	printCertifyReport(src, dst, verdict, regressions, unconfirmed, srcSnap, dstSnap)
+	printResourceChanges(resChanges)
 	switch verdict {
 	case certFail:
 		recordExitCode(2)
@@ -386,4 +422,18 @@ func manifestOS(b *source.Bundle) string {
 		return b.Manifest.OS
 	}
 	return b.Manifest.GOOS
+}
+
+// printResourceChanges lists capacity that differs between source and destination
+// (a smaller VM is a common migration surprise a health diff never mentions).
+// Informational: it does not change the verdict.
+func printResourceChanges(changes []string) {
+	if len(changes) == 0 {
+		return
+	}
+	fmt.Println()
+	fmt.Println("Resource changes (informational, not part of the verdict):")
+	for _, c := range changes {
+		fmt.Printf("  • %s\n", c)
+	}
 }

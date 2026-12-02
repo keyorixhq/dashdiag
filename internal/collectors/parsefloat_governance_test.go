@@ -204,8 +204,8 @@ var parseFloatGateExemptions = map[string]string{
 	"internal/collectors/nvme_linux.go:177": "already guarded: err==nil && k>0 && !math.IsInf(k,0) in the same condition (k>0 rejects NaN too, since all NaN comparisons are false)",
 	"internal/collectors/nvme_linux.go:186": "already guarded: err==nil && !math.IsNaN(c) && !math.IsInf(c,0) in the same condition",
 
-	"internal/collectors/network_quick.go:498":    "ping RTT parse — a NaN/Inf RTT feeds a <100ms-style WARN threshold that fails loud (not a false-OK); low realistic attacker control (local ping output)",
-	"internal/collectors/network_quick.go:509":    "ping RTT parse, same shape as :498",
+	"internal/collectors/network_quick.go:496":    "ping RTT parse — a NaN/Inf RTT feeds a <100ms-style WARN threshold that fails loud (not a false-OK); low realistic attacker control (local ping output)",
+	"internal/collectors/network_quick.go:507":    "ping RTT parse, same shape as :498",
 	"internal/collectors/cpuinfo.go:67":           "cpu MHz — display-only field, no verdict threshold reads it",
 	"internal/collectors/pressure_linux.go:104":   "kernel-authored /proc/pressure/* value; a NaN PSI avg fails every WARN/CRIT threshold loud rather than false-OK",
 	"internal/collectors/postgres_linux.go:140":   "lag>=0 in the same condition rejects NaN and negative; +Inf slips through but only makes the >300s WARN/CRIT threshold fire, never a false-OK",
@@ -220,6 +220,6 @@ var parseFloatGateExemptions = map[string]string{
 	"internal/collectors/thermal_notlinux.go:130": "same TempPlausible downstream guard as :83",
 	"internal/collectors/logs_linux.go:263":       "kmsg lookback-window boundary; a NaN/Inf timestamp makes the window filter a no-op (extra/missing log lines), not a verdict false-OK",
 	"internal/collectors/logs_linux.go:292":       "kmsg entry timestamp, same shape as :243",
-	"internal/collectors/timeline_linux.go:525":   "dmesg monotonic-offset fallback (C3); a NaN/Inf offset makes ts.Before(since) unpredictable, dropping or keeping one event from the fallback-only path — a display/completeness quirk on an already-degraded (busybox/no-time-format) source, not a verdict false-OK, same shape as logs_linux.go's kmsg lookback boundary above",
+	"internal/collectors/timeline_linux.go:548":   "dmesg monotonic-offset fallback (C3); a NaN/Inf offset makes ts.Before(since) unpredictable, dropping or keeping one event from the fallback-only path — a display/completeness quirk on an already-degraded (busybox/no-time-format) source, not a verdict false-OK, same shape as logs_linux.go's kmsg lookback boundary above",
 	"internal/collectors/ipmi_linux.go:129":       "sensor.Value is display-only — the health verdict for this sensor comes from ipmitool's own Status string field, never from Value numerically",
 }
