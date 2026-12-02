@@ -30,6 +30,7 @@ var discardExemptions = map[string]string{
 	"internal/collectors/fdlimits.go:hotProcInfo":                                  "comm is a display name for a process already found hot; an unreadable name does not change the FD count",
 	"internal/collectors/gpu_linux.go:detectNvidiaWithoutSMI":                      rsGlobVetted,
 	"internal/collectors/gpu_linux.go:hasNvidiaCard":                               rsGlobVetted,
+	"internal/collectors/gpu_linux.go:detectNvidiaPCIWithoutDriver":                rsGlobVetted,
 	"internal/collectors/hardware_linux.go:collectHwmonThermals":                   rsGlobVetted,
 	"internal/collectors/hba_linux.go:IsHBAPresent":                                rsGlobVetted,
 	"internal/collectors/health_deep_linux.go:HealthDeepCollector.Collect":         rsCachedNoErr + "; the top-IO/CPU samples carry TopIOProcsNeedsRoot/TopCPUProcsNeedsRoot",
