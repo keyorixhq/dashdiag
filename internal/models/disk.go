@@ -21,6 +21,10 @@ type SMARTInfo struct {
 	UnsafeShutdowns int64  `json:"unsafe_shutdowns,omitempty"`
 	PowerCycles     int64  `json:"power_cycles,omitempty"`
 	Error           string `json:"error,omitempty"` // if smartctl unavailable
+	// ATARows counts the rows of a SATA/SAS attribute table in `smartctl -A`.
+	// A real SATA/SAS drive has one even when it reports no temperature or
+	// hours (some SSDs); a virtual volume (e.g. AWS EBS) never does.
+	ATARows int `json:"ata_rows,omitempty"`
 }
 
 // NoRealTelemetry reports a SMART verdict that PASSED but carries only
@@ -50,7 +54,7 @@ type SMARTInfo struct {
 // (as its NVMeDevice sibling NVMeNoRealData already does) is out of scope for
 // this change.
 func (s SMARTInfo) NoRealTelemetry() bool {
-	if !s.Healthy {
+	if !s.Healthy || s.ATARows > 0 {
 		return false
 	}
 	const totalFields = 7

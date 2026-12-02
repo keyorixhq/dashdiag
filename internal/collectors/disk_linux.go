@@ -319,6 +319,9 @@ func parseSMARTAttributes(out string, s *models.SMARTInfo) {
 		// skip every SATA line, so reallocated/pending/uncorrectable sectors — the
 		// classic pre-failure indicators that rise BEFORE overall SMART fails —
 		// were silently never counted on SATA drives.
+		if parseSATAInfoAttr(line, s) {
+			continue
+		}
 		if isSATAFailureAttr(lower) {
 			if fields := strings.Fields(line); len(fields) >= 10 {
 				if raw, err := strconv.ParseInt(fields[len(fields)-1], 10, 64); err == nil && raw > 0 {
@@ -381,6 +384,63 @@ func parseSMARTAttributes(out string, s *models.SMARTInfo) {
 			}
 		}
 	}
+}
+
+// parseSATAInfoAttr reads the SATA/SAS table rows that carry temperature,
+// power-on hours and power cycles ("194 Temperature_Celsius ... - 43 (Min/Max
+// 20/60)"). They were ignored (only the NVMe "Temperature:" key:value form was
+// parsed), so every SATA drive reported zero for all of them and was then
+// mislabelled "no real telemetry — virtual/cloud volume". Returns true when the
+// line was one of these rows.
+func parseSATAInfoAttr(line string, s *models.SMARTInfo) bool {
+	fields := strings.Fields(line)
+	if len(fields) < 10 {
+		return false
+	}
+	if _, err := strconv.Atoi(fields[0]); err != nil {
+		return false // not a table row (ID# column)
+	}
+	s.ATARows++
+	raw := fields[9]
+	switch strings.ToLower(fields[1]) {
+	case "power_on_hours":
+		if v, ok := leadingSMARTInt(raw); ok {
+			s.PowerOnHours = v
+		}
+	case "power_cycle_count":
+		if v, ok := leadingSMARTInt(raw); ok {
+			s.PowerCycles = v
+		}
+	case "temperature_celsius", "airflow_temperature_cel", "temperature_internal":
+		// Some drives pack min/max into the high bytes of the raw value; the
+		// current temperature is the low byte. Accept only a plausible reading.
+		v, ok := leadingSMARTInt(raw)
+		if ok && v > 150 {
+			v &= 0xff
+		}
+		if ok && v > 0 && v <= 150 {
+			if strings.EqualFold(fields[1], "airflow_temperature_cel") && s.Temperature != 0 {
+				return true // the main sensor wins when both are present
+			}
+			s.Temperature = int(v)
+		}
+	default:
+		return false
+	}
+	return true
+}
+
+// leadingSMARTInt parses the leading decimal digits of a SMART raw value
+// ("39481", "39481h+12m+3.5s", "43"), ok false when there are none.
+func leadingSMARTInt(raw string) (int64, bool) {
+	end := 0
+	for end < len(raw) && raw[end] >= '0' && raw[end] <= '9' {
+		end++
+	}
+	if end == 0 {
+		return 0, false
+	}
+	return nonNegSMARTInt(raw[:end])
 }
 
 // nonNegSMARTInt parses a SMART numeric attribute value, returning ok only for a

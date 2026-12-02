@@ -471,3 +471,92 @@ func TestParseSMARTAttributes_NoColonOrEmptyValueSkipped(t *testing.T) {
 		t.Errorf("PercentUsed = %d, want 0 (both lines must be skipped, not panic)", s.PercentUsed)
 	}
 }
+
+// Real `smartctl -A` output from a WDC WD2003FYYS SATA HDD (pve01). Temperature,
+// power-on hours and power cycles were ignored, so the drive read as all-zero
+// and `dsd disk` called it a virtual/cloud volume.
+const smartATAReal = `smartctl 7.4 2024-10-15 r5620 [x86_64-linux-6.17.2-1-pve] (local build)
+=== START OF READ SMART DATA SECTION ===
+SMART Attributes Data Structure revision number: 16
+Vendor Specific SMART Attributes with Thresholds:
+ID# ATTRIBUTE_NAME          FLAG     VALUE WORST THRESH TYPE      UPDATED  WHEN_FAILED RAW_VALUE
+  1 Raw_Read_Error_Rate     0x002f   200   200   051    Pre-fail  Always       -       1
+  5 Reallocated_Sector_Ct   0x0033   200   200   140    Pre-fail  Always       -       0
+  9 Power_On_Hours          0x0032   046   046   000    Old_age   Always       -       39481
+ 12 Power_Cycle_Count       0x0032   100   100   000    Old_age   Always       -       35
+194 Temperature_Celsius     0x0022   109   090   000    Old_age   Always       -       43
+197 Current_Pending_Sector  0x0032   200   200   000    Old_age   Always       -       0
+`
+
+func TestParseSMARTAttributes_SATATelemetry(t *testing.T) {
+	var s models.SMARTInfo
+	s.Healthy = true
+	parseSMARTAttributes(smartATAReal, &s)
+	if s.Temperature != 43 || s.PowerOnHours != 39481 || s.PowerCycles != 35 {
+		t.Fatalf("got temp=%d hours=%d cycles=%d, want 43/39481/35", s.Temperature, s.PowerOnHours, s.PowerCycles)
+	}
+	if s.NoRealTelemetry() {
+		t.Error("a real SATA drive with temperature, hours and cycles must not read as a virtual volume")
+	}
+}
+
+func TestParseSATAInfoAttr_Variants(t *testing.T) {
+	cases := []struct {
+		name string
+		line string
+		want func(s models.SMARTInfo) bool
+	}{
+		{"hours with h+m suffix", "  9 Power_On_Hours          0x0032   046   046   000    Old_age   Always       -       1234h+12m+03.500s",
+			func(s models.SMARTInfo) bool { return s.PowerOnHours == 1234 }},
+		{"temp with min/max", "194 Temperature_Celsius     0x0022   109   090   000    Old_age   Always       -       43 (Min/Max 20/60)",
+			func(s models.SMARTInfo) bool { return s.Temperature == 43 }},
+		{"packed temp raw uses low byte", "194 Temperature_Celsius     0x0022   109   090   000    Old_age   Always       -       1099511627819",
+			func(s models.SMARTInfo) bool { return s.Temperature == 43 }},
+		{"implausible temp ignored", "194 Temperature_Celsius     0x0022   109   090   000    Old_age   Always       -       0",
+			func(s models.SMARTInfo) bool { return s.Temperature == 0 }},
+		{"garbled hours ignored", "  9 Power_On_Hours          0x0032   046   046   000    Old_age   Always       -       n/a",
+			func(s models.SMARTInfo) bool { return s.PowerOnHours == 0 }},
+	}
+	for _, c := range cases {
+		var s models.SMARTInfo
+		parseSMARTAttributes(c.line, &s)
+		if !c.want(s) {
+			t.Errorf("%s: unexpected %+v", c.name, s)
+		}
+	}
+	// 194 beats 190 whichever comes first.
+	var s models.SMARTInfo
+	parseSMARTAttributes("190 Airflow_Temperature_Cel 0x0022 070 060 000 Old_age Always - 30\n194 Temperature_Celsius 0x0022 109 090 000 Old_age Always - 43\n", &s)
+	if s.Temperature != 43 {
+		t.Errorf("194 must win over 190, got %d", s.Temperature)
+	}
+	var s2 models.SMARTInfo
+	parseSMARTAttributes("194 Temperature_Celsius 0x0022 109 090 000 Old_age Always - 43\n190 Airflow_Temperature_Cel 0x0022 070 060 000 Old_age Always - 30\n", &s2)
+	if s2.Temperature != 43 {
+		t.Errorf("194 must win over a later 190, got %d", s2.Temperature)
+	}
+}
+
+// A SATA SSD that reports no temperature or power-on hours (LITEONIT LCS-128L9S,
+// pve01) still has a real attribute table: it must not read as a virtual volume.
+func TestParseSMARTAttributes_SATAWithoutTempIsNotVirtual(t *testing.T) {
+	const out = `ID# ATTRIBUTE_NAME          FLAG     VALUE WORST THRESH TYPE      UPDATED  WHEN_FAILED RAW_VALUE
+  5 Reallocated_Sector_Ct   0x0033   100   100   010    Pre-fail  Always       -       0
+ 12 Power_Cycle_Count       0x0032   100   100   000    Old_age   Always       -       78
+177 Wear_Leveling_Count     0x0013   100   100   000    Pre-fail  Always       -       83862
+`
+	var s models.SMARTInfo
+	s.Healthy = true
+	parseSMARTAttributes(out, &s)
+	if s.ATARows != 3 {
+		t.Fatalf("ATARows = %d, want 3", s.ATARows)
+	}
+	if s.NoRealTelemetry() {
+		t.Error("a drive with a real ATA attribute table is not a virtual volume")
+	}
+	var ebs models.SMARTInfo
+	ebs.Healthy = true
+	if !ebs.NoRealTelemetry() {
+		t.Error("all-zero SMART with no attribute table must still read as virtual")
+	}
+}
