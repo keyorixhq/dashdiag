@@ -59,7 +59,7 @@ func TestPVEBackupIconAge(t *testing.T) {
 		wantIcon string
 		wantAge  string
 	}{
-		{-1, iconFail, "never"},
+		{-1, "⚠️ ", "never"},
 		{0, iconOK, "today"},
 		{1, iconOK, "1 day ago"},
 		{7, iconOK, "7 days ago"},

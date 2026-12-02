@@ -111,8 +111,28 @@ func cloudGuestProvider() string {
 	case GCPGuestAvailable():
 		return "gcp"
 	default:
-		return ""
+		return otherCloudProvider(
+			readFileTrimmedLocal(filepath.Join(dmiIDDir, "sys_vendor")),
+			readFileTrimmedLocal(filepath.Join(dmiIDDir, "board_vendor")))
 	}
+}
+
+// otherCloudProvider names the smaller VPS clouds from their DMI vendor strings.
+// These providers put a network firewall / security group in front of the guest
+// just like AWS/Azure/GCP, so an empty host firewall there is a normal state.
+// Bare-metal products (Elastic Metal) report the chassis vendor instead and are
+// deliberately not matched.
+func otherCloudProvider(sysVendor, boardVendor string) string {
+	hay := strings.ToLower(sysVendor + " " + boardVendor)
+	for _, p := range []struct{ match, name string }{
+		{"scaleway", "scaleway"}, {"hetzner", "hetzner"}, {"digitalocean", "digitalocean"},
+		{"vultr", "vultr"}, {"ovh", "ovh"},
+	} {
+		if strings.Contains(hay, p.match) {
+			return p.name
+		}
+	}
+	return ""
 }
 
 // lookPathOK reports whether a binary is found on PATH.

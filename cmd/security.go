@@ -379,9 +379,16 @@ func printFirewallSection(info *models.SecurityInfo, mode output.OutputMode) {
 	} else if info.FirewallToolingPresent {
 		// Tooling installed but no active ruleset — host is unprotected. Mirror
 		// the health Firewall WARN rather than reporting a benign "none detected".
-		fmt.Printf("\nFirewall: %s installed but no active rules — host is unprotected\n",
-			info.FirewallType)
-		fmt.Printf("  %s  no active firewall rules\n", asciiOr(secLvlWarn, iconWarnSp, mode))
+		if info.CloudProvider != "" {
+			// A cloud guest is normally filtered by the provider's security group,
+			// which dsd cannot see from inside; INFO, not a host-unprotected WARN.
+			fmt.Printf("\nFirewall: %s installed but no active host rules\n", info.FirewallType)
+			fmt.Printf("  %s  no host firewall rules — expected if the provider's security group filters traffic (check it in your cloud console)\n", asciiOr(secLvlInfo, "ℹ️", mode))
+		} else {
+			fmt.Printf("\nFirewall: %s installed but no active rules — host is unprotected\n",
+				info.FirewallType)
+			fmt.Printf("  %s  no active firewall rules\n", asciiOr(secLvlWarn, iconWarnSp, mode))
+		}
 	} else if info.FirewallConfigOnlyUnverified {
 		// nft binary absent, only an on-disk config file was found — file
 		// presence never proves a ruleset is loaded, and running as root
@@ -432,7 +439,11 @@ func printRHELSecuritySection(info *models.SecurityInfo, mode output.OutputMode)
 		}
 		if info.AuditRules >= 0 {
 			if info.AuditRules == 0 {
-				fmt.Printf("  %s  auditd: running, no rules configured\n", asciiOr(secLvlWarn, secIconWarn, mode))
+				auditIcon := asciiOr(secLvlWarn, secIconWarn, mode)
+				if info.CloudProvider != "" {
+					auditIcon = asciiOr(secLvlInfo, "ℹ️", mode) // stock cloud image default
+				}
+				fmt.Printf("  %s  auditd: running, no rules configured\n", auditIcon)
 			} else {
 				fmt.Printf("  %s  auditd: %d rule(s) active\n", asciiOr("ok", secIconOK, mode), info.AuditRules)
 			}
