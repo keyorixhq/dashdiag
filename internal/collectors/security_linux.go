@@ -59,7 +59,7 @@ func (c *SecurityCollector) Name() string           { return "Hardening" }
 func (c *SecurityCollector) Timeout() time.Duration { return 10 * time.Second }
 
 func (c *SecurityCollector) Collect(ctx context.Context) (interface{}, error) {
-	info := &models.SecurityInfo{}
+	info := &models.SecurityInfo{CloudProvider: cloudGuestProvider()}
 
 	if os.Getuid() != 0 {
 		info.NeedsRoot = true
