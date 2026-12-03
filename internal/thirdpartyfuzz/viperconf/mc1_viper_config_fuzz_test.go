@@ -142,6 +142,9 @@ func FuzzViperConfigDifferential(f *testing.F) {
 		if len(data) > fuzzInputCap {
 			return // see fuzzInputCap: keeps the known YAML quadratic from dominating
 		}
+		if viperNestingScore(data) > viperMaxNesting {
+			return // reading deeply nested config back through viper is super-linear in depth; see nesting_cap_test.go
+		}
 		format := mc1Formats[((fmtIdx%len(mc1Formats))+len(mc1Formats))%len(mc1Formats)]
 		n := len(data)
 
