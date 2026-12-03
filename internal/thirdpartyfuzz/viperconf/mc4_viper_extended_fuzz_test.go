@@ -155,6 +155,9 @@ func FuzzViperConfigFull(f *testing.F) {
 		if len(data) > limit {
 			return
 		}
+		if viperNestingScore(data) > viperMaxNesting {
+			return // reading deeply nested config back through viper is super-linear in depth; see nesting_cap_test.go
+		}
 		n := len(data)
 
 		v := viper.New()
