@@ -176,11 +176,7 @@ func checkPVECluster(p models.PVEInfo) []models.Insight {
 			"note: clock offset breaks cluster TLS certificates and auth tickets, and confuses logs and backups; run the same NTP source on every node",
 		}))
 	}
-	if PVESingleCorosyncLink(p) {
-		out = append(out, insight("INFO", pveCatPVE,
-			"corosync uses a single link — one switch or cable fault can cost quorum and trigger fencing",
-			[]string{"to fix: add a second link (ring1_addr on a separate network): see 'Adding Redundant Links' in the Proxmox admin guide"}))
-	}
+	out = append(out, pveConfigInsights(p)...)
 
 	if !p.HAFencingOK {
 		out = append(out, insight("CRIT", pveCatPVE,
@@ -494,4 +490,23 @@ func PVEClockSkewNote(p models.PVEInfo) (level, msg string) {
 		return "", ""
 	}
 	return level, "cluster node clocks differ from this node: " + strings.Join(parts, ", ")
+}
+
+// pveConfigInsights maps the file-based config findings, plus the single-link
+// note, to insights.
+func pveConfigInsights(p models.PVEInfo) []models.Insight {
+	out := make([]models.Insight, 0, len(p.ConfigIssues)+1)
+	if PVESingleCorosyncLink(p) {
+		out = append(out, insight("INFO", pveCatPVE,
+			"corosync uses a single link — one switch or cable fault can cost quorum and trigger fencing",
+			[]string{"to fix: add a second link (ring1_addr on a separate network): see 'Adding Redundant Links' in the Proxmox admin guide"}))
+	}
+	for _, c := range p.ConfigIssues {
+		var hints []string
+		if c.Fix != "" {
+			hints = []string{c.Fix}
+		}
+		out = append(out, insight(c.Level, pveCatPVE, c.Msg, hints))
+	}
+	return out
 }

@@ -129,6 +129,9 @@ func printPVEReport(info *models.PVEInfo, deep bool, elapsed time.Duration, mode
 	// HA resources in error/fence/freeze state
 	printPVEHAIssues(info, mode)
 
+	// cluster filesystem, hostname and corosync.conf checks
+	printPVEConfigIssues(info, mode)
+
 	// Network bridges
 	printPVEBridges(info, mode)
 
@@ -684,6 +687,11 @@ func countPVEIssues(info *models.PVEInfo) int {
 // and an unstable corosync network.
 func countPVEHACorosync(info *models.PVEInfo) int {
 	n := len(info.HAIssues)
+	for _, c := range info.ConfigIssues {
+		if c.Level != "INFO" {
+			n++
+		}
+	}
 	if info.ClusterName != "" && !info.HAFencingOK && info.HAFencingMsg != "" {
 		n++
 	}
@@ -728,4 +736,25 @@ func countPVEServicesLocks(info *models.PVEInfo) int {
 		}
 	}
 	return n
+}
+
+// printPVEConfigIssues lists file-based cluster/node configuration problems.
+func printPVEConfigIssues(info *models.PVEInfo, mode output.OutputMode) {
+	if len(info.ConfigIssues) == 0 {
+		return
+	}
+	fmt.Printf("\n[Config]\n")
+	for _, c := range info.ConfigIssues {
+		icon := asciiOr("warn", iconWarnSp, mode)
+		switch c.Level {
+		case "CRIT":
+			icon = asciiOr("fail", iconFail, mode)
+		case "INFO":
+			icon = asciiOr("info", iconInfoSp, mode)
+		}
+		fmt.Printf("  %s  %s\n", icon, output.SanitizeControl(c.Msg))
+		if c.Fix != "" {
+			fmt.Printf("    → %s\n", output.SanitizeControl(c.Fix))
+		}
+	}
 }
