@@ -212,8 +212,10 @@ func TestPrintGPUNoDriver(t *testing.T) {
 	nvidia := captureStdout(t, func() {
 		printGPUNoDriver([]models.GPUDetected{{Name: "RTX 4090", Vendor: "nvidia"}}, output.ModePlain)
 	})
-	if !strings.Contains(nvidia, "akmod-nvidia") {
-		t.Errorf("an undriven NVIDIA GPU should suggest the RPM Fusion package, got:\n%s", nvidia)
+	// The package named depends on the host's OS family (see TestNvidiaNoDriverHint),
+	// so only the presence of an install hint is host-independent.
+	if !strings.Contains(nvidia, "install:") {
+		t.Errorf("an undriven NVIDIA GPU should print an install hint, got:\n%s", nvidia)
 	}
 
 	amd := captureStdout(t, func() {
