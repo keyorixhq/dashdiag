@@ -157,9 +157,28 @@ func checkPVECluster(p models.PVEInfo) []models.Insight {
 		))
 	}
 
+	if lvl, msg := PVECorosyncVotesNote(p); lvl != "" {
+		out = append(out, insight(lvl, pveCatPVE, msg, []string{
+			"to inspect: corosync-quorumtool -s",
+			"to fix: restore the missing nodes, or reset the override: pvecm expected <node-count>",
+		}))
+	}
+	if msg := PVECorosyncTroubleNote(p); msg != "" {
+		out = append(out, insight("WARN", pveCatPVE, msg, []string{
+			"to inspect: journalctl -u corosync --since '1 hour ago'",
+			"to inspect: corosync-cfgtool -n   (link status per node)",
+			"note: corosync needs a stable, low-latency network (<5 ms); keep it off links shared with VM, backup or replication traffic",
+		}))
+	}
+	if PVESingleCorosyncLink(p) {
+		out = append(out, insight("INFO", pveCatPVE,
+			"corosync uses a single link — one switch or cable fault can cost quorum and trigger fencing",
+			[]string{"to fix: add a second link (ring1_addr on a separate network): see 'Adding Redundant Links' in the Proxmox admin guide"}))
+	}
+
 	if !p.HAFencingOK {
 		out = append(out, insight("CRIT", pveCatPVE,
-			"HA fencing device unreachable — "+p.HAFencingMsg,
+			"HA fencing is not healthy — "+p.HAFencingMsg,
 			[]string{
 				inspectPVECMStatus,
 				"to inspect: ha-manager status",
@@ -394,4 +413,48 @@ func checkPVEBackups(p models.PVEInfo) []models.Insight {
 		}
 	}
 	return out
+}
+
+// PVECorosyncVotesNote reports a votequorum override: the running "Expected votes" below
+// the votes configured in corosync.conf means someone ran `pvecm expected`, so this partition is
+// quorate with fewer votes than the cluster was built for. Shared with dsd pve.
+func PVECorosyncVotesNote(p models.PVEInfo) (level, msg string) {
+	if p.ClusterName == "" || p.ExpectedVotes <= 0 || p.ConfiguredVotes <= 0 || p.ExpectedVotes >= p.ConfiguredVotes {
+		return "", ""
+	}
+	return "WARN", fmt.Sprintf("quorum was forced: expected votes lowered to %d (the cluster is configured for %d votes) — this partition can act with a minority of the votes; split-brain risk", p.ExpectedVotes, p.ConfiguredVotes)
+}
+
+// Corosync journal thresholds: one blip is normal, repeated link-downs or any
+// token loss in the last hour mean an unstable cluster network.
+const (
+	pveCorosyncLinkDownWarn = 2
+	pveCorosyncRetransWarn  = 20
+)
+
+// PVECorosyncTroubleNote summarises link flaps, token losses and retransmits
+// seen by corosync in the last hour ("" when quiet). Shared with dsd pve.
+func PVECorosyncTroubleNote(p models.PVEInfo) string {
+	if p.ClusterName == "" {
+		return ""
+	}
+	var parts []string
+	if p.CorosyncLinkDowns >= pveCorosyncLinkDownWarn {
+		parts = append(parts, fmt.Sprintf("%d link-down events", p.CorosyncLinkDowns))
+	}
+	if p.CorosyncTokenLosses > 0 {
+		parts = append(parts, fmt.Sprintf("%d token loss(es)", p.CorosyncTokenLosses))
+	}
+	if p.CorosyncRetransmits >= pveCorosyncRetransWarn {
+		parts = append(parts, fmt.Sprintf("%d retransmits", p.CorosyncRetransmits))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "corosync cluster network unstable in the last hour: " + strings.Join(parts, ", ")
+}
+
+// PVESingleCorosyncLink reports a multi-node cluster running on one corosync link.
+func PVESingleCorosyncLink(p models.PVEInfo) bool {
+	return p.ClusterName != "" && len(p.Nodes) > 1 && p.CorosyncLinks == 1
 }

@@ -22,6 +22,12 @@ func (c *HACollector) Timeout() time.Duration { return 10 * time.Second }
 
 // HAAvailable gates inclusion on the Pacemaker/Corosync stack being present.
 func HAAvailable() bool {
+	// A Proxmox VE node has corosync (via pve-cluster) but never Pacemaker: its HA
+	// is ha-manager, covered by `dsd pve`. Without this the PVE node reported
+	// "Pacemaker/Corosync is installed but not running" while corosync was active.
+	if IsPVEHost() {
+		return false
+	}
 	return hasCmd("crm_mon") || hasCmd("pacemakerd") || hasCmd("corosync-quorumtool")
 }
 

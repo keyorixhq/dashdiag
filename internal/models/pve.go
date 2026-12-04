@@ -111,6 +111,17 @@ type PVEInfo struct {
 	// covered by HAFencingOK.
 	HAIssues []PVEHAIssue `json:"ha_issues,omitempty"`
 
+	// Corosync detail (clustered nodes, read from corosync-quorumtool, the
+	// corosync config and the last hour of the corosync journal). Zero = not
+	// read or nothing found.
+	ExpectedVotes       int `json:"expected_votes,omitempty"`   // votequorum "Expected votes" (lowered by `pvecm expected`)
+	ConfiguredVotes     int `json:"configured_votes,omitempty"` // sum of quorum_votes in corosync.conf
+	TotalVotes          int `json:"total_votes,omitempty"`
+	CorosyncLinks       int `json:"corosync_links,omitempty"`        // distinct ringN_addr links configured
+	CorosyncLinkDowns   int `json:"corosync_link_downs,omitempty"`   // "link: host: N link: M is down" in the last hour
+	CorosyncTokenLosses int `json:"corosync_token_losses,omitempty"` // "Token has not been received" / "A processor failed" in the last hour
+	CorosyncRetransmits int `json:"corosync_retransmits,omitempty"`  // "Retransmit List" lines in the last hour
+
 	// This node
 	PVEVersion    string  `json:"pve_version,omitempty"`    // pve-manager version, e.g. "8.2.2"
 	KernelVersion string  `json:"kernel_version,omitempty"` // e.g. "6.8.4-3-pve"

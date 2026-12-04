@@ -7,6 +7,7 @@ import (
 
 	"github.com/keyorixhq/dashdiag/internal/models"
 	"github.com/keyorixhq/dashdiag/internal/output"
+	"github.com/keyorixhq/dashdiag/internal/render"
 )
 
 // Golden-output tests for the printPVE* section renderers. Unlike guest.go's
@@ -488,5 +489,41 @@ func TestRunPVE(t *testing.T) {
 	})
 	if jsonOut == "" {
 		t.Error("runPVE (json, not a PVE node) should still print the info message")
+	}
+}
+
+func TestPrintPVECluster_StandaloneNodeIsNotACluster(t *testing.T) {
+	// pvesh on a standalone node lists only the node itself, with no cluster item.
+	info := &models.PVEInfo{QuorumOK: true, Nodes: []models.PVENode{{Name: "solo", Online: true}}}
+	if out := captureStdout(t, func() { printPVECluster(info, output.ModePlain) }); out != "" {
+		t.Errorf("standalone node must print no [Cluster] section (no quorum to report), got:\n%s", out)
+	}
+}
+
+func TestPrintPVECluster_CorosyncFindings(t *testing.T) {
+	info := &models.PVEInfo{
+		ClusterName: "lab", QuorumOK: true,
+		Nodes:         []models.PVENode{{Name: "a", Online: true}, {Name: "b", Online: true}},
+		ExpectedVotes: 1, ConfiguredVotes: 3, CorosyncLinks: 1,
+		CorosyncLinkDowns: 4, CorosyncTokenLosses: 1,
+	}
+	out := captureStdout(t, func() { printPVECluster(info, output.ModePlain) })
+	for _, want := range []string{"quorum was forced", "corosync cluster network unstable", "4 link-down", "single corosync link"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %q:\n%s", want, out)
+		}
+	}
+	// Every WARN printed above must be counted in the summary.
+	if n := countPVEIssues(info); n != 2 {
+		t.Errorf("countPVEIssues = %d, want 2 (forced votes + unstable network; single link is INFO)", n)
+	}
+}
+
+func TestPrintPVEHAIssues_PrintedWithoutGuests(t *testing.T) {
+	info := &models.PVEInfo{ClusterName: "lab", GuestsVerified: true, HAFencingOK: true,
+		HAIssues: []models.PVEHAIssue{{ID: "service:vm:300", Type: "service", State: "error vm:300 (pve3, error)", Level: "CRIT"}}}
+	out := captureStdout(t, func() { printPVEReport(info, false, 0, output.ModePlain, render.VerdictInfo{}) })
+	if !strings.Contains(out, "[HA]") || !strings.Contains(out, "service:vm:300") {
+		t.Errorf("dsd pve report must show the errored HA resource even on a node without guests:\n%s", out)
 	}
 }
