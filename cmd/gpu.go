@@ -246,6 +246,11 @@ func printGPUPerformance(dev models.GPUDevice, mode output.OutputMode) {
 func gpuHints(info *models.GPUInfo, steamOS bool, mode output.OutputMode) []string {
 	var hints []string
 	for _, dev := range info.Devices {
+		if analysis.GPUECCChangePending(dev) {
+			hints = append(hints,
+				fmt.Sprintf("%s ECC mode change pending (%s now, %s after the next GPU reset or host restart)", asciiOr("warn", iconWarnSp, mode), dev.ECCCurrent, dev.ECCPending),
+				"   → the running mode is not the configured one; check: nvidia-smi -q -d ECC")
+		}
 		if !analysis.GPUTempPlausible(dev.TempJunctionC) {
 			// Implausible reading (faulted/virtual sensor) — surface as unverified
 			// rather than firing a scary false "emergency thermal threshold" CRIT.

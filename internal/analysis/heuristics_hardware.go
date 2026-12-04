@@ -313,7 +313,7 @@ func checkGPUDevice(dev models.GPUDevice, prefix string, steamOS bool) []models.
 	}
 	// A queued ECC mode change is not in effect yet: the GPU runs in its old mode
 	// until it is reset or the host rebooted, so "healthy" would overstate it.
-	if dev.ECCCurrent != "" && dev.ECCPending != "" && dev.ECCCurrent != dev.ECCPending {
+	if GPUECCChangePending(dev) {
 		out = append(out, insight("WARN", corrCatGPU,
 			fmt.Sprintf("%s ECC mode change pending (%s now, %s after the next GPU reset or reboot) — the running mode is not the configured one", prefix, dev.ECCCurrent, dev.ECCPending),
 			[]string{"to inspect: nvidia-smi -q -d ECC", "to apply: reboot (or reset the GPU with no workloads running)"},
@@ -708,4 +708,11 @@ func isDynamicPstateDriver(driver string) bool {
 	return d == "intel_pstate" ||
 		strings.HasPrefix(d, "amd-pstate") ||
 		strings.HasPrefix(d, "amd_pstate")
+}
+
+// GPUECCChangePending reports a queued ECC mode change: nvidia-smi's pending
+// mode differs from the running one. Shared by dsd health and dsd gpu so the
+// verdict and the printed finding cannot drift apart.
+func GPUECCChangePending(dev models.GPUDevice) bool {
+	return dev.ECCCurrent != "" && dev.ECCPending != "" && dev.ECCCurrent != dev.ECCPending
 }
