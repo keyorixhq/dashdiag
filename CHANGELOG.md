@@ -11,8 +11,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-04
+
 ### Added
 
+- **Container awareness in `dsd cpu`.** Inside a container the cgroup CPU quota, throttling
+  and OOM kills are shown, plus the cgroup's own CPU pressure (PSI avg60). The load average
+  there is the host's, so it is shown as host-wide and no longer rated against the
+  container's cores (a half-idle host no longer reads "79% of capacity") (#1258, #1277).
+- **More network signals.** High TCP retransmit rate (WARN at 2%, CRIT at 10%), carrier
+  flaps, TX drops, a narrow ephemeral port range and a low conntrack maximum (#1259, #1263).
+- **More Proxmox signals.** Snapshot counts and age per guest, HA error/fence/freeze state,
+  and a critical count in the `dsd pve` summary (#1257, #1264).
+- **GPU.** A pending NVIDIA ECC mode change is flagged (#1270).
+- **`dsd migrate certify`** reports resource changes between baseline and target, and says
+  how to fetch the owner-only baseline bundle (#1260, #1266).
 - **Whole-bundle replay "+1" metamorphic oracle (DD-VERDICT-2).** `FuzzWholeBundleReplayCountDelta`
   — oracle 4, the positive half of the replay verdict metamorphic pair (oracle 3 is the
   verdict-neutral `FuzzWholeBundleReplayVerdictFlip`). From the fixed baseline bundle it
@@ -39,6 +52,37 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **No more "healthy" for a host with no address.** An up interface with no IP and no default
+  route (link-local IPv6 only) printed `Interfaces (0)` and "Network healthy". `dsd net` and
+  `dsd health` now both warn (#1276).
+- **SATA SMART was read as a virtual volume.** Temperature, power-on hours and power cycles
+  from the SATA attribute table were never parsed, so physical SATA drives were reported as
+  "virtual/cloud volume". They are parsed now, and a drive with a real ATA table is never
+  called virtual (#1278).
+- **GPU driver/library mismatch and a missing driver** are reported instead of "no GPU
+  detected" with a clean exit (#1262).
+- **`dsd logs`** no longer blocks on `/dev/kmsg` (OOM kills and segfaults were never seen),
+  OOM is read from the journal when kmsg is unreadable, crash loops include `activating`
+  units, and irqbalance EPERM and scaleway-vmagent warnings are treated as benign noise
+  (#1246, #1254, #1257, #1265).
+- **`dsd net` on IPv6-only hosts** and offline runs ("not measured" instead of CRIT)
+  (#1246, #1252).
+- **Multi-socket core count** (2-socket hosts printed per-socket cores), and `smartctl`
+  output is kept on a non-zero exit status (#1248).
+- **Container/LXC hardware view** (cores, host disks), md-rebuild noise, drive sensors,
+  RAID members, QEMU disk type (#1249, #1250).
+- **Policy changes.** Proxmox "no subscription" and a stopped Pacemaker are INFO. "No backup"
+  is WARN when no backup job exists and CRIT only when one does. An empty host packet filter
+  and a stock auditd are INFO on cloud guests (Scaleway, Hetzner, DigitalOcean, Vultr and OVH
+  are now recognised) (#1247, #1271, #1272).
+- **Failed SSH logins** are counted from `sshd-session` (OpenSSH 9.8 and later) (#1267).
+- **`dsd cve info`** shows the OVAL hint for the host's OS family, not always SUSE's (#1275).
+- **Smaller fixes.** The steal hint appears only at WARN and an unknown DIMM speed is shown
+  instead of `0 MT/s` (#1255). `dsd diff` rejects non-capture tarballs and `dsd k8s` shows
+  real pod reasons (#1253). The thin-pool "OK" explanation in `dsd disk` (#1261). Failed PVE
+  tasks are counted and baselines ignore uptime (#1252). Host filter read timeout, stopped
+  databases and cron daemon, Debian 13 in `dsd cve`, MTU, SUID and world-writable checks
+  (#1256).
 - **Story narration printed a stored check status without control-character
   sanitisation.** `storyEvents` now passes `CheckResult.Status` through
   `output.SanitizeControl` like every other host-derived string in that renderer. The
