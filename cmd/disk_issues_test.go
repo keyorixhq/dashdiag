@@ -223,3 +223,17 @@ func TestRunDisk(t *testing.T) {
 		t.Error("runDisk (deep) produced no output")
 	}
 }
+
+func TestDiskUnverifiedHint(t *testing.T) {
+	missing := &models.DiskInfo{Drives: []models.PhysicalDrive{{Name: "sda", SMART: &models.SMARTInfo{Error: "smartctl not installed"}}}}
+	if got := diskUnverifiedHint(missing, nil); !strings.Contains(got, "smartmontools") {
+		t.Errorf("missing smartctl must name the package, got %q", got)
+	}
+	perm := &models.DiskInfo{Drives: []models.PhysicalDrive{{Name: "sda", SMART: &models.SMARTInfo{Error: "permission denied"}}}}
+	if got := diskUnverifiedHint(perm, nil); got != "run as root" {
+		t.Errorf("permission failure = %q, want run as root", got)
+	}
+	if got := diskUnverifiedHint(missing, &models.LVMInfo{VGReadFailed: true}); got != "run as root" {
+		t.Errorf("LVM read failure must keep run as root, got %q", got)
+	}
+}

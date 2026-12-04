@@ -87,7 +87,7 @@ func printDiskReport(info *models.DiskInfo, lvmInfo *models.LVMInfo, mode output
 		// Reads failed (ZFS/LVM, commonly non-root) — the checks that DID run found
 		// nothing, but some couldn't run. Never worded as healthy (the false-OK dsd
 		// health avoids with an INFO); say so explicitly instead.
-		fmt.Println(render.StyleInfo.Render(fmt.Sprintf("%sDisk: no finding, but some state could not be verified — run as root%s", asciiOr("info", "ℹ️  ", mode), timing)))
+		fmt.Println(render.StyleInfo.Render(fmt.Sprintf("%sDisk: no finding, but some state could not be verified — %s%s", asciiOr("info", "ℹ️  ", mode), diskUnverifiedHint(info, lvmInfo), timing)))
 	default:
 		fmt.Println(subcommandSummary(v, "Disk", asciiOr("ok", iconOKSp, mode), asciiOr("warn", iconWarnSp, mode), timing))
 	}
@@ -542,4 +542,29 @@ func printDiskLVM(lvm *models.LVMInfo, mode output.OutputMode) {
 				rIcon, fmt.Sprintf("%s/%s", output.SanitizeControl(r.VG), output.SanitizeControl(r.Name)), r.Type, status)
 		}
 	}
+}
+
+// diskUnverifiedHint says what would let the unverified reads run. When the only
+// gap is a missing smartctl, "run as root" is wrong advice (root does not install
+// it), so name the package instead.
+func diskUnverifiedHint(info *models.DiskInfo, lvmInfo *models.LVMInfo) string {
+	missing := false
+	for _, d := range info.Drives {
+		if d.SMART == nil || d.SMART.Error == "" {
+			continue
+		}
+		if !strings.Contains(d.SMART.Error, "not installed") {
+			return "run as root"
+		}
+		missing = true
+	}
+	zfsFailed := info.ZFSListReadFailed
+	for _, p := range info.ZFSPools {
+		zfsFailed = zfsFailed || p.StatusReadFailed
+	}
+	lvmFailed := lvmInfo != nil && (lvmInfo.VGReadFailed || lvmInfo.PVReadFailed || lvmInfo.LVReadFailed || lvmInfo.RaidReadFailed || lvmInfo.PresenceReadFailed)
+	if missing && !zfsFailed && !lvmFailed {
+		return "install smartmontools (smartctl) to read drive health"
+	}
+	return "run as root"
 }
