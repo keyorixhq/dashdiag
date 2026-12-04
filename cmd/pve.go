@@ -112,6 +112,7 @@ func printPVEReport(info *models.PVEInfo, deep bool, elapsed time.Duration, mode
 
 	// Node overview
 	printPVENode(info, mode)
+	printPVEServices(info, mode)
 
 	// VMs and containers
 	printPVEGuests(info, mode)
@@ -276,6 +277,10 @@ func printPVEGuests(info *models.PVEInfo, mode output.OutputMode) {
 				icon = asciiOr("info", iconInfoSp, mode)
 				note = "  [autostart OFF]"
 			}
+		}
+		if g.Lock != "" {
+			icon = asciiOr("warn", iconWarnSp, mode)
+			note += fmt.Sprintf("  [locked: %s — stale after a crashed task: %s %d]", output.SanitizeControl(g.Lock), unlockCmd(g.Type), g.VMID)
 		}
 		typeStr := "VM"
 		if g.Type == "lxc" {
@@ -645,6 +650,7 @@ func countPVEIssues(info *models.PVEInfo) int {
 	}
 	n += len(info.TaskErrors)
 	n += countPVEHACorosync(info)
+	n += countPVEServicesLocks(info)
 	for _, g := range info.Guests {
 		if analysis.PVESnapshotLevel(g) == "WARN" {
 			n++
@@ -678,6 +684,37 @@ func countPVEHACorosync(info *models.PVEInfo) int {
 	}
 	if analysis.PVECorosyncTroubleNote(*info) != "" {
 		n++
+	}
+	return n
+}
+
+// printPVEServices lists core Proxmox services that are not running; silent
+// when all are up.
+func printPVEServices(info *models.PVEInfo, mode output.OutputMode) {
+	if len(info.StoppedServices) == 0 {
+		return
+	}
+	fmt.Printf("\n[Services]\n")
+	fmt.Printf("  %s  not running: %s\n", asciiOr("warn", iconWarnSp, mode), output.SanitizeControl(analysis.PVEServiceRoles(info.StoppedServices)))
+	fmt.Printf("    → to start: systemctl start %s\n", output.SanitizeControl(strings.Join(info.StoppedServices, " ")))
+}
+
+// unlockCmd is the Proxmox command that clears a guest config lock.
+func unlockCmd(guestType string) string {
+	if guestType == "lxc" {
+		return "pct unlock"
+	}
+	return "qm unlock"
+}
+
+// countPVEServicesLocks counts stopped core services and locked guests, the
+// concerns printed by [Services] and the guest list.
+func countPVEServicesLocks(info *models.PVEInfo) int {
+	n := len(info.StoppedServices)
+	for _, g := range info.Guests {
+		if g.Lock != "" {
+			n++
+		}
 	}
 	return n
 }

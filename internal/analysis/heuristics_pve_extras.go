@@ -40,6 +40,23 @@ func checkPVESnapshotsHA(p models.PVEInfo) []models.Insight {
 			}))
 	}
 
+	if len(p.StoppedServices) > 0 {
+		out = append(out, insight("WARN", pveCatPVE,
+			"Proxmox service(s) not running: "+PVEServiceRoles(p.StoppedServices),
+			[]string{
+				"to inspect: systemctl status " + strings.Join(p.StoppedServices, " "),
+				"to start: systemctl start " + strings.Join(p.StoppedServices, " "),
+			}))
+	}
+	for _, g := range p.Guests {
+		if g.Lock != "" {
+			out = append(out, insight("WARN", pveCatPVE, PVEGuestLockNote(g), []string{
+				"to inspect: qm config " + fmt.Sprint(g.VMID) + "   (or: pct config <ctid>); check for a running task: pvesh get /nodes/localhost/tasks --source active",
+				"to fix (only if no backup/migration/snapshot is actually running): qm unlock " + fmt.Sprint(g.VMID) + "   (or: pct unlock <ctid>)",
+			}))
+		}
+	}
+
 	var warn, info []string
 	for _, g := range p.Guests {
 		desc := fmt.Sprintf("%s %d (%s): %d, oldest %dd", g.Type, g.VMID, safePVEName(g.Name), g.SnapshotCount, g.OldestSnapshotDays)
@@ -86,4 +103,31 @@ func safePVEName(n string) string {
 		}
 		return r
 	}, n)
+}
+
+// PVEGuestLockNote describes a guest holding a config lock. A lock is normal
+// while its task runs; one left behind by a crashed backup/migration blocks
+// start, stop and migrate until it is cleared. Shared with dsd pve.
+func PVEGuestLockNote(g models.PVEGuest) string {
+	return fmt.Sprintf("%s %d (%s) is locked (%s) — stale if no such task is running; start/stop/migrate fail until unlocked", g.Type, g.VMID, safePVEName(g.Name), g.Lock)
+}
+
+var pveServiceRoles = map[string]string{
+	"pve-cluster": "pve-cluster (pmxcfs, /etc/pve)",
+	"pvedaemon":   "pvedaemon (API worker: tasks, console)",
+	"pveproxy":    "pveproxy (web UI and API)",
+	"pvestatd":    "pvestatd (status and graphs)",
+	"corosync":    "corosync (cluster membership)",
+}
+
+// PVEServiceRoles names stopped Proxmox units with what each one does.
+func PVEServiceRoles(units []string) string {
+	parts := make([]string, 0, len(units))
+	for _, u := range units {
+		if r, ok := pveServiceRoles[u]; ok {
+			u = r
+		}
+		parts = append(parts, u)
+	}
+	return strings.Join(parts, ", ")
 }

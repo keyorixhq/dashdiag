@@ -1205,3 +1205,29 @@ func TestParseCorosyncJournal(t *testing.T) {
 		t.Errorf("journal = downs %d tokens %d retrans %d, want 2/2/3", d, tl, r)
 	}
 }
+
+func TestPVEStoppedServices(t *testing.T) {
+	up := func(string) bool { return true }
+	if got := pveStoppedServices(up, true); len(got) != 0 {
+		t.Errorf("all up = %v, want none", got)
+	}
+	down := func(u string) bool { return u != "pveproxy" && u != "corosync" }
+	if got := pveStoppedServices(down, true); len(got) != 2 || got[0] != "pveproxy" || got[1] != "corosync" {
+		t.Errorf("clustered = %v, want pveproxy and corosync", got)
+	}
+	if got := pveStoppedServices(down, false); len(got) != 1 || got[0] != "pveproxy" {
+		t.Errorf("standalone must not check corosync, got %v", got)
+	}
+}
+
+func TestCollectPVEGuests_Lock(t *testing.T) {
+	withFixtureSource(t, func(b *source.Bundle) {
+		b.PutCmd("pvesh", []string{"get", "/nodes/localhost/qemu", "--output-format", "json"},
+			`[{"vmid":300,"name":"snaptest","status":"stopped","lock":"backup"},{"vmid":301,"name":"free","status":"running"}]`, 0)
+		b.PutCmd("pvesh", []string{"get", "/nodes/localhost/lxc", "--output-format", "json"}, `[]`, 0)
+	})
+	guests, _, _, _, ok := collectPVEGuests(context.Background())
+	if !ok || len(guests) != 2 || guests[0].Lock != "backup" || guests[1].Lock != "" {
+		t.Errorf("guests = %+v ok=%v, want 300 locked 'backup' and 301 unlocked", guests, ok)
+	}
+}

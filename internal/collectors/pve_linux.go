@@ -80,6 +80,9 @@ func (c *PVECollector) Collect(ctx context.Context) (interface{}, error) {
 	// responding" probe: if it fails, every collection below is empty/unreliable.
 	info.ClusterName, info.QuorumOK, info.Nodes, info.APIReachable = collectPVECluster(ctx)
 
+	// Core Proxmox services that are not running (web UI, API worker, stats...)
+	info.StoppedServices = pveStoppedServices(func(u string) bool { return unitActive(ctx, u) }, info.ClusterName != "")
+
 	// Corosync votes / links / recent link trouble (clustered nodes only)
 	if info.ClusterName != "" {
 		collectPVECorosync(ctx, info)
@@ -669,6 +672,7 @@ func collectPVEGuests(ctx context.Context) (guests []models.PVEGuest, running, s
 		CPUs     int     `json:"cpus"`
 		MaxMem   float64 `json:"maxmem"`   // bytes
 		Template int     `json:"template"` // 1 = template
+		Lock     string  `json:"lock"`     // config lock held by a running (or crashed) task
 	}
 	verified = true
 	for _, gtype := range []string{pveGuestQEMU, pveGuestLXC} {
@@ -692,6 +696,7 @@ func collectPVEGuests(ctx context.Context) (guests []models.PVEGuest, running, s
 				CPUs:       r.CPUs,
 				MaxMemGB:   r.MaxMem / 1024 / 1024 / 1024,
 				IsTemplate: r.Template == 1,
+				Lock:       r.Lock,
 			}
 			guests = append(guests, g)
 			switch r.Status {
@@ -1032,4 +1037,24 @@ func parseConfiguredVotes(conf string) int {
 		n += v
 	}
 	return n
+}
+
+// pveCoreServices are the units whose absence breaks a Proxmox node while
+// `systemctl --failed` stays empty (a unit stopped by hand is not "failed").
+var pveCoreServices = []string{"pve-cluster", "pvedaemon", "pveproxy", "pvestatd"}
+
+// pveStoppedServices returns the core Proxmox units that are not active, plus
+// corosync when the node is clustered. active reports whether a unit is running.
+func pveStoppedServices(active func(unit string) bool, clustered bool) []string {
+	units := pveCoreServices
+	if clustered {
+		units = append(append([]string{}, units...), "corosync")
+	}
+	var down []string
+	for _, u := range units {
+		if !active(u) {
+			down = append(down, u)
+		}
+	}
+	return down
 }

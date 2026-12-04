@@ -68,3 +68,22 @@ func TestCheckPVEClusterCorosyncInsights(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckPVEExtrasLockAndServices(t *testing.T) {
+	p := models.PVEInfo{
+		StoppedServices: []string{"pveproxy", "pvestatd"},
+		Guests:          []models.PVEGuest{{VMID: 300, Name: "snaptest", Type: "qemu", Lock: "backup"}, {VMID: 301, Name: "ok", Type: "lxc"}},
+	}
+	var joined string
+	for _, in := range checkPVESnapshotsHA(p) {
+		joined += in.Message + " | "
+	}
+	for _, want := range []string{"pveproxy (web UI and API)", "pvestatd (status and graphs)", "qemu 300 (snaptest) is locked (backup)"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("insights %q missing %q", joined, want)
+		}
+	}
+	if strings.Contains(joined, "301") {
+		t.Errorf("unlocked guest 301 must not be reported: %q", joined)
+	}
+}
