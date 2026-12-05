@@ -246,6 +246,11 @@ func printGPUPerformance(dev models.GPUDevice, mode output.OutputMode) {
 func gpuHints(info *models.GPUInfo, steamOS bool, mode output.OutputMode) []string {
 	var hints []string
 	for _, dev := range info.Devices {
+		if analysis.GPUECCChangePending(dev) {
+			hints = append(hints,
+				fmt.Sprintf("%s ECC mode change pending (%s now, %s after the next GPU reset or host restart)", asciiOr("warn", iconWarnSp, mode), dev.ECCCurrent, dev.ECCPending),
+				"   → the running mode is not the configured one; check: nvidia-smi -q -d ECC")
+		}
 		if !analysis.GPUTempPlausible(dev.TempJunctionC) {
 			// Implausible reading (faulted/virtual sensor) — surface as unverified
 			// rather than firing a scary false "emergency thermal threshold" CRIT.
@@ -299,7 +304,11 @@ func printGPUNoDriver(noDriver []models.GPUDetected, mode output.OutputMode) {
 			pci = " @ " + nd.PCIAddr
 		}
 		fmt.Printf("GPU — %s%s\n", nd.Name, pci)
-		fmt.Printf("  %s  proprietary driver not loaded — power/VRAM metrics unavailable\n", asciiOr("warn", iconWarnSp, mode))
+		if nd.Vendor == "nvidia" && nvidiaModuleLoaded() {
+			fmt.Printf("  %s  nvidia module loaded but no driver bound to this GPU — power/VRAM metrics unavailable\n", asciiOr("warn", iconWarnSp, mode))
+		} else {
+			fmt.Printf("  %s  proprietary driver not loaded — power/VRAM metrics unavailable\n", asciiOr("warn", iconWarnSp, mode))
+		}
 		switch nd.Vendor {
 		case "nvidia":
 			nixos := isNixOS(cvedata.DetectDistroID())
@@ -313,8 +322,9 @@ func printGPUNoDriver(noDriver []models.GPUDetected, mode output.OutputMode) {
 			} else if nixos {
 				fmt.Printf("  → NixOS: set services.xserver.videoDrivers = [ \"nvidia\" ]; in configuration.nix, then nixos-rebuild switch\n")
 			} else {
-				fmt.Printf("  → install: dnf install akmod-nvidia  (Fedora/RHEL via RPM Fusion)\n")
-				fmt.Printf("  → install: apt-get install nvidia-driver  (Debian/Ubuntu)\n")
+				for _, l := range nvidiaNoDriverHint(cvedata.DetectDistroID(), nvidiaModuleLoaded()) {
+					fmt.Println(l)
+				}
 			}
 		case "amd":
 			fmt.Printf("  → install: modprobe amdgpu  or check kernel parameters\n")

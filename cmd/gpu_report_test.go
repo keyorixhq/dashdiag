@@ -212,8 +212,10 @@ func TestPrintGPUNoDriver(t *testing.T) {
 	nvidia := captureStdout(t, func() {
 		printGPUNoDriver([]models.GPUDetected{{Name: "RTX 4090", Vendor: "nvidia"}}, output.ModePlain)
 	})
-	if !strings.Contains(nvidia, "akmod-nvidia") {
-		t.Errorf("an undriven NVIDIA GPU should suggest the RPM Fusion package, got:\n%s", nvidia)
+	// The package named depends on the host's OS family (see TestNvidiaNoDriverHint),
+	// so only the presence of an install hint is host-independent.
+	if !strings.Contains(nvidia, "install:") {
+		t.Errorf("an undriven NVIDIA GPU should print an install hint, got:\n%s", nvidia)
 	}
 
 	amd := captureStdout(t, func() {
@@ -328,5 +330,20 @@ func TestPrintGPUReportDriverMismatch(t *testing.T) {
 	}
 	if c, w := gpuConcerns(info); c != 0 || w != 1 {
 		t.Errorf("gpuConcerns = %d/%d, want 0/1", c, w)
+	}
+}
+
+// A queued ECC mode change is counted as a WARN by the verdict, so the finding
+// must be printed too: the summary said "1 warning finding(s) — see above" with
+// nothing above (found live on a Tesla P100, nvidia-smi -e 0 without a reset).
+func TestGPUHintsECCChangePending(t *testing.T) {
+	pending := gpuHints(&models.GPUInfo{Devices: []models.GPUDevice{{ECCCurrent: "Enabled", ECCPending: "Disabled"}}}, false, output.ModePlain)
+	joined := strings.Join(pending, "\n")
+	if !strings.Contains(joined, "ECC mode change pending (Enabled now, Disabled after") {
+		t.Errorf("pending ECC change not printed: %q", joined)
+	}
+	same := gpuHints(&models.GPUInfo{Devices: []models.GPUDevice{{ECCCurrent: "Enabled", ECCPending: "Enabled"}}}, false, output.ModePlain)
+	if strings.Contains(strings.Join(same, "\n"), "ECC") {
+		t.Errorf("no ECC hint expected when current == pending: %q", same)
 	}
 }
