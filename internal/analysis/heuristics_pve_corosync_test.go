@@ -68,3 +68,37 @@ func TestCheckPVEClusterCorosyncInsights(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckPVEExtrasLockAndServices(t *testing.T) {
+	p := models.PVEInfo{
+		StoppedServices: []string{"pveproxy", "pvestatd"},
+		Guests:          []models.PVEGuest{{VMID: 300, Name: "snaptest", Type: "qemu", Lock: "backup"}, {VMID: 301, Name: "ok", Type: "lxc"}},
+	}
+	var joined string
+	for _, in := range checkPVESnapshotsHA(p) {
+		joined += in.Message + " | "
+	}
+	for _, want := range []string{"pveproxy (web UI and API)", "pvestatd (status and graphs)", "qemu 300 (snaptest) is locked (backup)"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("insights %q missing %q", joined, want)
+		}
+	}
+	if strings.Contains(joined, "301") {
+		t.Errorf("unlocked guest 301 must not be reported: %q", joined)
+	}
+}
+
+func TestPVEClockSkewNote(t *testing.T) {
+	in := models.PVEInfo{Nodes: []models.PVENode{{Name: "a", ClockSkewSec: 1}, {Name: "b", ClockSkewSec: -3}}}
+	if lvl, _ := PVEClockSkewNote(in); lvl != "" {
+		t.Errorf("small offsets must not warn, got %q", lvl)
+	}
+	warn := models.PVEInfo{Nodes: []models.PVENode{{Name: "a"}, {Name: "b", ClockSkewSec: 30}}}
+	if lvl, msg := PVEClockSkewNote(warn); lvl != "WARN" || !strings.Contains(msg, "b +30s") {
+		t.Errorf("got %q %q, want WARN with b +30s", lvl, msg)
+	}
+	crit := models.PVEInfo{Nodes: []models.PVENode{{Name: "b", ClockSkewSec: 30}, {Name: "c", ClockSkewSec: -420}}}
+	if lvl, msg := PVEClockSkewNote(crit); lvl != "CRIT" || !strings.Contains(msg, "c -420s") {
+		t.Errorf("got %q %q, want CRIT with c -420s", lvl, msg)
+	}
+}

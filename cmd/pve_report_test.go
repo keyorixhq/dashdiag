@@ -527,3 +527,36 @@ func TestPrintPVEHAIssues_PrintedWithoutGuests(t *testing.T) {
 		t.Errorf("dsd pve report must show the errored HA resource even on a node without guests:\n%s", out)
 	}
 }
+
+func TestPrintPVEGuestsLockAndServices(t *testing.T) {
+	info := &models.PVEInfo{
+		RunningCount: 0, StoppedCount: 1, GuestsVerified: true, StoppedServices: []string{"pveproxy"},
+		Guests: []models.PVEGuest{{VMID: 300, Name: "snaptest", Type: "qemu", Status: "stopped", Lock: "backup"}},
+	}
+	out := captureStdout(t, func() { printPVEGuests(info, output.ModePlain) })
+	if !strings.Contains(out, "[locked: backup") || !strings.Contains(out, "qm unlock 300") {
+		t.Errorf("locked guest not shown:\n%s", out)
+	}
+	out = captureStdout(t, func() { printPVEServices(info, output.ModePlain) })
+	if !strings.Contains(out, "[Services]") || !strings.Contains(out, "pveproxy (web UI and API)") {
+		t.Errorf("stopped service not shown:\n%s", out)
+	}
+	if out := captureStdout(t, func() { printPVEServices(&models.PVEInfo{}, output.ModePlain) }); out != "" {
+		t.Errorf("all services up must print nothing, got %q", out)
+	}
+	if n := countPVEIssues(info); n < 2 {
+		t.Errorf("countPVEIssues = %d, want the lock and the stopped service counted", n)
+	}
+}
+
+func TestPrintPVECluster_ClockSkew(t *testing.T) {
+	info := &models.PVEInfo{ClusterName: "lab", QuorumOK: true,
+		Nodes: []models.PVENode{{Name: "a", Online: true}, {Name: "b", Online: true, ClockSkewSec: 420}}}
+	out := captureStdout(t, func() { printPVECluster(info, output.ModePlain) })
+	if !strings.Contains(out, "cluster node clocks differ") || !strings.Contains(out, "b +420s") {
+		t.Errorf("clock skew not shown:\n%s", out)
+	}
+	if countPVEIssues(info) < 1 {
+		t.Error("clock skew must be counted in the summary")
+	}
+}

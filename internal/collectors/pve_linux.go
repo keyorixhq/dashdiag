@@ -80,6 +80,14 @@ func (c *PVECollector) Collect(ctx context.Context) (interface{}, error) {
 	// responding" probe: if it fails, every collection below is empty/unreliable.
 	info.ClusterName, info.QuorumOK, info.Nodes, info.APIReachable = collectPVECluster(ctx)
 
+	// Clock offset of the other cluster nodes (cert/ticket/corosync trouble)
+	if info.ClusterName != "" && len(info.Nodes) > 1 {
+		collectPVEClockSkew(ctx, info.Nodes)
+	}
+
+	// Core Proxmox services that are not running (web UI, API worker, stats...)
+	info.StoppedServices = pveStoppedServices(func(u string) bool { return unitActive(ctx, u) }, info.ClusterName != "")
+
 	// Corosync votes / links / recent link trouble (clustered nodes only)
 	if info.ClusterName != "" {
 		collectPVECorosync(ctx, info)
@@ -669,6 +677,7 @@ func collectPVEGuests(ctx context.Context) (guests []models.PVEGuest, running, s
 		CPUs     int     `json:"cpus"`
 		MaxMem   float64 `json:"maxmem"`   // bytes
 		Template int     `json:"template"` // 1 = template
+		Lock     string  `json:"lock"`     // config lock held by a running (or crashed) task
 	}
 	verified = true
 	for _, gtype := range []string{pveGuestQEMU, pveGuestLXC} {
@@ -692,6 +701,7 @@ func collectPVEGuests(ctx context.Context) (guests []models.PVEGuest, running, s
 				CPUs:       r.CPUs,
 				MaxMemGB:   r.MaxMem / 1024 / 1024 / 1024,
 				IsTemplate: r.Template == 1,
+				Lock:       r.Lock,
 			}
 			guests = append(guests, g)
 			switch r.Status {
@@ -1032,4 +1042,59 @@ func parseConfiguredVotes(conf string) int {
 		n += v
 	}
 	return n
+}
+
+// pveCoreServices are the units whose absence breaks a Proxmox node while
+// `systemctl --failed` stays empty (a unit stopped by hand is not "failed").
+var pveCoreServices = []string{"pve-cluster", "pvedaemon", "pveproxy", "pvestatd"}
+
+// pveStoppedServices returns the core Proxmox units that are not active, plus
+// corosync when the node is clustered. active reports whether a unit is running.
+func pveStoppedServices(active func(unit string) bool, clustered bool) []string {
+	units := pveCoreServices
+	if clustered {
+		units = append(append([]string{}, units...), "corosync")
+	}
+	var down []string
+	for _, u := range units {
+		if !active(u) {
+			down = append(down, u)
+		}
+	}
+	return down
+}
+
+// maxClockSkewNodes bounds the per-node time queries (one pvesh call each).
+const maxClockSkewNodes = 16
+
+// collectPVEClockSkew fills ClockSkewSec for every online node from
+// `pvesh get /nodes/<name>/time`. A node that cannot be queried keeps 0.
+func collectPVEClockSkew(ctx context.Context, nodes []models.PVENode) {
+	for i := range nodes {
+		if i >= maxClockSkewNodes {
+			return
+		}
+		if !nodes[i].Online || nodes[i].Name == "" {
+			continue
+		}
+		before := time.Now().Unix()
+		out, err := runCmd(ctx, pveCmdPvesh, pveCmdGet, "/nodes/"+nodes[i].Name+"/time", pveFlagOutFmt, pveFmtJSON)
+		after := time.Now().Unix()
+		if err != nil {
+			continue
+		}
+		var resp struct {
+			Time int64 `json:"time"`
+		}
+		if json.Unmarshal([]byte(out), &resp) != nil || resp.Time <= 0 {
+			continue
+		}
+		nodes[i].ClockSkewSec = pveClockSkew(resp.Time, before, after)
+	}
+}
+
+// pveClockSkew is remote minus the midpoint of the local time around the call,
+// which cancels most of the query latency.
+func pveClockSkew(remote, before, after int64) int64 {
+	return remote - (before+after)/2
 }

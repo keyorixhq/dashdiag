@@ -170,6 +170,12 @@ func checkPVECluster(p models.PVEInfo) []models.Insight {
 			"note: corosync needs a stable, low-latency network (<5 ms); keep it off links shared with VM, backup or replication traffic",
 		}))
 	}
+	if lvl, msg := PVEClockSkewNote(p); lvl != "" {
+		out = append(out, insight(lvl, pveCatPVE, msg, []string{
+			"to inspect: timedatectl status; chronyc tracking   (on each node)",
+			"note: clock offset breaks cluster TLS certificates and auth tickets, and confuses logs and backups; run the same NTP source on every node",
+		}))
+	}
 	if PVESingleCorosyncLink(p) {
 		out = append(out, insight("INFO", pveCatPVE,
 			"corosync uses a single link — one switch or cable fault can cost quorum and trigger fencing",
@@ -457,4 +463,35 @@ func PVECorosyncTroubleNote(p models.PVEInfo) string {
 // PVESingleCorosyncLink reports a multi-node cluster running on one corosync link.
 func PVESingleCorosyncLink(p models.PVEInfo) bool {
 	return p.ClusterName != "" && len(p.Nodes) > 1 && p.CorosyncLinks == 1
+}
+
+// Clock skew thresholds between cluster nodes, in seconds.
+const (
+	pveClockSkewWarnSec = 5
+	pveClockSkewCritSec = 120
+)
+
+// PVEClockSkewNote reports cluster nodes whose clock differs from this node's
+// by pveClockSkewWarnSec or more ("" level when in step). Shared with dsd pve.
+func PVEClockSkewNote(p models.PVEInfo) (level, msg string) {
+	var parts []string
+	for _, n := range p.Nodes {
+		d := n.ClockSkewSec
+		if d < 0 {
+			d = -d
+		}
+		if d < pveClockSkewWarnSec {
+			continue
+		}
+		if d >= pveClockSkewCritSec {
+			level = "CRIT"
+		} else if level == "" {
+			level = "WARN"
+		}
+		parts = append(parts, fmt.Sprintf("%s %+ds", safePVEName(n.Name), n.ClockSkewSec))
+	}
+	if len(parts) == 0 {
+		return "", ""
+	}
+	return level, "cluster node clocks differ from this node: " + strings.Join(parts, ", ")
 }

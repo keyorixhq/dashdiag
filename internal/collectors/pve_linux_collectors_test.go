@@ -1205,3 +1205,55 @@ func TestParseCorosyncJournal(t *testing.T) {
 		t.Errorf("journal = downs %d tokens %d retrans %d, want 2/2/3", d, tl, r)
 	}
 }
+
+func TestPVEStoppedServices(t *testing.T) {
+	up := func(string) bool { return true }
+	if got := pveStoppedServices(up, true); len(got) != 0 {
+		t.Errorf("all up = %v, want none", got)
+	}
+	down := func(u string) bool { return u != "pveproxy" && u != "corosync" }
+	if got := pveStoppedServices(down, true); len(got) != 2 || got[0] != "pveproxy" || got[1] != "corosync" {
+		t.Errorf("clustered = %v, want pveproxy and corosync", got)
+	}
+	if got := pveStoppedServices(down, false); len(got) != 1 || got[0] != "pveproxy" {
+		t.Errorf("standalone must not check corosync, got %v", got)
+	}
+}
+
+func TestCollectPVEGuests_Lock(t *testing.T) {
+	withFixtureSource(t, func(b *source.Bundle) {
+		b.PutCmd("pvesh", []string{"get", "/nodes/localhost/qemu", "--output-format", "json"},
+			`[{"vmid":300,"name":"snaptest","status":"stopped","lock":"backup"},{"vmid":301,"name":"free","status":"running"}]`, 0)
+		b.PutCmd("pvesh", []string{"get", "/nodes/localhost/lxc", "--output-format", "json"}, `[]`, 0)
+	})
+	guests, _, _, _, ok := collectPVEGuests(context.Background())
+	if !ok || len(guests) != 2 || guests[0].Lock != "backup" || guests[1].Lock != "" {
+		t.Errorf("guests = %+v ok=%v, want 300 locked 'backup' and 301 unlocked", guests, ok)
+	}
+}
+
+func TestPVEClockSkew(t *testing.T) {
+	if got := pveClockSkew(1000, 998, 1000); got != 1 {
+		t.Errorf("skew = %d, want 1 (remote minus midpoint 999)", got)
+	}
+	if got := pveClockSkew(500, 998, 1000); got != -499 {
+		t.Errorf("behind = %d, want -499", got)
+	}
+}
+
+func TestCollectPVEClockSkew(t *testing.T) {
+	now := time.Now().Unix()
+	withFixtureSource(t, func(b *source.Bundle) {
+		b.PutCmd("pvesh", []string{"get", "/nodes/b/time", "--output-format", "json"}, fmt.Sprintf(`{"time":%d}`, now+420), 0)
+		b.PutCmd("pvesh", []string{"get", "/nodes/c/time", "--output-format", "json"}, "boom", 1)
+	})
+	nodes := []models.PVENode{{Name: "a", Online: true}, {Name: "b", Online: true}, {Name: "c", Online: true}, {Name: "d", Online: false}}
+	// a has no fixture: the query fails and the node stays unmeasured.
+	collectPVEClockSkew(context.Background(), nodes)
+	if d := nodes[1].ClockSkewSec; d < 418 || d > 422 {
+		t.Errorf("node b skew = %d, want about +420", d)
+	}
+	if nodes[0].ClockSkewSec != 0 || nodes[2].ClockSkewSec != 0 || nodes[3].ClockSkewSec != 0 {
+		t.Errorf("failed/offline nodes must stay 0: %+v", nodes)
+	}
+}

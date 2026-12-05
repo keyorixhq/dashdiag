@@ -33,6 +33,9 @@ type PVENode struct {
 	Name    string `json:"name"`
 	Online  bool   `json:"online"`
 	Version string `json:"version"` // PVE version string
+	// ClockSkewSec is the node's clock minus this node's clock, in seconds,
+	// from pvesh /nodes/<n>/time (0 = in step or not measured).
+	ClockSkewSec int64 `json:"clock_skew_sec,omitempty"`
 }
 
 // PVEGuest represents a VM or LXC container.
@@ -45,6 +48,7 @@ type PVEGuest struct {
 	CPUs       int     `json:"cpus,omitempty"`
 	MaxMemGB   float64 `json:"max_mem_gb,omitempty"`
 	IsTemplate bool    `json:"is_template,omitempty"` // template=1 — excluded from backup audit
+	Lock       string  `json:"lock,omitempty"`        // config lock ("backup", "migrate", "snapshot", ...); stale after a crashed task
 
 	// Snapshots (excluding the "current" pseudo-entry). OldestSnapshotDays is 0
 	// when SnapshotCount is 0.
@@ -114,6 +118,10 @@ type PVEInfo struct {
 	// Corosync detail (clustered nodes, read from corosync-quorumtool, the
 	// corosync config and the last hour of the corosync journal). Zero = not
 	// read or nothing found.
+	// StoppedServices lists core Proxmox units that are not running (pveproxy,
+	// pvedaemon, pvestatd, pve-cluster, corosync on a clustered node).
+	StoppedServices []string `json:"stopped_services,omitempty"`
+
 	ExpectedVotes       int `json:"expected_votes,omitempty"`   // votequorum "Expected votes" (lowered by `pvecm expected`)
 	ConfiguredVotes     int `json:"configured_votes,omitempty"` // sum of quorum_votes in corosync.conf
 	TotalVotes          int `json:"total_votes,omitempty"`
