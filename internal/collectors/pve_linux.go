@@ -101,6 +101,8 @@ func (c *PVECollector) Collect(ctx context.Context) (interface{}, error) {
 	// HA fencing
 	info.HAFencingOK, info.HAFencingMsg, info.HAVerified, info.HAIssues = collectPVEHA(ctx)
 
+	info.ConfigIssues = append(info.ConfigIssues, collectPVEStorageStateIssues(ctx)...)
+
 	// Storage usage
 	info.Storages, info.StoragesVerified = collectPVEStorages(ctx)
 
