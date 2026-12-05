@@ -56,7 +56,14 @@ type Report struct {
 // factor*inputLen + AllocFloor. factor is calibrated per target from a baseline
 // run and documented in that target's file header; the DL1 default is 64.
 func Budget(inputLen, factor int) uint64 {
-	return uint64(factor)*uint64(inputLen) + AllocFloor
+	return BudgetWithFloor(inputLen, factor, AllocFloor)
+}
+
+// BudgetWithFloor is Budget with a per-target floor in place of AllocFloor, for a target
+// whose fixed cost is larger than the default 1 MiB (a parser with a depth cap that
+// plateaus at a few MiB regardless of input size).
+func BudgetWithFloor(inputLen, factor int, floor uint64) uint64 {
+	return uint64(factor)*uint64(inputLen) + floor
 }
 
 // Measure runs fn once and returns its cost. It does not assert anything, so a
@@ -92,10 +99,16 @@ func Measure(inputLen int, fn func()) Report {
 // TimeBudget. factor is the calibrated per-target amplification ceiling.
 func Check(t testing.TB, inputLen, factor int, fn func()) Report {
 	t.Helper()
+	return CheckWithFloor(t, inputLen, factor, AllocFloor, fn)
+}
+
+// CheckWithFloor is Check with a per-target allocation floor (see BudgetWithFloor).
+func CheckWithFloor(t testing.TB, inputLen, factor int, floor uint64, fn func()) Report {
+	t.Helper()
 	r := Measure(inputLen, fn)
-	if budget := Budget(inputLen, factor); r.AllocBytes > budget {
+	if budget := BudgetWithFloor(inputLen, factor, floor); r.AllocBytes > budget {
 		t.Fatalf("allocation over budget: input=%d B, allocated=%d B, amplification=%.1fx, budget=%d B (factor %dx + %d B floor), elapsed=%s",
-			r.InputLen, r.AllocBytes, r.Amplification, budget, factor, AllocFloor, r.Elapsed)
+			r.InputLen, r.AllocBytes, r.Amplification, budget, factor, floor, r.Elapsed)
 	}
 	if r.Elapsed > TimeBudget {
 		t.Fatalf("time over budget: input=%d B, elapsed=%s, budget=%s, allocated=%d B (%.1fx)",
