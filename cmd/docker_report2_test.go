@@ -366,3 +366,24 @@ func TestRunDocker(t *testing.T) {
 		t.Errorf("json mode should emit JSON, got: %q", jsonOut)
 	}
 }
+
+func TestPrintDockerDaemon_DNSTrap(t *testing.T) {
+	warn := captureStdout(t, func() {
+		printDockerDaemon(&models.DockerInfo{Daemon: &models.DockerDaemon{Version: "29"}, DNSTrap: true, DNSTrapServer: "127.0.0.53"}, output.ModePlain)
+	})
+	if !strings.Contains(warn, "127.0.0.53 (loopback)") || !strings.Contains(warn, "8.8.8.8") {
+		t.Errorf("DNS trap not shown:\n%s", warn)
+	}
+	mitigated := captureStdout(t, func() {
+		printDockerDaemon(&models.DockerInfo{Daemon: &models.DockerDaemon{Version: "29"}, DNSTrap: true, DNSTrapServer: "127.0.0.53",
+			DaemonDNSConfigured: true, DaemonDNSServers: []string{"1.1.1.1"}}, output.ModePlain)
+	})
+	if !strings.Contains(mitigated, "daemon DNS is configured (1.1.1.1)") || strings.Contains(mitigated, "8.8.8.8") {
+		t.Errorf("mitigated DNS trap must read as info only:\n%s", mitigated)
+	}
+	// The v2.8.0 hardware case: both warnings printed must be counted.
+	info := &models.DockerInfo{Available: true, Daemon: &models.DockerDaemon{ComposePlugin: "5.6.0", ComposeStandalone: "2.15.1"}, DNSTrap: true, DNSTrapServer: "127.0.0.53"}
+	if n := dockerConcerns(info); n != 2 {
+		t.Errorf("dockerConcerns = %d, want 2 (compose v1 + DNS trap)", n)
+	}
+}

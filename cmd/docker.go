@@ -96,6 +96,15 @@ func dockerConcerns(info *models.DockerInfo) int {
 			issues++
 		}
 	}
+	// Compose v1 standalone (alone or beside the v2 plugin) and the loopback-DNS
+	// trap are WARNs in checkDocker and are printed in [Daemon]; without counting
+	// them here `dsd docker` summed "0 concerns" while its verdict said "2 warnings".
+	if info.Daemon != nil && info.Daemon.ComposeStandalone != "" {
+		issues++
+	}
+	if dockerDNSTrapWarns(info) {
+		issues++
+	}
 	if info.ContainersWithSecrets > 0 {
 		issues++
 	}
@@ -208,6 +217,7 @@ func printDockerDaemon(info *models.DockerInfo, mode output.OutputMode) {
 	default:
 		fmt.Printf("  %s  Compose: not installed\n", asciiOr("info", iconInfoSp, mode))
 	}
+	printDockerDNSTrap(info, mode)
 	if d.RecentErrors > 0 {
 		fmt.Printf("  %s  %d error(s) in last 10m", asciiOr("warn", iconWarnSp, mode), d.RecentErrors)
 		if d.LastDaemonError != "" {
@@ -454,4 +464,27 @@ func printDockerLogDriver(ld *models.DockerLogDriverInfo, mode output.OutputMode
 	if hasLarge {
 		fmt.Println("  → truncate large log: truncate -s 0 /var/lib/docker/containers/<id>/<id>-json.log")
 	}
+}
+
+// dockerDNSTrapWarns reports the loopback-resolver trap that checkDocker WARNs on:
+// the host resolv.conf points at 127.0.0.x, which containers cannot reach, and no
+// explicit daemon DNS was configured to make up for it.
+func dockerDNSTrapWarns(info *models.DockerInfo) bool {
+	return info.DNSTrap && (!info.DaemonDNSConfigured || len(info.DaemonDNSServers) == 0)
+}
+
+// printDockerDNSTrap prints the host-resolver note under [Daemon]: a WARN when
+// containers fall back to 8.8.8.8, an INFO when daemon DNS already covers it.
+func printDockerDNSTrap(info *models.DockerInfo, mode output.OutputMode) {
+	if !info.DNSTrap {
+		return
+	}
+	server := output.SanitizeControl(info.DNSTrapServer)
+	if !dockerDNSTrapWarns(info) {
+		fmt.Printf("  %s  host resolv.conf uses %s (loopback); daemon DNS is configured (%s)\n",
+			asciiOr("info", iconInfoSp, mode), server, output.SanitizeControl(strings.Join(info.DaemonDNSServers, ", ")))
+		return
+	}
+	fmt.Printf("  %s  host resolv.conf uses %s (loopback) — containers cannot reach it and fall back to 8.8.8.8\n", asciiOr("warn", iconWarnSp, mode), server)
+	fmt.Println("     → to fix: add {\"dns\": [\"1.1.1.1\", \"8.8.8.8\"]} to /etc/docker/daemon.json, then systemctl restart docker")
 }

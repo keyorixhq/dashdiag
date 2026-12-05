@@ -25,6 +25,8 @@ func TestIsVirtualDisk(t *testing.T) {
 		{"hyper-v", "sda", "Msft Virtual Disk", true},
 		{"virtualbox", "sda", "VBOX HARDDISK", true},
 		{"virtio scsi model", "sda", "VIRTIO disk", true},
+		{"scaleway block storage", "sda", "sbs", true},
+		{"gcp persistent disk", "sda", "PersistentDisk", true},
 		// Real — bare metal on this host and common models, must NOT be virtual
 		{"real liteonit ssd (this host sda)", "sda", "LITEONIT LCS-128", false},
 		{"real wdc hdd (this host sdb)", "sdb", "WDC WD2003FYYS-0", false},

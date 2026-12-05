@@ -215,7 +215,8 @@ func checkGPU(gpu models.GPUInfo) []models.Insight {
 		out = append(out, insight("INFO", corrCatGPU,
 			"NVIDIA GPU detected — install driver for GPU health monitoring",
 			[]string{
-				"to fix (Debian/Ubuntu): apt-get install nvidia-driver",
+				"to fix (Ubuntu):        ubuntu-drivers install   (or apt-get install nvidia-driver-<version>)",
+				"to fix (Debian):        apt-get install nvidia-driver",
 				"to fix (RHEL/Fedora):   dnf install akmod-nvidia  (RPM Fusion required)",
 				"to inspect: lspci | grep -i nvidia",
 				"note: reboot required after driver install",
