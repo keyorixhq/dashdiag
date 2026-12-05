@@ -245,6 +245,10 @@ func isVirtualDisk(d models.PhysicalDrive) bool {
 		return true
 	}
 	model := strings.ToLower(d.Model)
+	// Cloud block volumes: Scaleway reports model "sbs", GCP "PersistentDisk".
+	if strings.TrimSpace(model) == "sbs" || strings.Contains(model, "persistentdisk") {
+		return true
+	}
 	for _, tok := range []string{"qemu", "virtio", "vmware", "vbox", "virtual"} {
 		if strings.Contains(model, tok) {
 			return true
