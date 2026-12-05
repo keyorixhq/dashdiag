@@ -363,6 +363,8 @@ func printNetReport(info *models.NetworkInfo, mode output.OutputMode, elapsed ti
 	// Bond interfaces
 	printNetBonds(info)
 
+	printNetLinkFindings(info, mode)
+
 	// Connectivity
 	fmt.Println("\nConnectivity")
 	if info.ConnectivityProbeDisabled {
@@ -1085,4 +1087,27 @@ func printResolverNext(info *models.ResolverAuditInfo) {
 	fmt.Println("\nNext:")
 	fmt.Println("  → resolvectl status")
 	fmt.Println("  → resolvectl query sigok.verteiltesysteme.net")
+}
+
+// printNetLinkFindings lists the per-interface link problems that netConcerns
+// counts (carrier flaps, TX drops). Without it the verdict read "WARN 1 network
+// concern(s)" over an all-OK report; dsd health already printed them.
+func printNetLinkFindings(info *models.NetworkInfo, mode output.OutputMode) {
+	var lines []string
+	for _, iface := range info.Interfaces {
+		name := output.SanitizeControl(iface.Name)
+		if analysis.CarrierFlapping(iface, info.UptimeSec) {
+			lines = append(lines, fmt.Sprintf("  %s  %-12s link flapped %d times since boot — check cable, SFP/transceiver or switch port", netMark("warn", mode), name, iface.CarrierChanges))
+		}
+		if analysis.TxDropsHigh(iface.TxDrops, iface.TxPackets) {
+			lines = append(lines, fmt.Sprintf("  %s  %-12s %d dropped TX packets — qdisc/queue overflow or driver/link problem", netMark("warn", mode), name, iface.TxDrops))
+		}
+	}
+	if len(lines) == 0 {
+		return
+	}
+	fmt.Println("\nLink")
+	for _, l := range lines {
+		fmt.Println(l)
+	}
 }
