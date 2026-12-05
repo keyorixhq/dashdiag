@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -78,6 +79,11 @@ func (c *PVECollector) Collect(ctx context.Context) (interface{}, error) {
 	// Cluster quorum + nodes. APIReachable doubles as the canonical "pvesh is
 	// responding" probe: if it fails, every collection below is empty/unreliable.
 	info.ClusterName, info.QuorumOK, info.Nodes, info.APIReachable = collectPVECluster(ctx)
+
+	// Corosync votes / links / recent link trouble (clustered nodes only)
+	if info.ClusterName != "" {
+		collectPVECorosync(ctx, info)
+	}
 
 	// HA fencing
 	info.HAFencingOK, info.HAFencingMsg, info.HAVerified, info.HAIssues = collectPVEHA(ctx)
@@ -289,22 +295,22 @@ func collectPVEHA(ctx context.Context) (ok bool, msg string, verified bool, issu
 		// The API responded but we couldn't parse it — fencing state NOT verified.
 		return true, "", false, nil
 	}
-	// Conservatively flag only an explicit error/fence state on any entry; an idle
-	// node's quorum entry is "OK" and healthy HA services are "started"/pveValRunning.
+	// An unreachable/failed fencing entry makes fencing unsafe (HAFencingOK=false);
+	// any other HA entry (a service, an lrm) in an error/fence state is a
+	// per-resource issue. Both used to share one branch that swallowed the
+	// service error, so `dsd pve` printed nothing for an errored HA resource.
 	ok, verified = true, true
 	for _, e := range entries {
-		s := strings.ToLower(e.Status)
-		if strings.Contains(s, "fence") || strings.Contains(s, "error") {
-			if ok {
-				ok, msg = false, fmt.Sprintf("HA %s %q is in %q state", e.Type, e.ID, e.Status)
-			}
-			continue
-		}
-		// Not caught by the fencing check: the dedicated state field, or a freeze.
 		raw := strings.TrimSpace(e.State + " " + e.Status)
 		l := strings.ToLower(raw)
 		switch {
-		case strings.Contains(l, "error") || strings.Contains(l, "fence"):
+		case e.Type == "fencing" && (strings.Contains(l, "fence") && !strings.Contains(l, "armed") || strings.Contains(l, "error")):
+			if ok {
+				ok, msg = false, fmt.Sprintf("HA %s %q is in %q state", e.Type, e.ID, e.Status)
+			}
+		case strings.Contains(l, "error") || (e.Type == "service" && strings.Contains(l, "fence")):
+			issues = append(issues, models.PVEHAIssue{ID: e.ID, Type: e.Type, State: raw, Level: "CRIT"})
+		case e.Type == "lrm" && strings.Contains(l, "dead"):
 			issues = append(issues, models.PVEHAIssue{ID: e.ID, Type: e.Type, State: raw, Level: "CRIT"})
 		case strings.Contains(l, "freeze") || strings.Contains(l, "frozen"):
 			issues = append(issues, models.PVEHAIssue{ID: e.ID, Type: e.Type, State: raw, Level: "WARN"})
@@ -952,6 +958,78 @@ func countVzdumpCronLines(cron string) int {
 		if line != "" && !strings.HasPrefix(line, "#") && strings.Contains(line, "vzdump") {
 			n++
 		}
+	}
+	return n
+}
+
+// collectPVECorosync fills the votequorum, link-count and recent-journal fields.
+// Every source is optional: a missing tool or unreadable file leaves zero values.
+func collectPVECorosync(ctx context.Context, info *models.PVEInfo) {
+	if out, err := runCmd(ctx, "corosync-quorumtool", "-s"); err == nil {
+		info.ExpectedVotes, info.TotalVotes = parseQuorumVotes(out)
+	}
+	if b, err := readFile("/etc/pve/corosync.conf"); err == nil {
+		info.CorosyncLinks = parseCorosyncLinks(string(b))
+		info.ConfiguredVotes = parseConfiguredVotes(string(b))
+	}
+	if out, err := runCmd(ctx, "journalctl", "-u", "corosync", "--since", "1 hour ago", "--no-pager", "-o", "cat"); err == nil {
+		info.CorosyncLinkDowns, info.CorosyncTokenLosses, info.CorosyncRetransmits = parseCorosyncJournal(out)
+	}
+}
+
+var (
+	reQuorumExpected = regexp.MustCompile(`(?mi)^\s*Expected votes:\s*(\d+)`)
+	reVotesCfg       = regexp.MustCompile(`(?m)^\s*quorum_votes\s*:\s*(\d+)`)
+	reQuorumTotal    = regexp.MustCompile(`(?mi)^\s*Total votes:\s*(\d+)`)
+	reRingAddr       = regexp.MustCompile(`(?m)^\s*ring(\d+)_addr\s*:`)
+	reKnetLinkDown   = regexp.MustCompile(`link: host: \d+ link: \d+ is down`)
+)
+
+// parseQuorumVotes reads the expected and total votes from of `corosync-quorumtool -s`.
+func parseQuorumVotes(out string) (expected, total int) {
+	get := func(re *regexp.Regexp) int {
+		if m := re.FindStringSubmatch(out); m != nil {
+			n, _ := strconv.Atoi(m[1])
+			return n
+		}
+		return 0
+	}
+	return get(reQuorumExpected), get(reQuorumTotal)
+}
+
+// parseCorosyncLinks counts the distinct ringN_addr link numbers in corosync.conf.
+func parseCorosyncLinks(conf string) int {
+	seen := map[string]bool{}
+	for _, m := range reRingAddr.FindAllStringSubmatch(conf, -1) {
+		seen[m[1]] = true
+	}
+	return len(seen)
+}
+
+// parseCorosyncJournal counts knet link-down events, token losses and
+// retransmit lines in a corosync journal excerpt.
+func parseCorosyncJournal(out string) (linkDowns, tokenLosses, retransmits int) {
+	for _, line := range strings.Split(out, "\n") {
+		switch {
+		case reKnetLinkDown.MatchString(line):
+			linkDowns++
+		case strings.Contains(line, "Token has not been received") || strings.Contains(line, "A processor failed"):
+			tokenLosses++
+		case strings.Contains(line, "Retransmit List"):
+			retransmits++
+		}
+	}
+	return
+}
+
+// parseConfiguredVotes sums the quorum_votes of every node in corosync.conf: the
+// vote count the cluster was built for, which a forced `pvecm expected` does not
+// change in the file (it only lowers the running "Expected votes").
+func parseConfiguredVotes(conf string) int {
+	n := 0
+	for _, m := range reVotesCfg.FindAllStringSubmatch(conf, -1) {
+		v, _ := strconv.Atoi(m[1])
+		n += v
 	}
 	return n
 }
