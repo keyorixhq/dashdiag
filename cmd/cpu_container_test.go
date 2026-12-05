@@ -27,3 +27,34 @@ func TestCPUContainerRows(t *testing.T) {
 		t.Errorf("light throttling must stay OK: %+v", ok)
 	}
 }
+
+func TestCPUContainerRows_HiddenLimit(t *testing.T) {
+	t.Parallel()
+	// Proxmox LXC: cpu.max reads "max" and nothing is throttled in the guest's
+	// cgroup namespace while the host throttles the container; pressure is high.
+	g := &models.ContainerGuestInfo{InContainer: true, CgroupV2Measured: true, CPUPressureKnown: true, CPUPressureSome60: 83.7}
+	var found bool
+	for _, r := range cpuContainerRows(g) {
+		if r.label == "CPU quota:" {
+			found = true
+			if r.level != 0 {
+				t.Errorf("the hint must not add a second WARN (pressure row already does): %+v", r)
+			}
+		}
+	}
+	if !found {
+		t.Errorf("high pressure with no visible quota must hint at an outside limit: %+v", cpuContainerRows(g))
+	}
+	// No hint when pressure is low, when a quota is visible, or when throttling is visible.
+	for name, c := range map[string]*models.ContainerGuestInfo{
+		"low pressure":  {InContainer: true, CgroupV2Measured: true, CPUPressureKnown: true, CPUPressureSome60: 1},
+		"quota visible": {InContainer: true, CgroupV2Measured: true, CPUPressureKnown: true, CPUPressureSome60: 80, CPUQuotaCores: 0.5},
+		"throttled":     {InContainer: true, CgroupV2Measured: true, CPUPressureKnown: true, CPUPressureSome60: 80, ThrottledPct: 40},
+	} {
+		for _, r := range cpuContainerRows(c) {
+			if r.label == "CPU quota:" && c.CPUQuotaCores <= 0 {
+				t.Errorf("%s: unexpected hidden-limit hint %+v", name, r)
+			}
+		}
+	}
+}

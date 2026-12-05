@@ -358,6 +358,13 @@ func cpuContainerRows(g *models.ContainerGuestInfo) []cpuContainerRow {
 		rows = append(rows, cpuContainerRow{"CPU pressure:", fmt.Sprintf("%.1f%% avg60 (this cgroup)%s", g.CPUPressureSome60, phint), plvl})
 	}
 	rows = append(rows, cpuContainerRow{"Throttled:", fmt.Sprintf("%.1f%% of periods%s", g.ThrottledPct, hint), lvl})
+	if g.CPUPressureKnown && g.CPUQuotaCores <= 0 && g.ThrottledPct == 0 && g.CPUPressureSome60 >= analysis.CPUPressureWarnPct {
+		// Inside an LXC/Proxmox guest the cgroup namespace hides the limit set on
+		// the parent cgroup: cpu.max reads "max" and cpu.stat shows no throttling
+		// while the host throttles the whole container. Say so rather than letting
+		// "Throttled 0.0%" read as "no limit".
+		rows = append(rows, cpuContainerRow{"CPU quota:", "none visible in this cgroup, yet tasks wait for CPU — a limit may be set outside the container (LXC/Proxmox cpulimit, or a parent cgroup); check on the host: cat /sys/fs/cgroup/lxc/<ctid>/cpu.max", 0})
+	}
 	if g.OOMKills > 0 {
 		rows = append(rows, cpuContainerRow{"OOM kills:", fmt.Sprintf("%d in this cgroup (memory.events)", g.OOMKills), 2})
 	}

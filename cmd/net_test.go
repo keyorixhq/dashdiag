@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/keyorixhq/dashdiag/internal/models"
+	"github.com/keyorixhq/dashdiag/internal/output"
 )
 
 func TestBandLabel(t *testing.T) {
@@ -189,5 +190,29 @@ func TestRunNetDNS(t *testing.T) {
 	})
 	if !strings.Contains(jsonOut, "{") {
 		t.Errorf("json mode should emit JSON, got: %q", jsonOut)
+	}
+}
+
+// netConcerns counts carrier flaps and TX drops, so the report has to print
+// them: on a Scaleway instance `dsd net` said "WARN 1 network concern(s)" over
+// an all-OK report because only `dsd health` listed the flapping link.
+func TestPrintNetLinkFindings(t *testing.T) {
+	flapping := &models.NetworkInfo{
+		UptimeSec: 600,
+		Interfaces: []models.InterfaceInfo{
+			{Name: "enp0s1", Physical: true, CarrierKnown: true, CarrierChanges: 6, TxDrops: 500, TxPackets: 1000},
+		},
+	}
+	if netConcerns(flapping) != 1 {
+		t.Fatalf("fixture should count the link problem once, got %d", netConcerns(flapping))
+	}
+	out := captureStdout(t, func() { printNetLinkFindings(flapping, output.ModePlain) })
+	if !strings.Contains(out, "link flapped 6 times") || !strings.Contains(out, "500 dropped TX packets") {
+		t.Errorf("counted link problems must be printed, got:\n%s", out)
+	}
+
+	clean := &models.NetworkInfo{Interfaces: []models.InterfaceInfo{{Name: "eth0", Physical: true, CarrierKnown: true, CarrierChanges: 1}}}
+	if out := captureStdout(t, func() { printNetLinkFindings(clean, output.ModePlain) }); out != "" {
+		t.Errorf("a clean link prints nothing, got:\n%s", out)
 	}
 }
