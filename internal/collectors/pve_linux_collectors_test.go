@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -1255,5 +1256,36 @@ func TestCollectPVEClockSkew(t *testing.T) {
 	}
 	if nodes[0].ClockSkewSec != 0 || nodes[2].ClockSkewSec != 0 || nodes[3].ClockSkewSec != 0 {
 		t.Errorf("failed/offline nodes must stay 0: %+v", nodes)
+	}
+}
+
+func TestPVEConfigIssues(t *testing.T) {
+	const conf = "nodelist {\n  node {\n    name: a\n    quorum_votes: 1\n    ring0_addr: 10.0.0.1\n  }\n  node {\n    name: b\n    quorum_votes: 1\n    ring0_addr: pve-b\n  }\n}\ntotem {\n  config_version: 4\n}\n"
+	got := pveConfigIssues(pveConfigInputs{Clustered: true, Hostname: "a", HostsFile: "127.0.0.1 localhost\n127.0.1.1 a.lan a\n",
+		PVEConf: conf, LocalConf: strings.Replace(conf, "config_version: 4", "config_version: 3", 1),
+		PVEConfErr: ""})
+	want := []string{"resolves to 127.0.1.1", "two-node cluster without a QDevice", "hostname (pve-b)", "version 4", "version 3"}
+	var all string
+	for _, g := range got {
+		all += g.Msg + "\n"
+	}
+	for _, w := range want {
+		if !strings.Contains(all, w) {
+			t.Errorf("missing %q in:\n%s", w, all)
+		}
+	}
+	// healthy: real address for the hostname, qdevice present, same versions, IP rings
+	ok := strings.Replace(conf, "pve-b", "10.0.0.2", 1) + "quorum {\n  device {\n    model: net\n  }\n}\n"
+	if g := pveConfigIssues(pveConfigInputs{Clustered: true, Hostname: "a", HostsFile: "127.0.0.1 localhost\n10.0.0.1 a.lan a\n", PVEConf: ok, LocalConf: ok}); len(g) != 0 {
+		t.Errorf("healthy config flagged: %+v", g)
+	}
+	// stale pmxcfs mount
+	g := pveConfigIssues(pveConfigInputs{PVEConfErr: "read /etc/pve/.version: transport endpoint is not connected"})
+	if len(g) != 1 || g[0].Level != "CRIT" {
+		t.Errorf("stale /etc/pve not flagged CRIT: %+v", g)
+	}
+	// unreadable inputs stay silent (not a verdict)
+	if g := pveConfigIssues(pveConfigInputs{}); len(g) != 0 {
+		t.Errorf("empty inputs flagged: %+v", g)
 	}
 }

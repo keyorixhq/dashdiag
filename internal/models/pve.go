@@ -65,6 +65,14 @@ type PVEHAIssue struct {
 	Level string `json:"level"` // "CRIT" (error/fence) or "WARN" (freeze)
 }
 
+// PVEConfigIssue is a cluster/node configuration problem found by reading
+// files (corosync.conf, /etc/hosts, the /etc/pve mount): nothing is probed live.
+type PVEConfigIssue struct {
+	Level string `json:"level"` // "CRIT", "WARN" or "INFO"
+	Msg   string `json:"msg"`
+	Fix   string `json:"fix,omitempty"`
+}
+
 // PVEBackupStatus is the per-VM/CT backup audit result.
 type PVEBackupStatus struct {
 	VMID           int    `json:"vmid"`
@@ -114,6 +122,8 @@ type PVEInfo struct {
 	// HAIssues lists HA resources in error/fence/freeze state not already
 	// covered by HAFencingOK.
 	HAIssues []PVEHAIssue `json:"ha_issues,omitempty"`
+	// ConfigIssues: cluster filesystem, hostname resolution, corosync.conf checks.
+	ConfigIssues []PVEConfigIssue `json:"config_issues,omitempty"`
 
 	// Corosync detail (clustered nodes, read from corosync-quorumtool, the
 	// corosync config and the last hour of the corosync journal). Zero = not

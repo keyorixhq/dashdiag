@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -70,6 +71,10 @@ func (c *PVECollector) Collect(ctx context.Context) (interface{}, error) {
 		return info, nil
 	}
 
+	// File-based config checks run first: they are cheap, and with a dead pmxcfs
+	// every pvesh call below hangs until the collector's timeout discards the result.
+	info.ConfigIssues = collectPVEConfigIssues(fileExists("/etc/corosync/corosync.conf"))
+
 	// Node status — CPU% + uptime via pvesh
 	info.CPUPct, info.UptimeSec = collectPVENodeStatus(ctx)
 
@@ -95,6 +100,8 @@ func (c *PVECollector) Collect(ctx context.Context) (interface{}, error) {
 
 	// HA fencing
 	info.HAFencingOK, info.HAFencingMsg, info.HAVerified, info.HAIssues = collectPVEHA(ctx)
+
+	info.ConfigIssues = append(info.ConfigIssues, collectPVEStorageStateIssues(ctx)...)
 
 	// Storage usage
 	info.Storages, info.StoragesVerified = collectPVEStorages(ctx)
@@ -1097,4 +1104,130 @@ func collectPVEClockSkew(ctx context.Context, nodes []models.PVENode) {
 // which cancels most of the query latency.
 func pveClockSkew(remote, before, after int64) int64 {
 	return remote - (before+after)/2
+}
+
+var (
+	reConfigVersion = regexp.MustCompile(`(?m)^\s*config_version\s*:\s*(\d+)`)
+	reQDevice       = regexp.MustCompile(`(?m)^\s*device\s*\{`)
+	reRingAddrVal   = regexp.MustCompile(`(?m)^\s*ring\d+_addr\s*:\s*(\S+)`)
+)
+
+// pveConfigInputs are the file contents the config checks read; empty means the
+// file was not readable. PVEConfErr carries the error text of the /etc/pve read.
+type pveConfigInputs struct {
+	Clustered  bool
+	Hostname   string
+	HostsFile  string
+	PVEConf    string // /etc/pve/corosync.conf (cluster-wide copy)
+	LocalConf  string // /etc/corosync/corosync.conf (this node's running copy)
+	PVEConfErr string
+}
+
+func collectPVEConfigIssues(clustered bool) []models.PVEConfigIssue {
+	in := pveConfigInputs{Clustered: clustered}
+	if b, err := readFile("/etc/hostname"); err == nil {
+		in.Hostname = strings.TrimSpace(string(b))
+	}
+	if b, err := readFile("/etc/hosts"); err == nil {
+		in.HostsFile = string(b)
+	}
+	if clustered {
+		b, err := readFile("/etc/pve/corosync.conf")
+		if err != nil {
+			in.PVEConfErr = err.Error()
+		} else {
+			in.PVEConf = string(b)
+		}
+		if b, err := readFile("/etc/corosync/corosync.conf"); err == nil {
+			in.LocalConf = string(b)
+		}
+	} else if _, err := readFile("/etc/pve/.version"); err != nil {
+		in.PVEConfErr = err.Error()
+	}
+	return pveConfigIssues(in)
+}
+
+// pveConfigIssues turns the file contents into findings. Pure, so it is testable
+// from fixtures.
+func pveConfigIssues(in pveConfigInputs) []models.PVEConfigIssue {
+	var out []models.PVEConfigIssue
+	if strings.Contains(in.PVEConfErr, "not connected") {
+		out = append(out, models.PVEConfigIssue{Level: "CRIT",
+			Msg: "the cluster filesystem /etc/pve is not mounted (\"Transport endpoint is not connected\") — pmxcfs died; guest configs and the web login are unavailable",
+			Fix: "to fix: systemctl restart pve-cluster   (if it fails: journalctl -u pve-cluster -b; a stale mount may need umount -l /etc/pve first)"})
+	}
+	if ip, bad := pveHostnameOnLoopback(in.Hostname, in.HostsFile); bad {
+		out = append(out, models.PVEConfigIssue{Level: "WARN",
+			Msg: "this node's hostname \"" + in.Hostname + "\" resolves to " + ip + " in /etc/hosts — Proxmox needs its real IP; joining a cluster and migrations fail",
+			Fix: "to fix: in /etc/hosts replace the loopback line with:  <node-ip> <fqdn> " + in.Hostname})
+	}
+	out = append(out, pveCorosyncConfIssues(in.PVEConf, in.LocalConf)...)
+	return out
+}
+
+// pveCorosyncConfIssues checks the cluster-wide corosync.conf and compares it with
+// this node's local copy. Empty conf (unreadable) yields nothing.
+func pveCorosyncConfIssues(conf, local string) []models.PVEConfigIssue {
+	if conf == "" {
+		return nil
+	}
+	var out []models.PVEConfigIssue
+	if !reQDevice.MatchString(conf) && parseConfiguredVotes(conf) == 2 {
+		out = append(out, models.PVEConfigIssue{Level: "WARN",
+			Msg: "two-node cluster without a QDevice — losing either node costs quorum (and HA cannot fail over)",
+			Fix: "to fix: add a third vote: pvecm qdevice setup <external-ip>   (needs corosync-qnetd on an outside host)"})
+	}
+	var names []string
+	for _, m := range reRingAddrVal.FindAllStringSubmatch(conf, -1) {
+		if net.ParseIP(m[1]) == nil {
+			names = append(names, m[1])
+		}
+	}
+	if len(names) > 0 {
+		out = append(out, models.PVEConfigIssue{Level: "INFO",
+			Msg: "corosync ring address is a hostname (" + strings.Join(names, ", ") + ") — if DNS or /etc/hosts changes, the cluster link breaks",
+			Fix: "to fix: use IP addresses for ringN_addr (Proxmox recommends it)"})
+	}
+	if a, b := configVersion(conf), configVersion(local); a > 0 && b > 0 && a != b {
+		out = append(out, models.PVEConfigIssue{Level: "WARN",
+			Msg: "corosync.conf differs: cluster copy is version " + strconv.Itoa(a) + ", this node's /etc/corosync copy is version " + strconv.Itoa(b) + " — a stale config can split the cluster",
+			Fix: "to inspect: diff /etc/pve/corosync.conf /etc/corosync/corosync.conf   (pmxcfs normally syncs it; do not hand-edit one node)"})
+	}
+	return out
+}
+
+func configVersion(conf string) int {
+	if m := reConfigVersion.FindStringSubmatch(conf); m != nil {
+		n, _ := strconv.Atoi(m[1])
+		return n
+	}
+	return 0
+}
+
+// pveHostnameOnLoopback reports a hostname whose only /etc/hosts entries are
+// loopback addresses (the Debian 127.0.1.1 default Proxmox cannot use).
+func pveHostnameOnLoopback(host, hosts string) (ip string, bad bool) {
+	if host == "" || hosts == "" {
+		return "", false
+	}
+	short := strings.SplitN(host, ".", 2)[0]
+	for _, line := range strings.Split(hosts, "\n") {
+		if i := strings.Index(line, "#"); i >= 0 {
+			line = line[:i]
+		}
+		f := strings.Fields(line)
+		if len(f) < 2 {
+			continue
+		}
+		for _, name := range f[1:] {
+			if name != host && name != short {
+				continue
+			}
+			if addr := net.ParseIP(f[0]); addr != nil && !addr.IsLoopback() {
+				return "", false // a real address exists
+			}
+			ip, bad = f[0], true
+		}
+	}
+	return ip, bad
 }
