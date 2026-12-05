@@ -23,8 +23,17 @@ import (
 // the PD1 report, finding PD1-CONFIG-YAML-QUADRATIC. Load spawns no goroutines
 // (measured Δ=0); the disk oracle fingerprints the temp config dir to prove Load
 // writes nothing back.
+//
+// The factor alone cannot hold the nesting shape: its cost is a plateau of a few MiB that
+// does not depend on input size, so a small nested input (1.4 KB -> 2.2 MB, 2.2 KB ->
+// 5.1 MB) is "amplified" 1500x-2300x while allocating less than the plateau. The floor is
+// therefore the plateau ceiling pinned by TestConfigDeepNestingAllocationIsBounded
+// (8 MiB, KFZ-2026-159): memory above it is a real regression, memory below it is
+// bounded by the parser's depth cap. The duplicate-key quadratic still trips it (1 KB ->
+// 17 MB).
 const (
 	pd1ConfigAllocFactor = 640
+	pd1ConfigAllocFloor  = 8 << 20
 	pd1MaxGoroutineDiff  = 16
 )
 
@@ -78,7 +87,7 @@ func FuzzConfigLoadFailClosed(f *testing.F) {
 		before := resource.Fingerprint(t, dir)
 		var cfg *Config
 		var err error
-		rr := resource.Check(t, len(yaml), pd1ConfigAllocFactor, func() {
+		rr := resource.CheckWithFloor(t, len(yaml), pd1ConfigAllocFactor, pd1ConfigAllocFloor, func() {
 			cfg, err = Load(p)
 		})
 		resource.AssertUnchanged(t, dir, before)
