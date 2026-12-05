@@ -125,6 +125,9 @@ func printPVEReport(info *models.PVEInfo, deep bool, elapsed time.Duration, mode
 	// Cluster
 	printPVECluster(info, mode)
 
+	// HA resources in error/fence/freeze state
+	printPVEHAIssues(info, mode)
+
 	// Network bridges
 	printPVEBridges(info, mode)
 
@@ -287,7 +290,6 @@ func printPVEGuests(info *models.PVEInfo, mode output.OutputMode) {
 		fmt.Printf("  %s  %s  %-4d  %-20s  %s%s\n",
 			icon, typeStr, g.VMID, output.SanitizeControl(g.Name), g.Status, note)
 	}
-	printPVEHAIssues(info, mode)
 
 	// Resource overcommit check
 	if info.PhysicalCores > 0 && info.TotalVCPUs > 0 {
@@ -379,14 +381,24 @@ func printPVETaskErrors(info *models.PVEInfo, mode output.OutputMode) {
 }
 
 func printPVECluster(info *models.PVEInfo, mode output.OutputMode) {
-	if info.ClusterName == "" && len(info.Nodes) == 0 {
-		return // single-node, no cluster
+	if info.ClusterName == "" {
+		return // standalone node: pvesh lists only itself, there is no cluster or quorum to report
 	}
 	fmt.Printf("\n[Cluster]  %s\n", output.SanitizeControl(info.ClusterName))
 	if info.QuorumOK {
 		fmt.Println("  " + asciiOr("ok", iconOK, mode) + "  Quorate: yes")
 	} else {
 		fmt.Println("  " + asciiOr("fail", iconFail, mode) + "  Quorate: NO — split-brain risk")
+	}
+	if lvl, msg := analysis.PVECorosyncVotesNote(*info); lvl != "" {
+		fmt.Println("  " + asciiOr("warn", iconWarnSp, mode) + "  " + msg)
+	}
+	if msg := analysis.PVECorosyncTroubleNote(*info); msg != "" {
+		fmt.Println("  " + asciiOr("warn", iconWarnSp, mode) + "  " + msg)
+		fmt.Println("    → to inspect: journalctl -u corosync --since '1 hour ago'; corosync-cfgtool -n")
+	}
+	if analysis.PVESingleCorosyncLink(*info) {
+		fmt.Println("  " + asciiOr(secLvlInfo, secIconInfo, mode) + "  single corosync link — no redundancy (add a second link on a separate network)")
 	}
 	for _, n := range info.Nodes {
 		icon := asciiOr("ok", iconOK, mode)
@@ -579,10 +591,13 @@ func formatPVEUptime(sec int64) string {
 
 // printPVEHAIssues lists HA resources in error/fence/freeze state.
 func printPVEHAIssues(info *models.PVEInfo, mode output.OutputMode) {
-	if len(info.HAIssues) == 0 {
+	if len(info.HAIssues) == 0 && (info.HAFencingOK || info.HAFencingMsg == "") {
 		return
 	}
 	fmt.Printf("\n[HA]\n")
+	if !info.HAFencingOK && info.HAFencingMsg != "" {
+		fmt.Printf("  %s  fencing: %s\n", asciiOr("fail", iconFail, mode), output.SanitizeControl(info.HAFencingMsg))
+	}
 	for _, h := range info.HAIssues {
 		icon := asciiOr("warn", iconWarnSp, mode)
 		if h.Level == "CRIT" {
@@ -629,7 +644,7 @@ func countPVEIssues(info *models.PVEInfo) int {
 		n++
 	}
 	n += len(info.TaskErrors)
-	n += len(info.HAIssues)
+	n += countPVEHACorosync(info)
 	for _, g := range info.Guests {
 		if analysis.PVESnapshotLevel(g) == "WARN" {
 			n++
@@ -646,6 +661,23 @@ func countPVEIssues(info *models.PVEInfo) int {
 		if !b.Active || !b.HasUplink || b.STPEnabled {
 			n++
 		}
+	}
+	return n
+}
+
+// countPVEHACorosync counts the HA and corosync concerns printed by [HA] and
+// [Cluster]: errored/fenced resources, an unhealthy fencing entry, forced quorum
+// and an unstable corosync network.
+func countPVEHACorosync(info *models.PVEInfo) int {
+	n := len(info.HAIssues)
+	if info.ClusterName != "" && !info.HAFencingOK && info.HAFencingMsg != "" {
+		n++
+	}
+	if lvl, _ := analysis.PVECorosyncVotesNote(*info); lvl != "" {
+		n++
+	}
+	if analysis.PVECorosyncTroubleNote(*info) != "" {
+		n++
 	}
 	return n
 }
