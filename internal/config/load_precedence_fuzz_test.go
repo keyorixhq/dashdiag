@@ -103,7 +103,10 @@ func yFloat(v float64) string {
 
 // yString renders s (valid UTF-8) as a YAML double-quoted scalar, escaping
 // every rune outside YAML's c-printable set (json.Marshal is not enough: it
-// leaves DEL and C1 controls raw, which YAML forbids in the stream).
+// leaves DEL and C1 controls raw, which YAML forbids in the stream). U+2028 and
+// U+2029 are c-printable in YAML 1.2 but go.yaml reads them as line breaks, so a
+// raw one inside a quoted key ends the line and the parse fails with "could not
+// find expected ':'" (rig crasher 794bf2bd4da2312e, 2026-12-05); they are escaped.
 func yString(s string) string {
 	var sb strings.Builder
 	sb.WriteByte('"')
@@ -113,7 +116,7 @@ func yString(s string) string {
 			sb.WriteByte('\\')
 			sb.WriteRune(r)
 		case r == 0x20 || (r > 0x20 && r < 0x7f) ||
-			(r >= 0xa0 && r <= 0xd7ff) || (r >= 0xe000 && r <= 0xfffd && r != 0xfeff) || r >= 0x10000:
+			(r >= 0xa0 && r <= 0xd7ff && r != 0x2028 && r != 0x2029) || (r >= 0xe000 && r <= 0xfffd && r != 0xfeff) || r >= 0x10000:
 			sb.WriteRune(r)
 		default:
 			fmt.Fprintf(&sb, `\u%04x`, r)
