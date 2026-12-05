@@ -435,7 +435,7 @@ func TestCollectPVEHAFencing_NoHAConfigured(t *testing.T) {
 func TestCollectPVEHAFencing_Fenced(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
 		b.PutCmd("pvesh", []string{"get", "/cluster/ha/status/current", "--output-format", "json"},
-			`[{"id":"quorum","type":"quorum","status":"OK"},{"id":"vm:100","type":"service","status":"fence"}]`, 0)
+			`[{"id":"quorum","type":"quorum","status":"OK"},{"id":"fencing","type":"fencing","status":"error: no watchdog"}]`, 0)
 	})
 	ok, msg, verified := collectPVEHAFencing(context.Background())
 	if ok || msg == "" || !verified {
@@ -1121,8 +1121,14 @@ func TestCollectPVEHA_Branches(t *testing.T) {
 		{"pvesh error other", func(b *source.Bundle) { b.PutCmd("pvesh", path, "permission denied", 1) }, true, false, "", 0},
 		{"unparseable", func(b *source.Bundle) { b.PutCmd("pvesh", path, "garbage", 0) }, true, false, "", 0},
 		{"fencing hit keeps first message", func(b *source.Bundle) {
-			b.PutCmd("pvesh", path, `[{"id":"a","type":"service","status":"fence"},{"id":"b","type":"service","status":"error"}]`, 0)
-		}, false, true, `HA service "a" is in "fence" state`, 0},
+			b.PutCmd("pvesh", path, `[{"id":"a","type":"fencing","status":"error: no watchdog"},{"id":"b","type":"fencing","status":"error"}]`, 0)
+		}, false, true, `HA fencing "a" is in "error: no watchdog" state`, 0},
+		{"real errored service is a CRIT issue, not a fencing fault", func(b *source.Bundle) {
+			b.PutCmd("pvesh", path, `[{"id":"fencing","type":"fencing","status":"armed (CRM watchdog active)"},{"id":"service:vm:300","type":"service","state":"error","status":"vm:300 (pve3, error)"}]`, 0)
+		}, true, true, "", 1},
+		{"dead lrm is a CRIT issue", func(b *source.Bundle) {
+			b.PutCmd("pvesh", path, `[{"id":"lrm:pve2","type":"lrm","status":"pve2 (old timestamp - dead?, watchdog standby)"}]`, 0)
+		}, true, true, "", 1},
 		{"state error is CRIT issue", func(b *source.Bundle) {
 			b.PutCmd("pvesh", path, `[{"id":"c","type":"service","state":"fence","status":"x"}]`, 0)
 		}, true, true, "", 1},
@@ -1152,5 +1158,50 @@ func TestCollectPVESnapshots_ReadErrorAndCap(t *testing.T) {
 	}
 	if collectPVESnapshots(context.Background(), guests) {
 		t.Error("truncated guest list must be unverified")
+	}
+}
+
+func TestParseQuorumVotes(t *testing.T) {
+	out := "Votequorum information\n----------------------\nExpected votes:   1\nHighest expected: 1\nTotal votes:      1\nQuorum:           1  \nFlags:            Quorate\n"
+	e, tot := parseQuorumVotes(out)
+	if e != 1 || tot != 1 {
+		t.Errorf("votes = %d/%d, want 1/1", e, tot)
+	}
+	if e, tot := parseQuorumVotes("garbage"); e != 0 || tot != 0 {
+		t.Errorf("garbage = %d/%d, want zeros", e, tot)
+	}
+}
+
+func TestParseConfiguredVotes(t *testing.T) {
+	conf := "node {\n name: a\n quorum_votes: 1\n}\nnode {\n name: b\n quorum_votes: 2\n}\n"
+	if n := parseConfiguredVotes(conf); n != 3 {
+		t.Errorf("configured votes = %d, want 3", n)
+	}
+	if n := parseConfiguredVotes(""); n != 0 {
+		t.Errorf("empty = %d, want 0", n)
+	}
+}
+
+func TestParseCorosyncLinks(t *testing.T) {
+	one := "nodelist {\n node {\n  name: a\n  ring0_addr: 10.0.0.1\n }\n node {\n  name: b\n  ring0_addr: 10.0.0.2\n }\n}\n"
+	if n := parseCorosyncLinks(one); n != 1 {
+		t.Errorf("single link = %d, want 1", n)
+	}
+	two := one + " ring1_addr: 10.1.0.1\n ring1_addr: 10.1.0.2\n"
+	if n := parseCorosyncLinks(two); n != 2 {
+		t.Errorf("two links = %d, want 2", n)
+	}
+	if n := parseCorosyncLinks(""); n != 0 {
+		t.Errorf("empty = %d, want 0", n)
+	}
+}
+
+func TestParseCorosyncJournal(t *testing.T) {
+	out := "[KNET  ] link: host: 3 link: 0 is down\n[KNET  ] link: host: 2 link: 0 is down\n[KNET  ] rx: host: 3 link: 0 is up\n" +
+		"[TOTEM ] Token has not been received in 2343 ms\n[TOTEM ] A processor failed, forming new configuration: token timed out\n" +
+		"[TOTEM ] Retransmit List: 28 1d\n[TOTEM ] Retransmit List: 15 16\n[TOTEM ] Retransmit List: 17\n"
+	d, tl, r := parseCorosyncJournal(out)
+	if d != 2 || tl != 2 || r != 3 {
+		t.Errorf("journal = downs %d tokens %d retrans %d, want 2/2/3", d, tl, r)
 	}
 }

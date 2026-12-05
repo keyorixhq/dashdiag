@@ -321,6 +321,13 @@ func TestCmdHealthConsistency_Docker(t *testing.T) {
 			LogDriver: &models.DockerLogDriverInfo{Driver: "json-file", UnboundedContainers: []string{"web"}}}},
 		{"log driver large logs", models.DockerInfo{Available: true, RunningCount: 1,
 			LogDriver: &models.DockerLogDriverInfo{Driver: "json-file", LargeLogCount: 2}}},
+		// Compose v1 (alone or beside v2) and the loopback-DNS trap are checkDocker WARNs
+		// that dsd docker printed (or not) without counting; the v2.8.0 hardware run
+		// showed "0 concerns" beside "2 warning finding(s)".
+		{"compose v1 + v2", models.DockerInfo{Available: true, Daemon: &models.DockerDaemon{ComposeStandalone: "2.15.1", ComposePlugin: "5.6.0"}}},
+		{"compose v1 only", models.DockerInfo{Available: true, Daemon: &models.DockerDaemon{ComposeStandalone: "2.15.1"}}},
+		{"dns trap", models.DockerInfo{Available: true, DNSTrap: true, DNSTrapServer: "127.0.0.53"}},
+		{"dns trap mitigated", models.DockerInfo{Available: true, DNSTrap: true, DNSTrapServer: "127.0.0.53", DaemonDNSConfigured: true, DaemonDNSServers: []string{"1.1.1.1"}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
