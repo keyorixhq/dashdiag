@@ -548,3 +548,15 @@ func TestPrintPVEGuestsLockAndServices(t *testing.T) {
 		t.Errorf("countPVEIssues = %d, want the lock and the stopped service counted", n)
 	}
 }
+
+func TestPrintPVECluster_ClockSkew(t *testing.T) {
+	info := &models.PVEInfo{ClusterName: "lab", QuorumOK: true,
+		Nodes: []models.PVENode{{Name: "a", Online: true}, {Name: "b", Online: true, ClockSkewSec: 420}}}
+	out := captureStdout(t, func() { printPVECluster(info, output.ModePlain) })
+	if !strings.Contains(out, "cluster node clocks differ") || !strings.Contains(out, "b +420s") {
+		t.Errorf("clock skew not shown:\n%s", out)
+	}
+	if countPVEIssues(info) < 1 {
+		t.Error("clock skew must be counted in the summary")
+	}
+}

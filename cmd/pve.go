@@ -402,6 +402,14 @@ func printPVECluster(info *models.PVEInfo, mode output.OutputMode) {
 		fmt.Println("  " + asciiOr("warn", iconWarnSp, mode) + "  " + msg)
 		fmt.Println("    → to inspect: journalctl -u corosync --since '1 hour ago'; corosync-cfgtool -n")
 	}
+	if lvl, msg := analysis.PVEClockSkewNote(*info); lvl != "" {
+		icon := asciiOr("warn", iconWarnSp, mode)
+		if lvl == "CRIT" {
+			icon = asciiOr("fail", iconFail, mode)
+		}
+		fmt.Println("  " + icon + "  " + output.SanitizeControl(msg))
+		fmt.Println("    → to inspect: timedatectl status; chronyc tracking (on each node)")
+	}
 	if analysis.PVESingleCorosyncLink(*info) {
 		fmt.Println("  " + asciiOr(secLvlInfo, secIconInfo, mode) + "  single corosync link — no redundancy (add a second link on a separate network)")
 	}
@@ -683,6 +691,9 @@ func countPVEHACorosync(info *models.PVEInfo) int {
 		n++
 	}
 	if analysis.PVECorosyncTroubleNote(*info) != "" {
+		n++
+	}
+	if lvl, _ := analysis.PVEClockSkewNote(*info); lvl != "" {
 		n++
 	}
 	return n

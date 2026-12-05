@@ -33,6 +33,9 @@ type PVENode struct {
 	Name    string `json:"name"`
 	Online  bool   `json:"online"`
 	Version string `json:"version"` // PVE version string
+	// ClockSkewSec is the node's clock minus this node's clock, in seconds,
+	// from pvesh /nodes/<n>/time (0 = in step or not measured).
+	ClockSkewSec int64 `json:"clock_skew_sec,omitempty"`
 }
 
 // PVEGuest represents a VM or LXC container.
