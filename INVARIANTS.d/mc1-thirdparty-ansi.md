@@ -35,6 +35,16 @@ as library-level (upstream-style) invariants.
   clustering chars (`StringWidth("ꥲ\x1bꥲ")==4` vs `"ꥲꥲ"==2`): the ESC is a
   grapheme boundary. EXPECTED-DIFFERENCE.
 
+## Temporarily tolerated — bounded exemption inside W1 (upstream bug, fix open)
+
+- **F5** `ansi.Truncate` counts an ASCII-base grapheme cluster (digit/`#`/`*` +
+  U+FE0F) as 1 cell while `StringWidth` counts 2 (charmbracelet/x#1020, fix PR
+  #1021 open, unmerged; reproduced on v0.11.10 and v0.12.0). W1 tolerates an
+  overshoot of at most one cell per such pair in the output; any larger excess still
+  fails. `TestAnsiKnownUpstreamX1020` fails once the pinned version fixes it: that
+  is the signal to delete the exemption and the test. Registry: see the KFZ record
+  for x#1020 in fuzz-corpus.
+
 None of F2–F4 is reachable from DashDiag: lipgloss sets no width on host text, and
 `output.SanitizeControl` replaces invalid UTF-8 / strips controls before any
 lipgloss/ansi path. Reported upstream-style, not asserted, never weakened to match.
