@@ -115,6 +115,36 @@ func containsESC(s string) bool { return strings.IndexByte(s, 0x1b) >= 0 }
 // escCount counts raw ESC (0x1b) bytes.
 func escCount(s string) int { return strings.Count(s, "\x1b") }
 
+// mc1AsciiVS16Pairs counts printable-ASCII bytes immediately followed by
+// U+FE0F (VS16): the cluster shape behind EXPECTED-DIFFERENCE F5 (upstream
+// charmbracelet/x#1020).
+func mc1AsciiVS16Pairs(s string) int {
+	const vs16 = '\uFE0F'
+	pairs, prev := 0, rune(0)
+	for _, r := range s {
+		if r == vs16 && prev >= 0x20 && prev < 0x7f {
+			pairs++
+		}
+		prev = r
+	}
+	return pairs
+}
+
+// TestAnsiKnownUpstreamX1020 is the tripwire for EXPECTED-DIFFERENCE F5: while
+// charmbracelet/x#1020 is unfixed, Truncate overshoots on ASCII+VS16. When the
+// pinned x version contains the fix (#1021) this fails, which is the signal to
+// delete F5 from FuzzAnsiWidthTruncateWrap and this test.
+func TestAnsiKnownUpstreamX1020(t *testing.T) {
+	const in = "1\uFE0F" // digit + VS16, StringWidth 2
+	if got := ansi.StringWidth(in); got != 2 {
+		t.Fatalf("precondition: StringWidth(%q)=%d, want 2", in, got)
+	}
+	out := ansi.Truncate(in, 1, "")
+	if ansi.StringWidth(out) <= 1 {
+		t.Fatalf("charmbracelet/x#1020 looks fixed in the pinned version (Truncate(%q,1)=%q fits): remove EXPECTED-DIFFERENCE F5 and this test", in, out)
+	}
+}
+
 func FuzzAnsiWidthTruncateWrap(f *testing.F) {
 	for _, s := range mc1AnsiSeeds() {
 		f.Add(s, 8)
@@ -142,9 +172,16 @@ func FuzzAnsiWidthTruncateWrap(f *testing.F) {
 		// width it derives) is implementation-defined, so neither the width bound
 		// nor idempotence is a guaranteed property there — same scoping as W5.
 		if utf8.ValidString(s) {
-			// W1: never wider than requested.
+			// W1: never wider than requested. EXPECTED-DIFFERENCE F5 (upstream
+			// charmbracelet/x#1020, fix PR #1021 open): Truncate counts an
+			// ASCII-base grapheme cluster (digit/#/* + U+FE0F) as 1 cell while
+			// StringWidth counts 2, so the output can overshoot by at most one
+			// cell per such pair. Only that bounded overshoot is tolerated; any
+			// larger excess is still a failure. Remove when x ships #1021.
 			if tw := ansi.StringWidth(trunc); tw > w {
-				t.Fatalf("W1 Truncate width over limit: input=%q w=%d -> %q width=%d", s, w, trunc, tw)
+				if over := tw - w; over > mc1AsciiVS16Pairs(trunc) {
+					t.Fatalf("W1 Truncate width over limit: input=%q w=%d -> %q width=%d", s, w, trunc, tw)
+				}
 			}
 			// W2: idempotent.
 			if again := ansi.Truncate(trunc, w, ""); again != trunc {
