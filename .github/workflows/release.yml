@@ -128,7 +128,7 @@ jobs:
           echo "::endgroup::"
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
         with:
           files: dist/*
           generate_release_notes: true
@@ -240,7 +240,7 @@ jobs:
       # to sign) — the same keyless/no-key rationale that note already gives
       # for preferring attest-build-provenance's Sigstore cert over a
       # long-lived key for the binaries.
-      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Sign image (cosign keyless)
         run: cosign sign --yes "ghcr.io/keyorixhq/dashdiag@${{ steps.build.outputs.digest }}"
