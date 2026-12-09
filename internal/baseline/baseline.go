@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -173,7 +174,66 @@ func SaveBaseline(snap *Snapshot) error {
 	if err := writeAndCloseFn(tmp2, data); err != nil {
 		return err
 	}
-	return os.Rename(tmp2Name, latest)
+	if err := os.Rename(tmp2Name, latest); err != nil {
+		return err
+	}
+	pruneSnapshots(dir, snap.Hostname, MaxSnapshotsPerHost)
+	return nil
+}
+
+// MaxSnapshotsPerHost is how many timestamped <host>-<YYYYMMDD-HHMMSS>.json
+// snapshots SaveBaseline keeps per host. It matches the 48-snapshot window the
+// readers (LoadHistory in `dsd health --story`/`dsd story`) ask for, so the cap
+// loses nothing they use. <host>-latest.json and <host>-prev.json are rotating
+// pointers, not timestamped snapshots, and are never pruned.
+const MaxSnapshotsPerHost = 48
+
+// pruneSnapshots deletes all but the newest keep timestamped snapshots of
+// hostname in dir. Best effort: a failure here must never fail the save that
+// just succeeded, so errors are ignored. It only ever removes a regular file
+// whose name is exactly "<SafeHostname>-YYYYMMDD-HHMMSS.json" directly inside
+// dir: symlinks, directories, -latest/-prev files and other hosts' snapshots
+// never match.
+func pruneSnapshots(dir, hostname string, keep int) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	prefix := SafeHostname(hostname) + "-"
+	var names []string
+	for _, e := range entries {
+		// DirEntry.Type() comes from the directory read without following
+		// links: a symlink is ModeSymlink here, never Regular.
+		if !e.Type().IsRegular() {
+			continue
+		}
+		if isSnapshotName(e.Name(), prefix) {
+			names = append(names, e.Name())
+		}
+	}
+	if len(names) <= keep {
+		return
+	}
+	// The timestamp is embedded in the name, so lexical order is time order.
+	sort.Strings(names)
+	for _, name := range names[:len(names)-keep] {
+		_ = os.Remove(filepath.Join(dir, name))
+	}
+}
+
+// isSnapshotName reports whether name is exactly prefix + "YYYYMMDD-HHMMSS.json".
+func isSnapshotName(name, prefix string) bool {
+	const stamp = "20060102-150405"
+	rest, ok := strings.CutPrefix(name, prefix)
+	if !ok {
+		return false
+	}
+	ts, ok := strings.CutSuffix(rest, ".json")
+	if !ok || len(ts) != len(stamp) {
+		return false
+	}
+	_, err := time.Parse(stamp, ts)
+	return err == nil
 }
 
 // maxBaselineFileBytes bounds how large a baseline JSON document LoadBaseline

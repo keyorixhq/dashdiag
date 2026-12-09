@@ -25,7 +25,9 @@ DashDiag is a **read-only local CLI tool**.
 ### What DashDiag does
 - Reads `/proc`, `/sys`, and system files on the local machine
 - Executes read-only system commands (`timedatectl`, `systemctl show`, etc.)
-- Saves state to `~/.dsd/` (usage metrics, snapshots)
+- Saves state to `~/.dsd/` (local usage counters, and one full snapshot per
+  `dsd health` run that includes the hostname; the newest 48 per host are kept,
+  see PRIVACY.md "What dsd stores locally")
 - Optionally uploads snapshots to `dashdiag.sh` (if `--share` is used — not yet implemented, see PRIVACY.md)
 - Captures, replays, and diffs portable bundles (`dsd capture`/`replay`/`diff`/
   `migrate certify`), and best-effort redacts them before sharing
@@ -43,7 +45,9 @@ self-update trust chain.
   `/etc/systemd/system/dsd-health.{timer,service}`, and only if the operator
   selects it and has (or is granted via `sudo`) the privilege to do so. Every
   other install/update path stays under `~/.dsd/`.
-- Runs as a daemon or background service
+- Starts a daemon or background service on its own (only on request:
+  `dsd health --watch` in the foreground, `dsd mcp` started by your AI client,
+  or the systemd-timer option of `dsd hook install`)
 - Opens listening network ports
 - Modifies system configuration
 - Requires root privileges (graceful fallback if not available)
@@ -70,14 +74,31 @@ that doesn't pass `--network`.
 
 ## Verifying a Release
 
-Releases are signed with [minisign](https://jedisct1.github.io/minisign/), not
-cosign (cosign was never adopted — see `docs/RELEASE_SIGNING.md`). `dsd update`
-verifies this in-binary automatically and fails closed on a bad or missing
-signature; to verify a downloaded release by hand:
+Release binaries are signed with [minisign](https://jedisct1.github.io/minisign/):
+the signature covers `checksums.txt`, which in turn lists the hashes of the
+binaries (see `docs/RELEASE_SIGNING.md`). The container image
+(`ghcr.io/keyorixhq/dashdiag`) is signed separately with cosign (keyless).
+
+- `dsd update` verifies the minisign signature in-binary and fails closed on a
+  bad or missing signature.
+- `install.sh` verifies it only when the `minisign` tool is installed. It
+  aborts on a bad signature, but only warns when the tool or the signature is
+  missing; pass `--require-signature` to make that a hard failure.
+
+To verify a downloaded release by hand (the public key is the one embedded in
+`install.sh` and `internal/selfupdate/signingkey.go`):
 
 ```bash
-minisign -Vm checksums.txt -P "<the project's MINISIGN_PUBKEY line, see docs/RELEASE_SIGNING.md>"
+minisign -Vm checksums.txt -P "RWQizEodTN8n2wK3eKHLT4lSwCbtKxXvMbzGXV4A7xhvhrVS4vucCljR"
 sha256sum --check --ignore-missing checksums.txt
+```
+
+To verify the container image:
+
+```bash
+cosign verify ghcr.io/keyorixhq/dashdiag:<version, no leading v> \
+  --certificate-identity-regexp '^https://github\.com/keyorixhq/dashdiag/\.github/workflows/release\.yml@' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
 Every release artifact also carries a GitHub build-provenance attestation,
@@ -90,7 +111,8 @@ gh attestation verify dsd-linux-amd64 --owner keyorixhq
 ## Security-Relevant Configuration
 
 `~/.dsd.yaml` — not encrypted, do not put secrets here.
-`~/.dsd/state.json` — usage metrics only, no passwords or tokens.
+`~/.dsd/state.json` — local usage counters only, no passwords or tokens, never sent anywhere.
+`~/.dsd/baselines/` — run snapshots with the hostname and system data; treat like a report file.
 
 All dependencies must have permissive licenses (MIT, Apache 2.0, BSD).
 GPL/AGPL dependencies are not permitted. Verify: `go-licenses check ./...`
