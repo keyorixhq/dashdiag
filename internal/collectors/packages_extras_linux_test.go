@@ -74,7 +74,7 @@ func TestCollectPackageIntegrity_Apt(t *testing.T) {
 
 func TestCollectPackageIntegrity_Zypper(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmd("zypper", []string{"--non-interactive", "verify", "--dry-run"}, "Nothing to do.\n", 0)
+		b.PutCmd("zypper", []string{"--no-refresh", "--non-interactive", "verify", "--dry-run"}, "Nothing to do.\n", 0)
 		b.PutCmd("ldconfig", []string{"-p"}, "libc.so.6 (libc6,x86-64) => /lib/x86_64-linux-gnu/libc.so.6\n", 0)
 	})
 	pi := collectPackageIntegrity(context.Background(), "zypper")
@@ -95,7 +95,7 @@ func TestCollectPackageIntegrity_Zypper(t *testing.T) {
 
 func TestPkgIntegrityZypper_Clean(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmd("zypper", []string{"--non-interactive", "verify", "--dry-run"}, "Nothing to do.\n", 0)
+		b.PutCmd("zypper", []string{"--no-refresh", "--non-interactive", "verify", "--dry-run"}, "Nothing to do.\n", 0)
 	})
 	pi := &models.PackageIntegrity{}
 	pkgIntegrityZypper(context.Background(), pi)
@@ -109,7 +109,7 @@ func TestPkgIntegrityZypper_Clean(t *testing.T) {
 
 func TestPkgIntegrityZypper_LockedExhaustsRetries(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmd("zypper", []string{"--non-interactive", "verify", "--dry-run"},
+		b.PutCmd("zypper", []string{"--no-refresh", "--non-interactive", "verify", "--dry-run"},
 			"System management is locked by the application with pid 1 (zypper).", 7)
 	})
 	// Pre-cancel the context so sleepCtx's retry-wait returns false immediately —

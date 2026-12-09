@@ -96,7 +96,7 @@ func TestCheckCVE_NoPackageManager(t *testing.T) {
 func TestCheckCVE_DispatchesToZypper(t *testing.T) {
 	isolateCVEHome(t)
 	withLookPathFixture(t, map[string]bool{"zypper": true}, func(b *source.Bundle) {
-		b.PutCmd("zypper", []string{"--non-interactive", "--no-color", "lp", "--cve=CVE-2024-1234"},
+		b.PutCmd("zypper", []string{"--no-refresh", "--non-interactive", "--no-color", "lp", "--cve=CVE-2024-1234"},
 			"No patch needed\n", 0)
 	})
 	res := CheckCVE(context.Background(), "CVE-2024-1234")
@@ -140,7 +140,7 @@ func TestCheckCVE_DispatchesToPacman(t *testing.T) {
 func TestCheckCVE_DispatchesToTDNF(t *testing.T) {
 	isolateCVEHome(t)
 	withLookPathFixture(t, map[string]bool{"tdnf": true}, func(b *source.Bundle) {
-		b.PutCmd("tdnf", []string{"updateinfo", "info", "--security"}, "Name : zlib\n", 0)
+		b.PutCmd("tdnf", []string{"-C", "updateinfo", "info", "--security"}, "Name : zlib\n", 0)
 	})
 	res := CheckCVE(context.Background(), "CVE-2024-1234")
 	if res.PackageManager != "tdnf" {
@@ -1087,7 +1087,7 @@ func TestScanAllPacman_VulnerableNonZeroExit(t *testing.T) {
 
 func TestCheckCVETDNF_QueryFails(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmdNotFound("tdnf", []string{"updateinfo", "info", "--security"})
+		b.PutCmdNotFound("tdnf", []string{"-C", "updateinfo", "info", "--security"})
 		b.PutFile("/etc/os-release", []byte("VERSION_ID=\"5.0\"\n"))
 	})
 	res := checkCVETDNF(context.Background(), "CVE-2026-1234")
@@ -1101,7 +1101,7 @@ func TestCheckCVETDNF_QueryFails(t *testing.T) {
 
 func TestCheckCVETDNF_Vulnerable(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmd("tdnf", []string{"updateinfo", "info", "--security"},
+		b.PutCmd("tdnf", []string{"-C", "updateinfo", "info", "--security"},
 			"Name : zlib.x86_64\nUpdate ID : patch:PHSA-2026-5.0-0874\n"+
 				"Description : Security fixes for {'CVE-2026-1234'}\n", 0)
 	})
@@ -1116,7 +1116,7 @@ func TestCheckCVETDNF_Vulnerable(t *testing.T) {
 
 func TestCheckCVETDNF_NotAffected(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmd("tdnf", []string{"updateinfo", "info", "--security"},
+		b.PutCmd("tdnf", []string{"-C", "updateinfo", "info", "--security"},
 			"Name : zlib.x86_64\nUpdate ID : patch:PHSA-2026-5.0-0874\n"+
 				"Description : Security fixes for {'CVE-2026-9999'}\n", 0)
 	})
@@ -1128,7 +1128,7 @@ func TestCheckCVETDNF_NotAffected(t *testing.T) {
 
 func TestScanAllTDNF_NoEnabledRepo(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmd("tdnf", []string{"-j", "repolist"}, `[{"Repo":"x","Enabled":false}]`, 0)
+		b.PutCmd("tdnf", []string{"-C", "-j", "repolist"}, `[{"Repo":"x","Enabled":false}]`, 0)
 	})
 	res := scanAllTDNF(context.Background())
 	if !res.ScanFailed {
@@ -1141,10 +1141,10 @@ func TestScanAllTDNF_NoEnabledRepo(t *testing.T) {
 
 func TestScanAllTDNF_JSONSuccess(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmd("tdnf", []string{"-j", "repolist"}, `[{"Repo":"photon-updates","Enabled":true}]`, 0)
-		b.PutCmd("tdnf", []string{"-j", "updateinfo", "list", "--security"},
+		b.PutCmd("tdnf", []string{"-C", "-j", "repolist"}, `[{"Repo":"photon-updates","Enabled":true}]`, 0)
+		b.PutCmd("tdnf", []string{"-C", "-j", "updateinfo", "list", "--security"},
 			`[{"Type":"Security","UpdateID":"patch:PHSA-2026-5.0-0001","Packages":["zlib-1.3.2-1.ph5.x86_64.rpm"]}]`, 0)
-		b.PutCmd("tdnf", []string{"updateinfo", "info", "--security"},
+		b.PutCmd("tdnf", []string{"-C", "updateinfo", "info", "--security"},
 			"Update ID : patch:PHSA-2026-5.0-0001\nDescription : Security fixes for {'CVE-2026-1111'}\n", 0)
 	})
 	res := scanAllTDNF(context.Background())
@@ -1177,10 +1177,10 @@ func TestScanAllTDNF_JSONSuccess(t *testing.T) {
 // That empty-ID scenario moved to TestScanAllTDNF_JSONMissingFieldFallsBackToText.
 func TestScanAllTDNF_MultiPackageAdvisoryAndEmptyID(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmd("tdnf", []string{"-j", "repolist"}, `[{"Repo":"photon-updates","Enabled":true}]`, 0)
-		b.PutCmd("tdnf", []string{"-j", "updateinfo", "list", "--security"},
+		b.PutCmd("tdnf", []string{"-C", "-j", "repolist"}, `[{"Repo":"photon-updates","Enabled":true}]`, 0)
+		b.PutCmd("tdnf", []string{"-C", "-j", "updateinfo", "list", "--security"},
 			`[{"Type":"Security","UpdateID":"patch:PHSA-2026-5.0-0003","Packages":["pkg-a-1.0-1.ph5.x86_64.rpm","pkg-b-2.0-1.ph5.x86_64.rpm"]}]`, 0)
-		b.PutCmdNotFound("tdnf", []string{"updateinfo", "info", "--security"})
+		b.PutCmdNotFound("tdnf", []string{"-C", "updateinfo", "info", "--security"})
 	})
 	res := scanAllTDNF(context.Background())
 	if res.Total != 1 {
@@ -1203,12 +1203,12 @@ func TestScanAllTDNF_MultiPackageAdvisoryAndEmptyID(t *testing.T) {
 // advisory the JSON payload would have silently hidden.
 func TestScanAllTDNF_JSONMissingFieldFallsBackToText(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmd("tdnf", []string{"-j", "repolist"}, `[{"Repo":"photon-updates","Enabled":true}]`, 0)
-		b.PutCmd("tdnf", []string{"-j", "updateinfo", "list", "--security"},
+		b.PutCmd("tdnf", []string{"-C", "-j", "repolist"}, `[{"Repo":"photon-updates","Enabled":true}]`, 0)
+		b.PutCmd("tdnf", []string{"-C", "-j", "updateinfo", "list", "--security"},
 			`[{"Type":"Security","UpdateID":"","Packages":["ignored-1.0-1.ph5.x86_64.rpm"]}]`, 0)
-		b.PutCmd("tdnf", []string{"updateinfo", "list", "--security"},
+		b.PutCmd("tdnf", []string{"-C", "updateinfo", "list", "--security"},
 			"patch:PHSA-2026-5.0-0003 Security ignored-1.0-1.ph5.x86_64.rpm\n", 0)
-		b.PutCmdNotFound("tdnf", []string{"updateinfo", "info", "--security"})
+		b.PutCmdNotFound("tdnf", []string{"-C", "updateinfo", "info", "--security"})
 	})
 	res := scanAllTDNF(context.Background())
 	if res.Total != 1 {
@@ -1228,14 +1228,14 @@ func TestScanAllTDNF_JSONMissingFieldFallsBackToText(t *testing.T) {
 // scanAllTDNF only ever populates Important, res.Total > 0 is that verdict.
 func TestScanAllTDNF_RenamedKeyJSONSameVerdictAsTextAlone(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmd("tdnf", []string{"-j", "repolist"}, `[{"Repo":"photon-updates","Enabled":true}]`, 0)
+		b.PutCmd("tdnf", []string{"-C", "-j", "repolist"}, `[{"Repo":"photon-updates","Enabled":true}]`, 0)
 		// "AdvisoryID" instead of "UpdateID" — a real schema rename, not a
 		// blank value.
-		b.PutCmd("tdnf", []string{"-j", "updateinfo", "list", "--security"},
+		b.PutCmd("tdnf", []string{"-C", "-j", "updateinfo", "list", "--security"},
 			`[{"Type":"Security","AdvisoryID":"patch:PHSA-2026-5.0-0005","Packages":["pkg-d-1.0-1.ph5.x86_64.rpm"]}]`, 0)
-		b.PutCmd("tdnf", []string{"updateinfo", "list", "--security"},
+		b.PutCmd("tdnf", []string{"-C", "updateinfo", "list", "--security"},
 			"patch:PHSA-2026-5.0-0005 Security pkg-d-1.0-1.ph5.x86_64.rpm\n", 0)
-		b.PutCmdNotFound("tdnf", []string{"updateinfo", "info", "--security"})
+		b.PutCmdNotFound("tdnf", []string{"-C", "updateinfo", "info", "--security"})
 	})
 	res := scanAllTDNF(context.Background())
 	if res.Total == 0 {
@@ -1253,10 +1253,10 @@ func TestScanAllTDNF_RenamedKeyJSONSameVerdictAsTextAlone(t *testing.T) {
 // description must be ignored rather than panicking on a nil map value.
 func TestScanAllTDNF_EnrichmentSkipsUnknownAdvisoryID(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmd("tdnf", []string{"-j", "repolist"}, `[{"Repo":"photon-updates","Enabled":true}]`, 0)
-		b.PutCmd("tdnf", []string{"-j", "updateinfo", "list", "--security"},
+		b.PutCmd("tdnf", []string{"-C", "-j", "repolist"}, `[{"Repo":"photon-updates","Enabled":true}]`, 0)
+		b.PutCmd("tdnf", []string{"-C", "-j", "updateinfo", "list", "--security"},
 			`[{"Type":"Security","UpdateID":"patch:PHSA-2026-5.0-0004","Packages":["pkg-c-1.0-1.ph5.x86_64.rpm"]}]`, 0)
-		b.PutCmd("tdnf", []string{"updateinfo", "info", "--security"},
+		b.PutCmd("tdnf", []string{"-C", "updateinfo", "info", "--security"},
 			"Update ID : patch:PHSA-2026-5.0-9999\nDescription : Security fixes for {'CVE-2026-8888'}\n", 0)
 	})
 	res := scanAllTDNF(context.Background())
@@ -1270,11 +1270,11 @@ func TestScanAllTDNF_EnrichmentSkipsUnknownAdvisoryID(t *testing.T) {
 
 func TestScanAllTDNF_JSONFailsFallsBackToText(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmd("tdnf", []string{"-j", "repolist"}, `[{"Repo":"photon-updates","Enabled":true}]`, 0)
-		b.PutCmd("tdnf", []string{"-j", "updateinfo", "list", "--security"}, "not json", 0)
-		b.PutCmd("tdnf", []string{"updateinfo", "list", "--security"},
+		b.PutCmd("tdnf", []string{"-C", "-j", "repolist"}, `[{"Repo":"photon-updates","Enabled":true}]`, 0)
+		b.PutCmd("tdnf", []string{"-C", "-j", "updateinfo", "list", "--security"}, "not json", 0)
+		b.PutCmd("tdnf", []string{"-C", "updateinfo", "list", "--security"},
 			"patch:PHSA-2026-5.0-0002 Security lz4-1.10.0-1.ph5.x86_64.rpm\n", 0)
-		b.PutCmdNotFound("tdnf", []string{"updateinfo", "info", "--security"})
+		b.PutCmdNotFound("tdnf", []string{"-C", "updateinfo", "info", "--security"})
 	})
 	res := scanAllTDNF(context.Background())
 	if res.Total != 1 {
@@ -1284,8 +1284,8 @@ func TestScanAllTDNF_JSONFailsFallsBackToText(t *testing.T) {
 
 func TestScanAllTDNF_UpToDate(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmd("tdnf", []string{"-j", "repolist"}, `[{"Repo":"photon-updates","Enabled":true}]`, 0)
-		b.PutCmd("tdnf", []string{"-j", "updateinfo", "list", "--security"}, "[]", 0)
+		b.PutCmd("tdnf", []string{"-C", "-j", "repolist"}, `[{"Repo":"photon-updates","Enabled":true}]`, 0)
+		b.PutCmd("tdnf", []string{"-C", "-j", "updateinfo", "list", "--security"}, "[]", 0)
 	})
 	res := scanAllTDNF(context.Background())
 	if res.ScanFailed {
@@ -1298,9 +1298,9 @@ func TestScanAllTDNF_UpToDate(t *testing.T) {
 
 func TestScanAllTDNF_BothQueriesFail(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmd("tdnf", []string{"-j", "repolist"}, `[{"Repo":"photon-updates","Enabled":true}]`, 0)
-		b.PutCmdNotFound("tdnf", []string{"-j", "updateinfo", "list", "--security"})
-		b.PutCmdNotFound("tdnf", []string{"updateinfo", "list", "--security"})
+		b.PutCmd("tdnf", []string{"-C", "-j", "repolist"}, `[{"Repo":"photon-updates","Enabled":true}]`, 0)
+		b.PutCmdNotFound("tdnf", []string{"-C", "-j", "updateinfo", "list", "--security"})
+		b.PutCmdNotFound("tdnf", []string{"-C", "updateinfo", "list", "--security"})
 	})
 	res := scanAllTDNF(context.Background())
 	if !res.ScanFailed {
@@ -1310,7 +1310,7 @@ func TestScanAllTDNF_BothQueriesFail(t *testing.T) {
 
 func TestEnrichTDNFAdvisoryWithCVEs_Populates(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmd("tdnf", []string{"updateinfo", "info", "--security"},
+		b.PutCmd("tdnf", []string{"-C", "updateinfo", "info", "--security"},
 			"Update ID : patch:PHSA-2026-5.0-0001\nDescription : Security fixes for {'CVE-2026-1111', 'CVE-2026-2222'}\n", 0)
 	})
 	byID := map[string]*models.CVEAdvisory{"PHSA-2026-5.0-0001": {ID: "PHSA-2026-5.0-0001"}}
@@ -1323,7 +1323,7 @@ func TestEnrichTDNFAdvisoryWithCVEs_Populates(t *testing.T) {
 
 func TestEnrichTDNFAdvisoryWithCVEs_QueryFails(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmdNotFound("tdnf", []string{"updateinfo", "info", "--security"})
+		b.PutCmdNotFound("tdnf", []string{"-C", "updateinfo", "info", "--security"})
 	})
 	byID := map[string]*models.CVEAdvisory{"PHSA-2026-5.0-0001": {ID: "PHSA-2026-5.0-0001"}}
 	enrichTDNFAdvisoryWithCVEs(context.Background(), byID)
@@ -1334,7 +1334,7 @@ func TestEnrichTDNFAdvisoryWithCVEs_QueryFails(t *testing.T) {
 
 func TestTdnfHasEnabledRepo_JSONTrue(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmd("tdnf", []string{"-j", "repolist"}, `[{"Repo":"x","Enabled":true}]`, 0)
+		b.PutCmd("tdnf", []string{"-C", "-j", "repolist"}, `[{"Repo":"x","Enabled":true}]`, 0)
 	})
 	if !tdnfHasEnabledRepo(context.Background()) {
 		t.Error("expected true with one enabled repo")
@@ -1343,7 +1343,7 @@ func TestTdnfHasEnabledRepo_JSONTrue(t *testing.T) {
 
 func TestTdnfHasEnabledRepo_JSONFalse(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmd("tdnf", []string{"-j", "repolist"}, `[{"Repo":"x","Enabled":false}]`, 0)
+		b.PutCmd("tdnf", []string{"-C", "-j", "repolist"}, `[{"Repo":"x","Enabled":false}]`, 0)
 	})
 	if tdnfHasEnabledRepo(context.Background()) {
 		t.Error("expected false with zero enabled repos")
@@ -1352,8 +1352,8 @@ func TestTdnfHasEnabledRepo_JSONFalse(t *testing.T) {
 
 func TestTdnfHasEnabledRepo_TextFallback(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmdNotFound("tdnf", []string{"-j", "repolist"})
-		b.PutCmd("tdnf", []string{"repolist"},
+		b.PutCmdNotFound("tdnf", []string{"-C", "-j", "repolist"})
+		b.PutCmd("tdnf", []string{"-C", "repolist"},
 			"repo id  repo name  status\nphoton-updates  Photon Updates  enabled\n", 0)
 	})
 	if !tdnfHasEnabledRepo(context.Background()) {
@@ -1363,8 +1363,8 @@ func TestTdnfHasEnabledRepo_TextFallback(t *testing.T) {
 
 func TestTdnfHasEnabledRepo_BothFailConservativeTrue(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmdNotFound("tdnf", []string{"-j", "repolist"})
-		b.PutCmdNotFound("tdnf", []string{"repolist"})
+		b.PutCmdNotFound("tdnf", []string{"-C", "-j", "repolist"})
+		b.PutCmdNotFound("tdnf", []string{"-C", "repolist"})
 	})
 	if !tdnfHasEnabledRepo(context.Background()) {
 		t.Error("expected the conservative default true when repolist can't be read at all")

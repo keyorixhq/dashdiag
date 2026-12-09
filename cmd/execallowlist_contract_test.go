@@ -148,19 +148,27 @@ var execAllowlistContract = map[string]toolRule{
 		// pinned as the prefix so no extra arg can be slipped in.
 		{"-s", "-o", "Debug::NoLocking=true", "-o", "Dir::Cache::pkgcache=", "-o", "Dir::Cache::srcpkgcache=", "check"},
 	}},
+	// F04: every zypper/tdnf read query leads with --no-refresh / -C so it answers
+	// from the local cache and never refreshes metadata or reaches a repository.
+	// Pinned by TestZypperCallSitesUseNoRefresh / TestTDNFCallSitesUseCacheOnly
+	// (internal/collectors). A bare form without the flag is deliberately absent.
 	"zypper": {prefixes: [][]string{
-		{"--version"}, {"list-patches"}, {"search", "--installed-only"}, {"locks"}, {"repos"},
-		{"needs-rebooting"}, // maintenance_linux.go: reboot-required check
-		{"--non-interactive", "--no-color", "list-patches", "--category", "security"}, // cve_linux.go, packages_linux.go: list-patches behind global flags
+		{"--version"},                       // packages_linux.go version probe (never touches metadata)
+		{"--no-refresh", "needs-rebooting"}, // maintenance_linux.go: reboot-required check
+		{"--no-refresh", "--non-interactive", "--no-color", "list-patches", "--category", "security"}, // cve_linux.go, packages_linux.go
+		{"--no-refresh", "--non-interactive", "--no-color", "lp"},                                     // cve_linux.go checkCVEZypper (trailing --cve=<id> is dynamic)
+		{"--no-refresh", "--non-interactive", "--no-color", "repos"},
+		{"--no-refresh", "--non-interactive", "--no-color", "locks"},
+		{"--no-refresh", "--non-interactive", "--no-color", "search", "--installed-only"},
+		{"--no-refresh", "--non-interactive", "verify", "--dry-run"}, // packages_linux.go pkgIntegrityZypper
 	}},
 	"tdnf": {prefixes: [][]string{
 		{"--version"},
-		{"repolist"},
-		{"-j", "repolist"},
-		{"updateinfo", "list"},
-		{"updateinfo", "list", "--security"},
-		{"-j", "updateinfo", "list", "--security"},
-		{"updateinfo", "info", "--security"},
+		{"-C", "repolist"},
+		{"-C", "-j", "repolist"},
+		{"-C", "updateinfo", "list", "--security"},
+		{"-C", "-j", "updateinfo", "list", "--security"},
+		{"-C", "updateinfo", "info", "--security"},
 	}},
 	"debsecan":            {prefixes: [][]string{{"--cve", wildcardToken, "--format", "detail"}}},
 	"arch-audit":          {prefixes: [][]string{{"--format", "%n %c %s"}, {"-u"}}},

@@ -202,7 +202,7 @@ func checkCVEZypper(ctx context.Context, cveID string) *models.CVEResult {
 	// CVEUnknown ("zypper lp failed") instead of CVEVulnerable. Same exit-code-carries-
 	// findings reason collectZypper / pkgIntegrityZypper use combined output. A real
 	// failure (lock/permission) still arrives as err WITH empty stdout → handled below.
-	out, err := runCmdOutput(ctx, "zypper", "--non-interactive", "--no-color",
+	out, err := runCmdOutput(ctx, "zypper", zypperNoRefresh, "--non-interactive", "--no-color",
 		"lp", "--cve="+cveID)
 
 	lower := strings.ToLower(out)
@@ -611,7 +611,7 @@ func scanAllZypper(ctx context.Context) *models.CVEAllResult {
 	var err error
 	locked := false
 	for attempt := 0; attempt < 5; attempt++ {
-		out, err = runCmdCombined(ctx, "zypper", "--non-interactive", "--no-color",
+		out, err = runCmdCombined(ctx, "zypper", zypperNoRefresh, "--non-interactive", "--no-color",
 			"list-patches", "--category", "security")
 		locked = err != nil && zypperLocked(out)
 		if !locked {
@@ -1323,7 +1323,7 @@ type tdnfUpdateInfoEntry struct {
 func checkCVETDNF(ctx context.Context, cveID string) *models.CVEResult {
 	result := &models.CVEResult{CVE: cveID, PackageManager: "tdnf"}
 
-	out, err := runCmd(ctx, "tdnf", cmdUpdateinfo, "info", flagSecurity)
+	out, err := runCmd(ctx, "tdnf", tdnfCacheOnly, cmdUpdateinfo, "info", flagSecurity)
 	if err != nil && strings.TrimSpace(out) == "" {
 		result.Status = models.CVEUnknown
 		result.StatusReason = "tdnf updateinfo failed — CVE exposure NOT verified for " + cveID
@@ -1390,7 +1390,7 @@ func scanAllTDNF(ctx context.Context) *models.CVEAllResult {
 	// err is nil — "valid-but-empty JSON from a failed run" cannot occur via
 	// this code path. The existing textErr+err fallback guard below already
 	// covers a genuine tdnf failure.
-	out, err := runCmd(ctx, "tdnf", "-j", cmdUpdateinfo, "list", flagSecurity)
+	out, err := runCmd(ctx, "tdnf", tdnfCacheOnly, "-j", cmdUpdateinfo, "list", flagSecurity)
 	entries, parsed, badField := parseTDNFUpdateInfoJSON(out)
 	if !parsed {
 		// JSON unavailable/garbled (older tdnf, refresh noise) or structurally
@@ -1400,7 +1400,7 @@ func scanAllTDNF(ctx context.Context) *models.CVEAllResult {
 		if badField != "" {
 			debug.Log(ctx, "CVE", "tdnf JSON updateinfo missing an expected field, falling back to text", "field", badField)
 		}
-		textOut, textErr := runCmd(ctx, "tdnf", cmdUpdateinfo, "list", flagSecurity)
+		textOut, textErr := runCmd(ctx, "tdnf", tdnfCacheOnly, cmdUpdateinfo, "list", flagSecurity)
 		entries = parseTDNFUpdateInfoText(textOut)
 		if len(entries) == 0 && textErr != nil && err != nil {
 			result.StatusReason = "tdnf updateinfo failed: " + err.Error()
@@ -1516,7 +1516,7 @@ func parseTDNFUpdateInfoText(out string) []tdnfUpdateInfoEntry {
 func enrichTDNFAdvisoryWithCVEs(ctx context.Context, byID map[string]*models.CVEAdvisory) {
 	eCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	out, err := runCmd(eCtx, "tdnf", cmdUpdateinfo, "info", flagSecurity)
+	out, err := runCmd(eCtx, "tdnf", tdnfCacheOnly, cmdUpdateinfo, "info", flagSecurity)
 	if err != nil && strings.TrimSpace(out) == "" {
 		return
 	}
@@ -1564,12 +1564,12 @@ type tdnfRepo struct {
 // "no repos" — the updateinfo path handles genuine query failures. Only a
 // successfully-read, genuinely-empty enabled set returns false.
 func tdnfHasEnabledRepo(ctx context.Context) bool {
-	if out, err := runCmd(ctx, "tdnf", "-j", "repolist"); err == nil {
+	if out, err := runCmd(ctx, "tdnf", tdnfCacheOnly, "-j", "repolist"); err == nil {
 		if n, ok := parseTDNFEnabledReposJSON(out); ok {
 			return n > 0
 		}
 	}
-	if out, err := runCmd(ctx, "tdnf", "repolist"); err == nil {
+	if out, err := runCmd(ctx, "tdnf", tdnfCacheOnly, "repolist"); err == nil {
 		return parseTDNFEnabledReposText(out) > 0
 	}
 	return true // couldn't read repolist at all — don't assert "no repos"
