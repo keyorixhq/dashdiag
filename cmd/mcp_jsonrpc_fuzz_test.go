@@ -341,6 +341,11 @@ func FuzzMCPJSONRPCToolArgs(f *testing.F) {
 	f.Add(uint8(1), uint8(2), `{"bundle_path":"\ud800x"}`)
 	f.Add(uint8(1), uint8(0), `{"deep":"true"}`)
 	f.Add(uint8(1), uint8(0), `null`)
+	// CR/LF between tokens is JSON whitespace: encoding/json accepts the frame,
+	// so the SDK must run the handler and answer (oracle false positive FZI-301).
+	f.Add(uint8(1), uint8(0), "\r{}")
+	f.Add(uint8(1), uint8(0), "\n{}")
+	f.Add(uint8(1), uint8(1), "{\r\n\"out_path\":\r\n\"x.tar.gz\"\r\n}")
 	f.Add(uint8(1), uint8(0), `[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]`)
 	f.Add(uint8(0), uint8(0), `{"jsonrpc":"2.0","id":5,"method":"tools/list"}`)
 	f.Add(uint8(0), uint8(0), `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"dsd_replay","arguments":{"bundle_path":"x"}},"id":6}`)
@@ -383,8 +388,10 @@ func FuzzMCPJSONRPCToolArgs(f *testing.F) {
 			frame = `{"jsonrpc":"2.0","id":"dsdfz-call","method":"tools/call","params":{"name":"` + tool + `","arguments":` + payload + `}}`
 			// Only a frame that is one well-formed JSON object for the stdlib
 			// too must be answered; otherwise the server may legitimately
-			// answer with a parse error carrying a null id, or close.
-			stdlibOK = !strings.ContainsAny(payload, "\n\r") && json.Unmarshal([]byte(frame), &probe) == nil
+			// answer with a parse error carrying a null id, or close. CR/LF
+			// between tokens is legal JSON whitespace, so it must not by
+			// itself make the oracle treat the frame as rejected (FZI-301).
+			stdlibOK = json.Unmarshal([]byte(frame), &probe) == nil
 		} else {
 			frame = payload
 		}
