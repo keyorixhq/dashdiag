@@ -42,6 +42,9 @@ func init() {
 }
 
 func runUpdate(cmd *cobra.Command, _ []string) error {
+	if err := refuseIfOfflineForced(cmd); err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(cmd.Context(), 60*time.Second)
 	defer cancel()
 

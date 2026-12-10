@@ -62,6 +62,9 @@ func init() {
 }
 
 func runFleet(cmd *cobra.Command, args []string) error {
+	if err := refuseIfOfflineForced(cmd); err != nil {
+		return err
+	}
 	hostsFile, _ := cmd.Flags().GetString("hosts-file")
 	hosts, err := resolveHosts(args, hostsFile)
 	if err != nil {
