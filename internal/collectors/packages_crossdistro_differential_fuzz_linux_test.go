@@ -210,10 +210,10 @@ func seedAPT(aptOut string) func(*source.Bundle) {
 func seedZypper(zypperOut string) func(*source.Bundle) {
 	return func(b *source.Bundle) {
 		// Main query (runCmdCombined — stdout is enough since exit 0).
-		b.PutCmd("zypper", []string{pkgNonInteractive, pkgFlagNoColor, "list-patches", "--category", pkgSevSecurity}, zypperOut, 0)
+		b.PutCmd("zypper", []string{"--no-refresh", pkgNonInteractive, pkgFlagNoColor, "list-patches", "--category", pkgSevSecurity}, zypperOut, 0)
 		// zypperHasSecurityRepo: `zypper repos` with an "update" keyword → HasSecurityRepo=true
 		// (affects Status only, not the counts under test, but keeps the result clean).
-		b.PutCmd("zypper", []string{pkgNonInteractive, pkgFlagNoColor, "repos"}, "1 | update-repo | openSUSE-Update | Yes | refresh\n", 0)
+		b.PutCmd("zypper", []string{"--no-refresh", pkgNonInteractive, pkgFlagNoColor, "repos"}, "1 | update-repo | openSUSE-Update | Yes | refresh\n", 0)
 		// checkSUSEMigrationRisks runs extra commands — left unseeded → empty, no count effect.
 	}
 }
