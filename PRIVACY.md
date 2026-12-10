@@ -237,6 +237,11 @@ whose name says what it does, the same way `--network` gating `curl` itself
 would make no sense. Gating them behind an additional flag would be friction
 with no privacy benefit: you already named the target in the same breath.
 
+The one exception is `DSD_OFFLINE=1`, which still wins here: `dsd fleet` and
+`dsd update` refuse to run (exit 3, "offline forced by DSD_OFFLINE") and `dsd
+tls --endpoint` refuses to dial, without ever starting `ssh`/`scp` or opening a
+connection.
+
 With the default left alone, dsd behaves exactly as this document has always
 promised: no telemetry, no DNS lookups, no update checks, no outbound call of
 any kind. Every call site below degrades to an explicit "not measured" signal

@@ -203,7 +203,8 @@ doc beyond flagging that the whole chain's security rests on that one
 offline secret.
 
 **Assessment:** no gaps found in the code path itself. The design is
-fail-closed, atomic, and has no bypass surface.
+fail-closed, atomic, and has no bypass surface. `dsd update` also refuses to
+run at all when `DSD_OFFLINE` is set (exit 3), before any request is made.
 
 ## 4. Fleet host validation — `dsd fleet`
 

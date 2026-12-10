@@ -378,7 +378,7 @@ func TestKernelPatchCollector_Collect_RPMSkipsUninstalledFallsBackToSUSE(t *test
 		b.PutFile("/proc/sys/kernel/osrelease", []byte("5.14.0-default\n"))
 		b.PutCmd("rpm", []string{"-q", "--last", "kernel-uek-core", "kernel-uek", "kernel-core", "kernel"},
 			"package kernel-uek-core is not installed\nkernel-uek is not installed\n", 1)
-		b.PutCmd("zypper", []string{"needs-rebooting"}, "", 102)
+		b.PutCmd("zypper", []string{"--no-refresh", "needs-rebooting"}, "", 102)
 	})
 	c := NewKernelPatchCollector(platform.ContainerContext{})
 	raw, err := c.Collect(context.Background())

@@ -170,3 +170,44 @@ func TestResolveTrustedTool_NonRootProcessDoesNotCheckDirOwnership(t *testing.T)
 		t.Errorf("ResolveTrustedTool(non-root process) = %q, want %q — directory-ownership check must not apply when dsd itself is not root", got, toolPath)
 	}
 }
+
+// DD-OFFLINE-HARD-1 (F02): a child `brew` must never phone home on its own
+// (analytics beacon, auto-update fetch, API index download). RunHardened is the
+// one place every collector subprocess is built, so the environment is pinned
+// here for brew only; other tools keep the plain hardened environment.
+func TestRunHardened_BrewEnvDisablesNetworkSideEffects(t *testing.T) {
+	t.Setenv("HOMEBREW_NO_INSTALL_FROM_API", "")
+	t.Setenv("HOMEBREW_NO_ANALYTICS", "") // ambient value must not mask the non-brew check
+	cmd, err := RunHardened(context.Background(), "/opt/homebrew/bin/brew", "outdated", "--quiet")
+	if err != nil {
+		t.Fatalf("RunHardened: %v", err)
+	}
+	got := map[string]string{}
+	for _, kv := range cmd.Env {
+		if k, v, ok := strings.Cut(kv, "="); ok {
+			got[k] = v
+		}
+	}
+	for _, k := range []string{
+		"HOMEBREW_NO_ANALYTICS", "HOMEBREW_NO_AUTO_UPDATE", "HOMEBREW_NO_ENV_HINTS",
+	} {
+		if got[k] != "1" {
+			t.Errorf("brew child env %s = %q, want \"1\"", k, got[k])
+		}
+	}
+	// NO_INSTALL_FROM_API makes API-mode brew `git clone` homebrew/core (a new
+	// outbound connection) and truncates the outdated list: it must stay unset.
+	if got["HOMEBREW_NO_INSTALL_FROM_API"] == "1" {
+		t.Errorf("HOMEBREW_NO_INSTALL_FROM_API=1 must not be set for brew children")
+	}
+
+	other, err := RunHardened(context.Background(), "/usr/bin/uname")
+	if err != nil {
+		t.Fatalf("RunHardened(uname): %v", err)
+	}
+	for _, kv := range other.Env {
+		if kv == "HOMEBREW_NO_ANALYTICS=1" {
+			t.Errorf("non-brew child got %s", kv)
+		}
+	}
+}

@@ -37,6 +37,17 @@ const (
 	// could trigger a real network fetch, violating the read-only/
 	// no-collector-network invariants outright.
 	dnfCacheOnly = "--cacheonly"
+
+	// zypperNoRefresh and tdnfCacheOnly are the zypper and tdnf equivalents of
+	// dnfCacheOnly: zypper's global --no-refresh stops the auto-refresh of
+	// stale repository metadata, tdnf's -C (--cacheonly) answers from the
+	// local cache only. Without them a read query can write the metadata
+	// cache and reach the repository servers. Both must be the first
+	// argument after the binary name (zypper global options precede the
+	// command); TestZypperCallSitesUseNoRefresh and
+	// TestTDNFCallSitesUseCacheOnly enforce that.
+	zypperNoRefresh = "--no-refresh"
+	tdnfCacheOnly   = "-C"
 )
 
 // PackagesCollector checks for available security updates.
@@ -424,10 +435,10 @@ func collectTDNF(ctx context.Context) (*models.PackagesInfo, error) {
 	}
 	info.HasSecurityRepo = true
 
-	out, err := runCmd(ctx, "tdnf", "-j", cmdUpdateinfo, "list", flagSecurity)
+	out, err := runCmd(ctx, "tdnf", tdnfCacheOnly, "-j", cmdUpdateinfo, "list", flagSecurity)
 	entries, parsed, _ := parseTDNFUpdateInfoJSON(out)
 	if !parsed {
-		textOut, textErr := runCmd(ctx, "tdnf", cmdUpdateinfo, "list", flagSecurity)
+		textOut, textErr := runCmd(ctx, "tdnf", tdnfCacheOnly, cmdUpdateinfo, "list", flagSecurity)
 		entries = parseTDNFUpdateInfoText(textOut)
 		if len(entries) == 0 && textErr != nil && err != nil {
 			info.Status = pkgQueryFailed
@@ -720,7 +731,7 @@ func collectZypper(ctx context.Context) (*models.PackagesInfo, error) {
 	var err error
 	locked := false
 	for attempt := 0; attempt < 5; attempt++ {
-		out, err = runCmdCombined(ctx, "zypper", pkgNonInteractive, pkgFlagNoColor,
+		out, err = runCmdCombined(ctx, "zypper", zypperNoRefresh, pkgNonInteractive, pkgFlagNoColor,
 			"list-patches", "--category", pkgSevSecurity)
 		locked = err != nil && zypperLocked(out)
 		if !locked {
@@ -821,7 +832,7 @@ func collectZypper(ctx context.Context) (*models.PackagesInfo, error) {
 // On SLES, security patches require SUSEConnect registration.
 // On openSUSE Tumbleweed, update-tumbleweed is the security channel.
 func zypperHasSecurityRepo(ctx context.Context) bool {
-	out, err := runCmd(ctx, "zypper", pkgNonInteractive, pkgFlagNoColor, "repos")
+	out, err := runCmd(ctx, "zypper", zypperNoRefresh, pkgNonInteractive, pkgFlagNoColor, "repos")
 	if err != nil {
 		return false
 	}
@@ -886,11 +897,11 @@ func checkSUSEMigrationRisks(ctx context.Context) []string {
 	if runtime.GOARCH == "arm64" {
 		grubPkg = "grub2-arm64-efi"
 	}
-	grubOut, err := runCmd(ctx, "zypper", pkgNonInteractive, pkgFlagNoColor,
+	grubOut, err := runCmd(ctx, "zypper", zypperNoRefresh, pkgNonInteractive, pkgFlagNoColor,
 		"search", "--installed-only", grubPkg)
 	if err == nil && strings.Contains(grubOut, grubPkg) {
 		// Check if it's locked
-		lockOut, _ := runCmd(ctx, "zypper", pkgNonInteractive, pkgFlagNoColor, "locks")
+		lockOut, _ := runCmd(ctx, "zypper", zypperNoRefresh, pkgNonInteractive, pkgFlagNoColor, "locks")
 		if !strings.Contains(lockOut, grubPkg) {
 			risks = append(risks,
 				grubPkg+" is installed but NOT locked — migration may overwrite grub config and break boot",
@@ -1160,7 +1171,7 @@ func pkgIntegrityZypper(ctx context.Context, pi *models.PackageIntegrity) {
 	var err error
 	locked := false
 	for attempt := 0; attempt < 4; attempt++ {
-		out, err = runCmdCombined(zCtx, "zypper", pkgNonInteractive, "verify", "--dry-run")
+		out, err = runCmdCombined(zCtx, "zypper", zypperNoRefresh, pkgNonInteractive, "verify", "--dry-run")
 		// exit 1 = "problems found" (err != nil but NOT a lock — parse it); exit 7 =
 		// locked. Only a lock should retry.
 		locked = err != nil && zypperLocked(out)

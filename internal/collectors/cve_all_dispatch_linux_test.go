@@ -19,7 +19,7 @@ import (
 
 func TestScanAllViaPackageManager_DispatchesToZypper(t *testing.T) {
 	withLookPathFixture(t, map[string]bool{"zypper": true}, func(b *source.Bundle) {
-		b.PutCmdNotFound("zypper", []string{"--non-interactive", "--no-color", "list-patches", "--category", "security"})
+		b.PutCmdNotFound("zypper", []string{"--no-refresh", "--non-interactive", "--no-color", "list-patches", "--category", "security"})
 	})
 	res := scanAllViaPackageManager(context.Background())
 	if res.PackageManager != "zypper" {
@@ -65,7 +65,7 @@ func TestScanAllViaPackageManager_DispatchesToPacman(t *testing.T) {
 
 func TestScanAllViaPackageManager_DispatchesToTDNF(t *testing.T) {
 	withLookPathFixture(t, map[string]bool{"tdnf": true}, func(b *source.Bundle) {
-		b.PutCmd("tdnf", []string{"-j", "repolist"}, `[{"Repo":"x","Enabled":false}]`, 0)
+		b.PutCmd("tdnf", []string{"-C", "-j", "repolist"}, `[{"Repo":"x","Enabled":false}]`, 0)
 	})
 	res := scanAllViaPackageManager(context.Background())
 	if res.PackageManager != "tdnf" {
@@ -82,7 +82,7 @@ func TestScanAllViaPackageManager_DispatchesToTDNF(t *testing.T) {
 func TestScanAllCVEs_PackageManagerPresent_NeverFallsBackToOVAL(t *testing.T) {
 	isolateCVEHome(t)
 	withLookPathFixture(t, map[string]bool{"zypper": true}, func(b *source.Bundle) {
-		b.PutCmdNotFound("zypper", []string{"--non-interactive", "--no-color", "list-patches", "--category", "security"})
+		b.PutCmdNotFound("zypper", []string{"--no-refresh", "--non-interactive", "--no-color", "list-patches", "--category", "security"})
 	})
 	res := ScanAllCVEs(context.Background())
 	if res.PackageManager != "zypper" {

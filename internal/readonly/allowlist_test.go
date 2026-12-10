@@ -123,10 +123,25 @@ var execAllowlistContract = map[string]toolRule{
 	// now keeps the two identical): `zypper needs-rebooting` (maintenance_linux.go) and
 	// `zypper --non-interactive --no-color list-patches --category security` (cve_linux.go,
 	// packages_linux.go: read-only patch list behind leading global flags).
-	"zypper": {prefixes: [][]string{{"--version"}, {"list-patches"}, {"--non-interactive", "--no-color", "list-patches", "--category", "security"}, {"needs-rebooting"}, {"search", "--installed-only"}, {"locks"}, {"repos"}}},
+	// F04: zypper/tdnf read queries lead with --no-refresh / -C (cache-only); mirrors the
+	// cmd contract exactly (TestExecAllowlistContract_ParityWithCmd).
+	"zypper": {prefixes: [][]string{
+		{"--version"},
+		{"--no-refresh", "needs-rebooting"},
+		{"--no-refresh", "--non-interactive", "--no-color", "list-patches", "--category", "security"},
+		{"--no-refresh", "--non-interactive", "--no-color", "lp"},
+		{"--no-refresh", "--non-interactive", "--no-color", "repos"},
+		{"--no-refresh", "--non-interactive", "--no-color", "locks"},
+		{"--no-refresh", "--non-interactive", "--no-color", "search", "--installed-only"},
+		{"--no-refresh", "--non-interactive", "verify", "--dry-run"},
+	}},
 	"tdnf": {prefixes: [][]string{
-		{"--version"}, {"repolist"}, {"-j", "repolist"}, {"updateinfo", "list"},
-		{"updateinfo", "list", "--security"}, {"-j", "updateinfo", "list", "--security"}, {"updateinfo", "info", "--security"},
+		{"--version"},
+		{"-C", "repolist"},
+		{"-C", "-j", "repolist"},
+		{"-C", "updateinfo", "list", "--security"},
+		{"-C", "-j", "updateinfo", "list", "--security"},
+		{"-C", "updateinfo", "info", "--security"},
 	}},
 	"debsecan":               {prefixes: [][]string{{"--cve", wildcardToken, "--format", "detail"}}},
 	"arch-audit":             {prefixes: [][]string{{"--format", "%n %c %s"}, {"-u"}}},

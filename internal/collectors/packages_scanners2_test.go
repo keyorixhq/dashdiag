@@ -183,12 +183,12 @@ func TestPackagesCollector_Collect_ZypperDispatch(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
 		b.PutCmd("zypper", []string{"--version"}, "zypper 1.14.0\n", 0)
 		b.PutCmdNotFound("rpm", []string{"-q", "rpm"}) // rpmDBHealth: no rpm tool -> checked=false
-		b.PutCmd("zypper", []string{"--non-interactive", "--no-color", "list-patches", "--category", "security"},
+		b.PutCmd("zypper", []string{"--no-refresh", "--non-interactive", "--no-color", "list-patches", "--category", "security"},
 			"Repository | Name | Category | Severity | Interactive | Status | Summary\n"+
 				"repo-oss | SUSE-2026-1 | security | critical | --- | needed | openssl fix\n", 0)
-		b.PutCmd("zypper", []string{"--non-interactive", "--no-color", "repos"},
+		b.PutCmd("zypper", []string{"--no-refresh", "--non-interactive", "--no-color", "repos"},
 			"# | Alias | Name | Enabled\n1 | repo-oss | Update repository | Yes\n", 0)
-		b.PutCmdNotFound("zypper", []string{"--non-interactive", "--no-color", "search", "--installed-only", grubPackageForArch()})
+		b.PutCmdNotFound("zypper", []string{"--no-refresh", "--non-interactive", "--no-color", "search", "--installed-only", grubPackageForArch()})
 		b.PutCmdNotFound("SUSEConnect", []string{"--status"})
 		b.PutCmdNotFound("uname", []string{"-r"})
 	})
@@ -283,8 +283,8 @@ func TestPackagesCollector_Collect_TDNFDispatch(t *testing.T) {
 		b.PutCmd("apt-get", []string{"--version"}, "", 1)
 		b.PutCmd("tdnf", []string{"--version"}, "tdnf version 3.0\n", 0)
 		b.PutCmdNotFound("rpm", []string{"-q", "rpm"}) // rpmDBHealth: no rpm tool -> checked=false
-		b.PutCmd("tdnf", []string{"-j", "repolist"}, `[{"Repo":"photon-updates","Enabled":true}]`, 0)
-		b.PutCmd("tdnf", []string{"-j", "updateinfo", "list", "--security"},
+		b.PutCmd("tdnf", []string{"-C", "-j", "repolist"}, `[{"Repo":"photon-updates","Enabled":true}]`, 0)
+		b.PutCmd("tdnf", []string{"-C", "-j", "updateinfo", "list", "--security"},
 			`[{"Type":"Security","UpdateID":"patch:PHSA-2026-5.0-0001","Packages":["zlib-1.3.2-1.ph5.x86_64.rpm"]}]`, 0)
 	})
 	c := NewPackagesCollector()
@@ -435,7 +435,7 @@ func TestPkgDBHealth_UnknownManager(t *testing.T) {
 
 func TestCollectTDNF_NoEnabledRepo(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmd("tdnf", []string{"-j", "repolist"}, `[{"Repo":"x","Enabled":false}]`, 0)
+		b.PutCmd("tdnf", []string{"-C", "-j", "repolist"}, `[{"Repo":"x","Enabled":false}]`, 0)
 	})
 	info, err := collectTDNF(context.Background())
 	if err != nil {
@@ -448,8 +448,8 @@ func TestCollectTDNF_NoEnabledRepo(t *testing.T) {
 
 func TestCollectTDNF_HappyPath(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmd("tdnf", []string{"-j", "repolist"}, `[{"Repo":"photon-updates","Enabled":true}]`, 0)
-		b.PutCmd("tdnf", []string{"-j", "updateinfo", "list", "--security"},
+		b.PutCmd("tdnf", []string{"-C", "-j", "repolist"}, `[{"Repo":"photon-updates","Enabled":true}]`, 0)
+		b.PutCmd("tdnf", []string{"-C", "-j", "updateinfo", "list", "--security"},
 			`[{"Type":"Security","UpdateID":"patch:PHSA-2026-5.0-0001","Packages":["zlib-1.3.2-1.ph5.x86_64.rpm"]}]`, 0)
 	})
 	info, err := collectTDNF(context.Background())
@@ -466,9 +466,9 @@ func TestCollectTDNF_HappyPath(t *testing.T) {
 
 func TestCollectTDNF_BothQueriesFail(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmd("tdnf", []string{"-j", "repolist"}, `[{"Repo":"photon-updates","Enabled":true}]`, 0)
-		b.PutCmdNotFound("tdnf", []string{"-j", "updateinfo", "list", "--security"})
-		b.PutCmdNotFound("tdnf", []string{"updateinfo", "list", "--security"})
+		b.PutCmd("tdnf", []string{"-C", "-j", "repolist"}, `[{"Repo":"photon-updates","Enabled":true}]`, 0)
+		b.PutCmdNotFound("tdnf", []string{"-C", "-j", "updateinfo", "list", "--security"})
+		b.PutCmdNotFound("tdnf", []string{"-C", "updateinfo", "list", "--security"})
 	})
 	info, err := collectTDNF(context.Background())
 	if err != nil {
@@ -483,13 +483,13 @@ func TestCollectTDNF_BothQueriesFail(t *testing.T) {
 
 func TestCollectZypper_HappyPath(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmd("zypper", []string{"--non-interactive", "--no-color", "list-patches", "--category", "security"},
+		b.PutCmd("zypper", []string{"--no-refresh", "--non-interactive", "--no-color", "list-patches", "--category", "security"},
 			"Repository | Name | Category | Severity | Interactive | Status | Summary\n"+
 				"repo-oss | SUSE-2026-1 | security | critical | --- | needed | openssl fix\n"+
 				"repo-oss | SUSE-2026-2 | security | important | --- | needed | curl fix\n"+
 				"repo-oss | SUSE-2026-3 | security | moderate | --- | not needed | already applied\n", 0)
-		b.PutCmd("zypper", []string{"--non-interactive", "--no-color", "repos"}, "# | Alias | Name | Enabled\n1 | repo-oss | Update repository | Yes\n", 0)
-		b.PutCmdNotFound("zypper", []string{"--non-interactive", "--no-color", "search", "--installed-only", grubPackageForArch()})
+		b.PutCmd("zypper", []string{"--no-refresh", "--non-interactive", "--no-color", "repos"}, "# | Alias | Name | Enabled\n1 | repo-oss | Update repository | Yes\n", 0)
+		b.PutCmdNotFound("zypper", []string{"--no-refresh", "--non-interactive", "--no-color", "search", "--installed-only", grubPackageForArch()})
 		b.PutCmdNotFound("SUSEConnect", []string{"--status"})
 		b.PutCmdNotFound("uname", []string{"-r"})
 	})
@@ -513,13 +513,13 @@ func TestCollectZypper_HappyPath(t *testing.T) {
 // "no security repo configured" status branch.
 func TestCollectZypper_MalformedLineAndNoSecurityRepo(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmd("zypper", []string{"--non-interactive", "--no-color", "list-patches", "--category", "security"},
+		b.PutCmd("zypper", []string{"--no-refresh", "--non-interactive", "--no-color", "list-patches", "--category", "security"},
 			"Repository | Name | Category | Severity | Interactive | Status | Summary\n"+
 				"security only 3 fields\n"+ // < 6 pipe-fields after split, must be skipped
 				"repo-oss | SUSE-2026-1 | security | critical | --- | needed | openssl fix\n", 0)
-		b.PutCmd("zypper", []string{"--non-interactive", "--no-color", "repos"},
+		b.PutCmd("zypper", []string{"--no-refresh", "--non-interactive", "--no-color", "repos"},
 			"# | Alias | Name | Enabled\n1 | repo-oss | Main Repository | Yes\n", 0)
-		b.PutCmdNotFound("zypper", []string{"--non-interactive", "--no-color", "search", "--installed-only", grubPackageForArch()})
+		b.PutCmdNotFound("zypper", []string{"--no-refresh", "--non-interactive", "--no-color", "search", "--installed-only", grubPackageForArch()})
 		b.PutCmdNotFound("SUSEConnect", []string{"--status"})
 		b.PutCmdNotFound("uname", []string{"-r"})
 	})
@@ -540,7 +540,7 @@ func TestCollectZypper_MalformedLineAndNoSecurityRepo(t *testing.T) {
 
 func TestCollectZypper_LockedExhaustsRetries(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmd("zypper", []string{"--non-interactive", "--no-color", "list-patches", "--category", "security"},
+		b.PutCmd("zypper", []string{"--no-refresh", "--non-interactive", "--no-color", "list-patches", "--category", "security"},
 			"", 7) // combined output empty, exit 7 (locked) every time — runCmdCombined folds stderr in, but
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
@@ -562,7 +562,7 @@ func TestCollectZypper_LockedExhaustsRetries(t *testing.T) {
 // "ctx cancelled — don't spin" — rather than exhausting all 5 attempts.
 func TestCollectZypper_LockedCancelledDuringBackoff(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmd("zypper", []string{"--non-interactive", "--no-color", "list-patches", "--category", "security"},
+		b.PutCmd("zypper", []string{"--no-refresh", "--non-interactive", "--no-color", "list-patches", "--category", "security"},
 			"System management is locked by the application with pid 123.\n", 7)
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
@@ -583,7 +583,7 @@ func TestCollectZypper_LockedCancelledDuringBackoff(t *testing.T) {
 
 func TestZypperHasSecurityRepo_KeywordMatch(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmd("zypper", []string{"--non-interactive", "--no-color", "repos"}, "openSUSE-Tumbleweed-Update\n", 0)
+		b.PutCmd("zypper", []string{"--no-refresh", "--non-interactive", "--no-color", "repos"}, "openSUSE-Tumbleweed-Update\n", 0)
 	})
 	if !zypperHasSecurityRepo(context.Background()) {
 		t.Error("expected true for a repo listing containing 'update'")
@@ -592,7 +592,7 @@ func TestZypperHasSecurityRepo_KeywordMatch(t *testing.T) {
 
 func TestZypperHasSecurityRepo_SUSEConnectRegistered(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmd("zypper", []string{"--non-interactive", "--no-color", "repos"}, "repo-oss\n", 0)
+		b.PutCmd("zypper", []string{"--no-refresh", "--non-interactive", "--no-color", "repos"}, "repo-oss\n", 0)
 		b.PutCmd("SUSEConnect", []string{"--status"}, `[{"identifier":"SLES","status":"Registered"}]`, 0)
 	})
 	if !zypperHasSecurityRepo(context.Background()) {
@@ -602,7 +602,7 @@ func TestZypperHasSecurityRepo_SUSEConnectRegistered(t *testing.T) {
 
 func TestZypperHasSecurityRepo_NoneFound(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmd("zypper", []string{"--non-interactive", "--no-color", "repos"}, "repo-oss\n", 0)
+		b.PutCmd("zypper", []string{"--no-refresh", "--non-interactive", "--no-color", "repos"}, "repo-oss\n", 0)
 		b.PutCmdNotFound("SUSEConnect", []string{"--status"})
 	})
 	if zypperHasSecurityRepo(context.Background()) {
@@ -612,7 +612,7 @@ func TestZypperHasSecurityRepo_NoneFound(t *testing.T) {
 
 func TestZypperHasSecurityRepo_QueryFails(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmdNotFound("zypper", []string{"--non-interactive", "--no-color", "repos"})
+		b.PutCmdNotFound("zypper", []string{"--no-refresh", "--non-interactive", "--no-color", "repos"})
 	})
 	if zypperHasSecurityRepo(context.Background()) {
 		t.Error("expected false when zypper repos itself fails")
@@ -631,9 +631,9 @@ func grubPackageForArch() string {
 func TestCheckSUSEMigrationRisks_GrubUnlocked(t *testing.T) {
 	grubPkg := grubPackageForArch()
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmd("zypper", []string{"--non-interactive", "--no-color", "search", "--installed-only", grubPkg},
+		b.PutCmd("zypper", []string{"--no-refresh", "--non-interactive", "--no-color", "search", "--installed-only", grubPkg},
 			"i | "+grubPkg+" | package | x86_64 | repo-oss\n", 0)
-		b.PutCmd("zypper", []string{"--non-interactive", "--no-color", "locks"}, "", 0)
+		b.PutCmd("zypper", []string{"--no-refresh", "--non-interactive", "--no-color", "locks"}, "", 0)
 		b.PutCmdNotFound("SUSEConnect", []string{"--status"})
 		b.PutCmdNotFound("uname", []string{"-r"})
 	})
@@ -646,9 +646,9 @@ func TestCheckSUSEMigrationRisks_GrubUnlocked(t *testing.T) {
 func TestCheckSUSEMigrationRisks_GrubLockedNoRisk(t *testing.T) {
 	grubPkg := grubPackageForArch()
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmd("zypper", []string{"--non-interactive", "--no-color", "search", "--installed-only", grubPkg},
+		b.PutCmd("zypper", []string{"--no-refresh", "--non-interactive", "--no-color", "search", "--installed-only", grubPkg},
 			"i | "+grubPkg+" | package | x86_64 | repo-oss\n", 0)
-		b.PutCmd("zypper", []string{"--non-interactive", "--no-color", "locks"}, grubPkg+"\n", 0)
+		b.PutCmd("zypper", []string{"--no-refresh", "--non-interactive", "--no-color", "locks"}, grubPkg+"\n", 0)
 		b.PutCmdNotFound("SUSEConnect", []string{"--status"})
 		b.PutCmdNotFound("uname", []string{"-r"})
 	})
@@ -661,7 +661,7 @@ func TestCheckSUSEMigrationRisks_GrubLockedNoRisk(t *testing.T) {
 func TestCheckSUSEMigrationRisks_NotRegistered(t *testing.T) {
 	grubPkg := grubPackageForArch()
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmdNotFound("zypper", []string{"--non-interactive", "--no-color", "search", "--installed-only", grubPkg})
+		b.PutCmdNotFound("zypper", []string{"--no-refresh", "--non-interactive", "--no-color", "search", "--installed-only", grubPkg})
 		b.PutCmd("SUSEConnect", []string{"--status"}, "This system is not registered\n", 0)
 		b.PutCmdNotFound("uname", []string{"-r"})
 	})
@@ -680,7 +680,7 @@ func TestCheckSUSEMigrationRisks_NotRegistered(t *testing.T) {
 func TestCheckSUSEMigrationRisks_PendingReboot(t *testing.T) {
 	grubPkg := grubPackageForArch()
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmdNotFound("zypper", []string{"--non-interactive", "--no-color", "search", "--installed-only", grubPkg})
+		b.PutCmdNotFound("zypper", []string{"--no-refresh", "--non-interactive", "--no-color", "search", "--installed-only", grubPkg})
 		b.PutCmdNotFound("SUSEConnect", []string{"--status"})
 		b.PutCmd("uname", []string{"-r"}, "5.14.21-150500.55.7-default\n", 0)
 		b.PutCmd("ls", []string{"/boot"}, "vmlinuz-5.14.21-150500.55.30-default\nvmlinuz-5.14.21-150500.55.7-default\n", 0)
@@ -700,7 +700,7 @@ func TestCheckSUSEMigrationRisks_PendingReboot(t *testing.T) {
 func TestCheckSUSEMigrationRisks_None(t *testing.T) {
 	grubPkg := grubPackageForArch()
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmdNotFound("zypper", []string{"--non-interactive", "--no-color", "search", "--installed-only", grubPkg})
+		b.PutCmdNotFound("zypper", []string{"--no-refresh", "--non-interactive", "--no-color", "search", "--installed-only", grubPkg})
 		b.PutCmdNotFound("SUSEConnect", []string{"--status"})
 		b.PutCmdNotFound("uname", []string{"-r"})
 	})

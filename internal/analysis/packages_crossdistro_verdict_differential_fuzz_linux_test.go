@@ -253,8 +253,8 @@ func bundleZypper(out string) *source.Bundle {
 	b := source.NewBundle()
 	b.PutCmd("zypper", []string{"--version"}, "zypper 1.14.68\n", 0) // detection picks zypper (probed first)
 	seedRPMDBHealthy(b)
-	b.PutCmd("zypper", []string{"--non-interactive", "--no-color", "list-patches", "--category", "security"}, out, 0)
-	b.PutCmd("zypper", []string{"--non-interactive", "--no-color", "repos"}, "1 | update-repo | openSUSE-Update | Yes | refresh\n", 0) // HasSecurityRepo=true
+	b.PutCmd("zypper", []string{"--no-refresh", "--non-interactive", "--no-color", "list-patches", "--category", "security"}, out, 0)
+	b.PutCmd("zypper", []string{"--no-refresh", "--non-interactive", "--no-color", "repos"}, "1 | update-repo | openSUSE-Update | Yes | refresh\n", 0) // HasSecurityRepo=true
 	return b
 }
 
@@ -262,8 +262,8 @@ func bundleTDNF(out string) *source.Bundle {
 	b := source.NewBundle()
 	b.PutCmd("tdnf", []string{"--version"}, "tdnf 3.5.2\n", 0) // detection picks tdnf (zypper/dnf/apt-get --version unseeded)
 	seedRPMDBHealthy(b)
-	b.PutCmd("tdnf", []string{"-j", "repolist"}, `[{"Repo":"photon-updates","Enabled":true}]`, 0) // tdnfHasEnabledRepo gate
-	b.PutCmd("tdnf", []string{"-j", "updateinfo", "list", "--security"}, out, 0)
+	b.PutCmd("tdnf", []string{"-C", "-j", "repolist"}, `[{"Repo":"photon-updates","Enabled":true}]`, 0) // tdnfHasEnabledRepo gate
+	b.PutCmd("tdnf", []string{"-C", "-j", "updateinfo", "list", "--security"}, out, 0)
 	return b
 }
 

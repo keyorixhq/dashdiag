@@ -127,7 +127,7 @@ func TestScanAllZypperKeepsTableOnNonZeroExit(t *testing.T) {
 // an empty parse falling through to Total=0 with no StatusReason.
 func TestScanAllZypper_NoPendingPatches(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmd("zypper", []string{"--non-interactive", "--no-color", "list-patches", "--category", "security"},
+		b.PutCmd("zypper", []string{"--no-refresh", "--non-interactive", "--no-color", "list-patches", "--category", "security"},
 			"No patches needed for security.\n", 0)
 	})
 	res := scanAllZypper(context.Background())
@@ -154,7 +154,7 @@ func TestScanAllZypper_TableParsingSkipsAndBuckets(t *testing.T) {
 		"SLE-Module | mod-patch | security | moderate | --- | needed | 2024-01-01 | moderate fix\n" +
 		"SLE-Module | low-patch | security | low | --- | needed | 2024-01-01 | low fix\n"
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmd("zypper", []string{"--non-interactive", "--no-color", "list-patches", "--category", "security"},
+		b.PutCmd("zypper", []string{"--no-refresh", "--non-interactive", "--no-color", "list-patches", "--category", "security"},
 			table, 0)
 	})
 	res := scanAllZypper(context.Background())
