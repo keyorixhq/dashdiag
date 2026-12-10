@@ -45,9 +45,9 @@ func NetworkAllowed() bool {
 // deliberately have no bearing on them (see PRIVACY.md "Network calls" — you
 // already opted in by naming the target). DSD_OFFLINE's hard "go offline no
 // matter what" override still has to win there too, the same as it does
-// inside NetworkAllowed(), so a script that sets DSD_OFFLINE=1 can rely on
-// dsd making zero outbound connections even when a command also names an
-// endpoint on the command line.
+// inside NetworkAllowed(): `dsd update`, `dsd fleet` (cmd/offline_forced.go)
+// and `dsd tls --endpoint` check it first and refuse before any dial or
+// ssh/scp exec, even though a command-line target was named.
 func OfflineForced() bool {
 	return os.Getenv("DSD_OFFLINE") != ""
 }

@@ -556,7 +556,8 @@ DSD_ALLOW_NETWORK=1 dsd health  # opt in via env, e.g. for a cron job
 ```
 
 `DSD_OFFLINE=1` always forces offline — it overrides `--network` and
-`DSD_ALLOW_NETWORK` even if both are also set. See `PRIVACY.md` for the full
+`DSD_ALLOW_NETWORK` even if both are also set; `dsd update` and `dsd fleet`
+refuse to run under it (exit 3). See `PRIVACY.md` for the full
 list of network-adjacent call sites and what each one is for.
 
 ---

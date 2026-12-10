@@ -41,6 +41,23 @@ func HardenedEnv() []string {
 	return append(os.Environ(), "LC_ALL=C", "LANG=C")
 }
 
+// brewQuietEnv stops a child `brew` from reaching the network on its own: the
+// analytics beacon (analytics.brew.sh) and the auto-update fetch before every
+// command. Pinned for every brew subprocess so no future call site can forget
+// it; whether brew runs at all is decided by the caller
+// (platform.NetworkAllowed).
+//
+// HOMEBREW_NO_INSTALL_FROM_API is deliberately NOT set: on an API-mode
+// install (no homebrew/core tap, the default) it makes `brew outdated` try to
+// `git clone` homebrew/core from GitHub — a new outbound connection — and the
+// list it prints shrinks to third-party taps only. Measured on macOS 26 /
+// Apple Silicon (DD-OFFLINE-HARD-1).
+var brewQuietEnv = []string{
+	"HOMEBREW_NO_ANALYTICS=1",
+	"HOMEBREW_NO_AUTO_UPDATE=1",
+	"HOMEBREW_NO_ENV_HINTS=1",
+}
+
 // RunHardened builds a *exec.Cmd for name with dsd's standard subprocess
 // hardening applied — the same ResolveTrustedTool+ExecHook+HardenedEnv+
 // ExecWaitDelay pattern every trusted-binary call site in the repo needs, now
@@ -67,6 +84,9 @@ func RunHardened(ctx context.Context, name string, args ...string) (*exec.Cmd, e
 	}
 	cmd := exec.CommandContext(ctx, resolved, args...) // NOSONAR — name is a caller-supplied trusted-tool literal, resolved above
 	cmd.Env = HardenedEnv()
+	if filepath.Base(resolved) == "brew" {
+		cmd.Env = append(cmd.Env, brewQuietEnv...)
+	}
 	cmd.WaitDelay = ExecWaitDelay
 	return cmd, nil
 }

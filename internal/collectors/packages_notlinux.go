@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/keyorixhq/dashdiag/internal/models"
+	"github.com/keyorixhq/dashdiag/internal/platform"
 )
 
 // PackagesCollector checks for outdated Homebrew packages on macOS.
@@ -40,6 +41,16 @@ func (c *PackagesCollector) Collect(ctx context.Context) (any, error) {
 	}
 	if brewPath == "" {
 		return &models.PackagesInfo{PackageManager: "none"}, nil
+	}
+
+	// brew reaches the network on its own (analytics, auto-update) even for a
+	// read-only `outdated`, so with network off it is not run at all. A replayed
+	// bundle serves the recorded result and never touches the host.
+	if !platform.NetworkAllowed() && !sourceIsReplaying() {
+		info.Checked = false
+		info.Status = "query-failed"
+		info.StatusReason = "not checked (network off)"
+		return info, nil
 	}
 
 	out, err := runCmd(ctx, brewPath, "outdated", "--quiet")
