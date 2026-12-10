@@ -1,7 +1,7 @@
 # DashDiag Privacy Policy
 
-**Version:** 1.0  
-**Last updated:** 2026-05-16  
+**Version:** 1.1  
+**Last updated:** 2026-12-09  
 **Applies to:** `dsd` CLI tool (all versions)
 
 ---
@@ -24,32 +24,60 @@ dsd reads local system data to perform diagnostics:
 - `/sys/class/*` — hardware sensors (thermals, NIC speeds, disk stats)
 - `/etc/systemd/*` — journald configuration, systemd unit status
 - `/var/log/journal/` — journal size, integrity (archived files only)
-- Package manager metadata — pending security advisories (dnf, apt, zypper, pacman)
+- Package manager metadata — pending security advisories and updates (Linux:
+  dnf, tdnf, apt, zypper, pacman, apk, xbps, Portage tools; macOS: Homebrew)
 - `sshd_config` — SSH hardening posture (root login, password auth)
 - `/etc/sudoers` — NOPASSWD entries
 - `smartctl` output — drive SMART data (if smartmontools installed)
 - `ss` / `netstat` output — open ports and listening processes
 - SELinux / AppArmor status
 
-All reads are **local and read-only**. dsd never writes to system paths,
-never modifies configuration, and never requires write access to anything
-outside its own state file.
+All reads are **local and read-only**. dsd never modifies system
+configuration. A plain `dsd health` run writes only under `~/.dsd/` (see
+below) and needs write access to nothing else. The files dsd writes
+elsewhere are the ones you ask for by name or by flag (`--report`,
+`--report-html`, `--out`, `dsd capture`, `dsd share`, and the option you
+pick in `dsd hook install`, which can append to your shell profile or write a
+git hook, script or workflow file). One option writes outside your home: the
+systemd timer writes `/etc/systemd/system/dsd-health.{timer,service}`.
 
 ---
 
 ## What dsd stores locally
 
-dsd stores a single state file at `~/.config/dsd/state.json`.
+Everything dsd keeps between runs lives under `~/.dsd/` (mode `0600` files in
+a `0750` directory). Nothing in it is ever sent anywhere. A first
+`dsd health --plain` run with an empty home directory creates exactly these
+files, and nothing else on disk:
 
-Contents:
-- Run count and timestamps (for streak tracking and tips)
-- Which milestone messages have been shown
-- Last dsd version seen (for changelog nudge)
-- NPS score/reason fields (legacy, never sent anywhere)
+| Path | Written by | Contents |
+|---|---|---|
+| `~/.dsd/state.json` | every run | Local counters and flags for tips and streaks: total runs, shown milestones, tip index and date, streak lengths, last run date, last dsd version seen, `command_counts` (how many times each dsd command ran), the counters `error_exits` and `piped_runs` (present in the file; the current code never increments them, so they stay 0), hook-installed and trial-offered flags, legacy NPS fields (never sent anywhere). No system data, no hostnames, no IPs. About 0.5 KB. |
+| `~/.dsd/baselines/<host>-<YYYYMMDD-HHMMSS>.json` | every `dsd health` run | A full snapshot of that run, one file per run: **the hostname** and the raw data of every check that ran (which can include IP addresses and other system details). Tens of KB each. |
+| `~/.dsd/baselines/<host>-latest.json` | every `dsd health` run | Copy of the newest snapshot, same contents. Used for `--diff`. |
+| `~/.dsd/baselines/<host>-prev.json` | from the second run on | The previous `-latest.json`, same kind of contents. |
 
-This file **never leaves the machine**. It is readable only by the user
-who runs dsd. It contains no system data, no hostnames, no IPs, no
-package lists.
+So the baseline snapshots **do** contain the hostname and system data,
+unlike `state.json`. Treat `~/.dsd/baselines/` like a report file: do not copy
+it into a ticket or public repository without reviewing it.
+
+**Retention.** dsd keeps the newest 48 timestamped snapshots per host and
+deletes older ones after each save. It only deletes files in
+`~/.dsd/baselines/` whose name is exactly
+`<host>-<YYYYMMDD-HHMMSS>.json`; `-latest.json`, `-prev.json`, other hosts'
+files and anything else are never touched. To remove everything dsd has
+stored, delete `~/.dsd/`.
+
+Other files exist only when you ask for the feature:
+
+- `~/.dsd/golden/` — named golden baselines from `dsd baseline save <name>`.
+- `~/.dsd/store.jsonl` — run history appended by `dsd health --persist`.
+- `~/.dsd/security-baseline.json` — from `dsd security --save-baseline`.
+- `~/.dsd/update-check.json` — the latest release version and check time,
+  cached by the update nudge. Only written when network calls are allowed
+  (see "Network calls").
+- `~/.dsd.yaml` — your own configuration. dsd reads it if you create it;
+  `dsd health` never writes it.
 
 ---
 
@@ -59,12 +87,12 @@ package lists.
 |--------|--------|
 | Send data to any remote server | ❌ Never |
 | Phone home on install or run | ❌ Never |
-| Collect usage analytics | ❌ Never |
+| Send usage analytics anywhere (the local counters in `state.json` stay on the machine) | ❌ Never |
 | Collect crash reports | ❌ Never |
 | Require an account or registration | ❌ Never |
-| Read files outside system paths and state file | ❌ Never |
+| Read files outside system paths and dsd's own `~/.dsd/` files | ❌ Never |
 | Modify system configuration | ❌ Never |
-| Run as a daemon or background process | ❌ Never |
+| Start a daemon or background process on its own | ❌ Never. Only on request: `dsd health --watch` (foreground refresh loop), `dsd mcp` (stdio server your AI client starts) and the systemd-timer option of `dsd hook install` (runs `dsd health` hourly) |
 | Require internet access | ❌ Never |
 | Work differently on air-gapped systems | ✅ Works identically |
 
@@ -159,8 +187,8 @@ When implemented, the following privacy decisions are locked in:
    exactly what will be shared and require confirmation.
 
 2. **Redaction by default** — hostname, IP addresses, and MAC addresses
-   will be stripped or hashed before upload. Opt-in to include them
-   with `--share --include-identity`.
+   will be stripped or hashed before upload. Including them will need an
+   explicit opt-in flag (name not yet decided).
 
 3. **Link expiry** — shared links will expire after 24 hours by default,
    maximum 7 days. No permanent public pastes.
@@ -229,7 +257,7 @@ The full list, opted into with `--network`/`DSD_ALLOW_NETWORK`:
 | CVE enrichment | `access.redhat.com` (discloses the CVE ID) | `dsd cve` on RHEL-family distros only |
 | NFS reachability | the NFS server from your mount table | default NFS collector, non-loopback mounts |
 | SteamOS CDN/update checks | `steamdeck-images.steamos.cloud`, `steamdeck-atomupd.steamos.cloud` | SteamOS only |
-| macOS clock drill-down | `time.apple.com` (sntp) | `dsd drilldown clock` on macOS only |
+| macOS clock drill-down | `time.apple.com` (sntp) | the inline drill-down under a Clock WARN/CRIT finding in `dsd health`, macOS only |
 | Configured service probes | the host:port entries under `services:` in `~/.dsd.yaml` | `dsd services`, `dsd services deep` |
 
 Package-manager reads remain local-cache-only regardless of the network

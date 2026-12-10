@@ -82,8 +82,9 @@ base="https://github.com/keyorixhq/dashdiag/releases/download/$ver"
 curl -fsSLO "$base/checksums.txt"
 curl -fsSLO "$base/checksums.txt.minisig"
 
-# verify the signature with the project's public key
-minisign -Vm checksums.txt -P "<the MINISIGN_PUBKEY line>"
+# verify the signature with the project's public key (the same line is
+# embedded in install.sh and internal/selfupdate/signingkey.go)
+minisign -Vm checksums.txt -P "RWQizEodTN8n2wK3eKHLT4lSwCbtKxXvMbzGXV4A7xhvhrVS4vucCljR"
 
 # then verify your downloaded binary against the now-trusted checksums
 sha256sum -c checksums.txt --ignore-missing
@@ -94,7 +95,7 @@ authentic; the `sha256sum -c` step then confirms your binary matches it.
 
 ## Build provenance (GitHub attestations) — always on, no key required
 
-Every release artifact (binaries, `.deb`/`.rpm`, AppImages, `checksums.txt`) also
+Every release artifact (binaries, `.deb`/`.rpm`, AppImages, the SBOM, `checksums.txt`) also
 carries a GitHub-native build-provenance attestation (`actions/attest-build-provenance`
 in `release.yml`), independent of minisign and active on every release, not just
 after a maintainer generates a key. It proves a different fact than the
@@ -114,3 +115,15 @@ gh attestation verify dsd-linux-amd64 --owner keyorixhq
 
 A `success` line naming the `dashdiag` repo and the `release.yml` workflow means
 this exact file was produced by that exact CI run.
+
+## Container image (cosign)
+
+minisign signs `checksums.txt`, which has no equivalent for an OCI image, so the
+`image` job in `release.yml` signs the pushed image digest with cosign keyless
+(GitHub OIDC, no key to manage) and attests its build provenance. Verify with:
+
+```sh
+cosign verify ghcr.io/keyorixhq/dashdiag:1.2.3 \
+  --certificate-identity-regexp '^https://github\.com/keyorixhq/dashdiag/\.github/workflows/release\.yml@' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```

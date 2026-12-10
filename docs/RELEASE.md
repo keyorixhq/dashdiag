@@ -81,8 +81,9 @@ gh release view v1.2.3 --json isDraft,isPrerelease,assets \
 ```
 
 A release missing `checksums.txt.minisig` is a quieter failure than a missing
-release — `dsd update`/`install.sh` fail closed on it, so users are silently
-stuck rather than warned. `.github/workflows/release-drift.yml` runs this same
+release — `dsd update` fails closed on it, so users are silently stuck rather
+than warned (`install.sh` only warns about a missing signature unless it is run
+with `--require-signature`). `.github/workflows/release-drift.yml` runs this same
 check daily so a missed publish doesn't sit unnoticed for days, but don't rely
 on the schedule when you're the one who just pushed the tag — check now.
 
@@ -95,17 +96,30 @@ The CI pipeline (`.github/workflows/release.yml`) — **what actually runs today
 5. ✅ Generates SHA256 checksums (`checksums.txt`, now covering every artifact
    above including the SBOM)
 6. ✅ Signs `checksums.txt` with minisign (`checksums.txt.minisig`) — see
-   `docs/RELEASE_SIGNING.md`. `dsd update`/`install.sh` verify this and fail
-   closed on an unsigned or tampered release.
+   `docs/RELEASE_SIGNING.md`. `dsd update` verifies this in-binary and fails
+   closed on an unsigned or tampered release. `install.sh` verifies it only when
+   the `minisign` tool is installed: it aborts on a bad signature but only warns
+   when the tool or the signature is missing, unless run with
+   `--require-signature`.
 7. ✅ Smoke-tests every artifact in a clean container before publishing
 8. ✅ Creates GitHub Release (uploads all of the above)
 9. ✅ Attests build provenance (SLSA-style, `actions/attest-build-provenance`,
    no key required) over the binaries/packages/SBOM/checksums
 10. ⚙️ Updates the Homebrew tap — **gated/off by default** via the `update-tap`
     job; see "Homebrew tap" below.
+11. ✅ Builds and pushes the multi-arch container image
+    (`ghcr.io/keyorixhq/dashdiag`, separate `image` job), signs the image
+    digest with cosign (keyless, GitHub OIDC) and attests its build provenance.
 
-cosign was never adopted — minisign (step 6) already fills the
-authenticity role, and running both would be redundant, not additive.
+Binaries and packages are signed with minisign (step 6); the container image is
+signed with cosign, because minisign has no OCI-manifest equivalent. Verify the
+image with:
+
+```bash
+cosign verify ghcr.io/keyorixhq/dashdiag:1.2.3 \
+  --certificate-identity-regexp '^https://github\.com/keyorixhq/dashdiag/\.github/workflows/release\.yml@' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
 
 ## Homebrew tap
 
@@ -135,7 +149,7 @@ sha256sum --check --ignore-missing checksums.txt
 
 # Authenticity: was checksums.txt actually signed by the maintainer?
 # (full walkthrough + the public key: docs/RELEASE_SIGNING.md)
-minisign -Vm checksums.txt -P "<the MINISIGN_PUBKEY line>"
+minisign -Vm checksums.txt -P "RWQizEodTN8n2wK3eKHLT4lSwCbtKxXvMbzGXV4A7xhvhrVS4vucCljR"
 
 # Provenance: was this exact file built by this exact CI run from this exact
 # tagged commit? (no key required, uses GitHub's own attestation)
@@ -155,14 +169,14 @@ no daemon to restart -- updating means replacing the binary.
 GitHub release, verifies its checksum, and overwrites the existing binary in place:
 
 ```bash
-curl -fsSL https://dashdiag.sh/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/keyorixhq/dashdiag/main/install.sh | sh
 ```
 
 Running it again on an already-installed machine upgrades it. Pin a specific version
 (or downgrade) by passing a tag:
 
 ```bash
-curl -fsSL https://dashdiag.sh/install.sh | sh -s -- v0.6.1
+curl -fsSL https://raw.githubusercontent.com/keyorixhq/dashdiag/main/install.sh | sh -s -- v0.6.1
 ```
 
 **Manual update (no curl-pipe-sh).** For users who won't pipe a remote script to a
@@ -179,8 +193,9 @@ sudo mv dsd-linux-amd64 /usr/local/bin/dsd && sudo chmod +x /usr/local/bin/dsd
 **Checking your version:** `dsd --version`.
 
 > **`dsd update` (self-update).** `dsd update` checks the latest GitHub release,
-> downloads the platform binary, verifies its sha256 against `checksums.txt`, and
-> atomically replaces the running binary. A passive "newer version available" nudge
+> verifies the minisign signature of `checksums.txt` in-binary (fail closed),
+> downloads the platform binary, verifies its sha256 against that signed
+> `checksums.txt`, and atomically replaces the running binary. A passive "newer version available" nudge
 > runs on interactive health runs (disable with `DSD_NO_UPDATE_CHECK=1`). Re-running
 > the installer remains an equally supported update path.
 
