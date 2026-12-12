@@ -11,6 +11,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- `config.Load` no longer crashes `dsd` when the config parser panics on a malformed config file; the panic becomes an ordinary load error and `dsd` falls back to defaults with the error disclosed, like any other unparsable config.
+
 ## [2.8.0] - 2026-12-04
 
 ### Added
