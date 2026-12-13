@@ -214,7 +214,7 @@ func Load(cfgFile string) (*Config, error) {
 	v.SetDefault("security.ssh_failed_login_warn", defaults.Security.SSHFailedLoginWarn)
 	v.SetDefault("security.ssh_failed_login_crit", defaults.Security.SSHFailedLoginCrit)
 
-	if err := v.ReadInConfig(); err != nil {
+	if err := guardParse(v.ReadInConfig); err != nil {
 		var notFound viper.ConfigFileNotFoundError
 		if errors.As(err, &notFound) || os.IsNotExist(err) {
 			// No config file at all — the documented default UX. Silent.
@@ -233,7 +233,7 @@ func Load(cfgFile string) (*Config, error) {
 		return &cfg, fmt.Errorf("reading config %s: %w", v.ConfigFileUsed(), err)
 	}
 	var cfg Config
-	if err := v.Unmarshal(&cfg); err != nil {
+	if err := guardParse(func() error { return v.Unmarshal(&cfg) }); err != nil {
 		return nil, fmt.Errorf("parsing config: %w", err)
 	}
 	if err := cfg.Validate(); err != nil {
