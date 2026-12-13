@@ -80,6 +80,8 @@ func mc4ViperExtendedSeeds(f *testing.F) {
 		body   string
 	}
 	seeds := []sd{
+		// ── env: one quoted value of 3640 line breaks (skipped by the line cap) ──
+		{4, string(hostileQuotedEnv())},
 		// ── TOML duplicate keys (spec forbids → expect a typed error, V1) ──
 		{2, "[thresholds]\ndisk_warn_pct = 1.0\ndisk_warn_pct = 2.0\n"},
 		{2, "[thresholds]\ndisk_warn_pct = 1.0\n[thresholds]\nram_warn_pct = 3.0\n"},
@@ -157,6 +159,9 @@ func FuzzViperConfigFull(f *testing.F) {
 		}
 		if viperNestingScore(data) > viperMaxNesting {
 			return // reading deeply nested config back through viper is super-linear in depth; see nesting_cap_test.go
+		}
+		if viperEnvMultilineScore(format, data) > viperMaxEnvQuotedLines {
+			return // the bounded-work oracle only holds up to a line cap for quoted env input; see multiline_cap_test.go
 		}
 		n := len(data)
 

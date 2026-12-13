@@ -126,6 +126,7 @@ func mc1ViperSeeds(f *testing.F) {
 		{2, "[thresholds]\ndisk_warn_pct = 12.0\n[logs]\nsince_minutes = 9\n"},  // toml
 		{3, "[thresholds]\ndisk_warn_pct = 80\n"},                               // ini
 		{4, "DISK_WARN_PCT=90\n"},                                               // env/dotenv
+		{4, string(hostileQuotedEnv())},                                         // env: one quoted value of 3640 line breaks, skipped by the line cap
 		{0, ""},                                                                 // empty
 		{0, "::: not : valid : yaml :::\n"},                                     // malformed yaml
 		{1, "{not json"},                                                        // malformed json
@@ -146,6 +147,9 @@ func FuzzViperConfigDifferential(f *testing.F) {
 			return // reading deeply nested config back through viper is super-linear in depth; see nesting_cap_test.go
 		}
 		format := mc1Formats[((fmtIdx%len(mc1Formats))+len(mc1Formats))%len(mc1Formats)]
+		if viperEnvMultilineScore(format, data) > viperMaxEnvQuotedLines {
+			return // the bounded-work oracle only holds up to a line cap for quoted env input; see multiline_cap_test.go
+		}
 		n := len(data)
 
 		v := viper.New()
