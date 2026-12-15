@@ -58,8 +58,8 @@ var execAllowlistContract = map[string]toolRule{
 	}},
 	"systemd-analyze": {prefixes: [][]string{{"time"}, {"blame", "--no-pager"}}},
 
-	"ps":    {prefixes: [][]string{{"aux"}, {"axo", "pid,ppid,stat,comm"}, {"-axro", "pid,pmem,rss,comm"}, {"-axro", "pid,pcpu,comm"}}},
-	"pgrep": {prefixes: [][]string{{"-x", "sshd"}, {"timed"}}},
+	"ps":    {prefixes: [][]string{{"aux"}, {"axo", "pid,ppid,stat,comm"}, {"-axro", "pid,pmem,rss,comm"}, {"-axro", "pid,pcpu,comm"}, {"-p", wildcardToken, "-o", "comm="}, {"-axo", "pid,stat,ppid,comm"}}},
+	"pgrep": {prefixes: [][]string{{"-x", "sshd"}, {"timed"}, {"-x", "vzdump"}}},
 	"w":     {prefixes: [][]string{{"-h"}}},
 	"lsof": {prefixes: [][]string{
 		{"-iTCP", "-sTCP:LISTEN", "-n", "-P"},
@@ -143,7 +143,7 @@ var execAllowlistContract = map[string]toolRule{
 		{"-C", "-j", "updateinfo", "list", "--security"},
 		{"-C", "updateinfo", "info", "--security"},
 	}},
-	"debsecan":               {prefixes: [][]string{{"--cve", wildcardToken, "--format", "detail"}}},
+	"debsecan":               {prefixes: [][]string{{"--cve", wildcardToken, "--format", "detail"}, {"--format", "simple"}}},
 	"arch-audit":             {prefixes: [][]string{{"--format", "%n %c %s"}, {"-u"}}},
 	"systemd-detect-virt":    {prefixes: [][]string{{"-v"}}},
 	"pro":                    {prefixes: [][]string{{"status", "--format", "json"}, {"security-status", "--format", "json"}}},
@@ -151,7 +151,7 @@ var execAllowlistContract = map[string]toolRule{
 
 	"cloud-init": {prefixes: [][]string{{"status", "--format=json"}, {"status"}}},
 
-	"smartctl": {prefixes: [][]string{{"-H"}, {"-A"}, {"--scan-open", "--json=c"}, {"-a"}}},
+	"smartctl": {prefixes: [][]string{{"-H"}, {"-A"}, {"--scan-open", "--json=c"}, {"-a"}, {"--json=c", "-a"}}},
 	"nvme":     {prefixes: [][]string{{"smart-log"}, {"get-log"}}},
 	// postgres_linux.go: liveness probe against the local socket dir; needs no auth, read-only.
 	"pg_isready": {prefixes: [][]string{{"-h", wildcardToken, "-q"}, {"-h", wildcardToken}}},
@@ -165,17 +165,17 @@ var execAllowlistContract = map[string]toolRule{
 		{"stat", "speed"},
 	}},
 	"zpool":      {prefixes: [][]string{{"list"}, {"status"}}},
-	"lvs":        {prefixes: [][]string{{"--version"}, {"--noheadings", "--nosuffix", "--units", "g", "-o", "lv_name,vg_name,lv_attr,data_percent,metadata_percent,origin,lv_size"}, {"--noheadings", "--nosuffix", "--units", "g", "-o", "lv_name,vg_name,lv_attr,lv_size,copy_percent"}}},
+	"lvs":        {prefixes: [][]string{{"--version"}, {"--noheadings", "--nosuffix", "--units", "g", "-o", "lv_name,vg_name,lv_attr,data_percent,metadata_percent,origin,lv_size"}, {"--noheadings", "--nosuffix", "--units", "g", "-o", "lv_name,vg_name,lv_attr,lv_size,copy_percent"}, {"--noheadings", "-o", "vg_name,lv_name"}}},
 	"vgs":        {prefixes: [][]string{{"--noheadings", "--nosuffix", "--units", "g", "-o", "vg_name,vg_size,vg_free,vg_attr"}}},
 	"pvs":        {prefixes: [][]string{{"--noheadings", "-o", "vg_name,pv_attr"}}},
-	"btrfs":      {prefixes: [][]string{{"filesystem", "show"}, {"device", "stats"}}},
+	"btrfs":      {prefixes: [][]string{{"filesystem", "show"}, {"device", "stats"}, {"subvolume", "get-default"}}},
 	"multipath":  {prefixes: [][]string{{"-l"}}},
 	"multipathd": {prefixes: [][]string{{"show", "paths"}}},
 	"drbdsetup":  {prefixes: [][]string{{"status"}}},
-	"ceph":       {prefixes: [][]string{{"health", "detail"}, {"osd", "stat"}}},
+	"ceph":       {prefixes: [][]string{{"health", "detail"}, {"osd", "stat"}, {"health", "-f", "json"}}},
 
 	"nft":           {prefixes: [][]string{{"list", "ruleset"}}},
-	"iptables":      {prefixes: [][]string{{"-L"}, {"-nvL"}}},
+	"iptables":      {prefixes: [][]string{{"-L"}, {"-nvL"}, {"-t", "filter", "-nvL", "INPUT"}}},
 	"iptables-save": {prefixes: [][]string{{"-t", "nat"}}},
 	"firewall-cmd":  {prefixes: [][]string{{"--state"}, {"--get-default-zone"}, {"--list-services"}, {"--list-ports"}, {"--get-active-zones"}, {"--query-masquerade"}}},
 	"ufw":           {prefixes: [][]string{{"status"}}},
@@ -183,16 +183,16 @@ var execAllowlistContract = map[string]toolRule{
 
 	"sshd":       {prefixes: [][]string{{"-T"}}},
 	"nmcli":      {prefixes: [][]string{{"-t", "-f", "ACTIVE,SSID,SIGNAL,RATE,CHAN,BSSID", "dev", "wifi", "list"}, {"dev", "show"}}},
-	"networkctl": {prefixes: [][]string{{"list"}}},
+	"networkctl": {prefixes: [][]string{{"list"}, {"--json=short", "list"}}},
 	"ping":       {prefixes: [][]string{{"-c", "5", "-i", "0.2", "-W", "1"}}},
 	"route":      {prefixes: [][]string{{"-n", "get", "default"}}},
-	"ip":         {prefixes: [][]string{{"route", "get", wildcardToken}, {"route", "show", "default"}}},
+	"ip":         {prefixes: [][]string{{"route", "get", wildcardToken}, {"route", "show", "default"}, {"link", "show"}, {"neigh", "show"}}},
 
 	"getenforce": {prefixes: [][]string{{}}},
 	"getsebool":  {prefixes: [][]string{{"-a"}, {wildcardToken}}},
 	"semanage":   {prefixes: [][]string{{"port", "-C", "-l"}, {"fcontext", "-C", "-l"}}},
 	"auditctl":   {prefixes: [][]string{{"-l"}}},
-	"ausearch":   {prefixes: [][]string{{"-ts", "1hour ago", "--raw"}}},
+	"ausearch":   {prefixes: [][]string{{"-ts", "1hour ago", "--raw"}, {"-m", "avc", "-ts"}}},
 	"aa-status":  {prefixes: [][]string{{"--pretty-json"}, {}}},
 	"faillock":   {prefixes: [][]string{{"--user", wildcardToken}}},
 
@@ -215,7 +215,7 @@ var execAllowlistContract = map[string]toolRule{
 	"psql":      {prefixes: [][]string{{"-X", "-q", "-t", "-A", "-F", "|", "-h", wildcardToken, "-U", "postgres", "-d", "postgres", "-c"}}},
 	"redis-cli": {prefixes: [][]string{{"INFO"}, {"CONFIG", "GET", "maxclients"}}},
 
-	"chronyc":     {prefixes: [][]string{{"tracking"}}},
+	"chronyc":     {prefixes: [][]string{{"tracking"}, {"sources"}}},
 	"timedatectl": {prefixes: [][]string{{"show"}}},
 	"sntp":        {prefixes: [][]string{{"-t"}}},
 
@@ -238,6 +238,50 @@ var execAllowlistContract = map[string]toolRule{
 	"fdesetup":       {prefixes: [][]string{{"status"}}},
 	"csrutil":        {prefixes: [][]string{{"status"}}},
 	"spctl":          {prefixes: [][]string{{"--status"}}},
+
+	// --- F13: binaries the collectors execute that no fuzz host ever traced; added
+	// from the call sites by TestExecAllowlistCoversEveryStaticCallSite. Every
+	// prefix below is the exact read-only shape the call site uses.
+	"SUSEConnect":          {prefixes: [][]string{{"--status"}, {"--status-text"}}},  // security_linux.go, packages_linux.go, suseconnect_collector.go
+	"subscription-manager": {prefixes: [][]string{{"status"}}},                       // suseconnect_collector.go (RHEL)
+	"corosync-quorumtool":  {prefixes: [][]string{{"-s"}}},                           // ha_collector.go, pve_linux.go
+	"crm_mon":              {prefixes: [][]string{{"--output-as=xml", "-1", "-r"}}},  // ha_collector.go
+	"dig":                  {prefixes: [][]string{{"@127.0.0.1", "localhost", "A"}}}, // bind_linux.go, loopback resolver probe
+	"findmnt":              {prefixes: [][]string{{"-no", "FSROOT", "/"}}},           // maintenance_linux.go
+	"flatpak":              {prefixes: [][]string{{"list", "--app"}}},                // steamos_linux.go
+	"fuser": {prefixes: [][]string{{"-m"}}, // disk_busy_linux.go; -k would kill the holders
+		denyAnywhere: []string{"-k", "--kill", "-s", "--signal"}},
+	"fwupdmgr": {prefixes: [][]string{{"--version"}, {"get-upgrades", "--json"}}}, // firmware.go
+	"glxinfo":  {prefixes: [][]string{{"-B"}}},                                    // gpu_linux.go
+	"ipmitool": {prefixes: [][]string{{"sdr", "list", "full"}, {"sdr"}}, // ipmi_linux.go
+		denyAnywhere: []string{"fill", "dump", "set", "reset", "raw", "power", "chassis", "mc", "lan", "user"}},
+	"ipvsadm":  {prefixes: [][]string{{"-ln"}}},                      // k8s.go
+	"iscsiadm": {prefixes: [][]string{{"-m", "session", "-P", "1"}}}, // iscsi_linux.go
+	"iw": {prefixes: [][]string{{"dev", wildcardToken, "link"}, {"dev"}}, // steamos_linux.go
+		denyAnywhere: []string{"set", "connect", "disconnect", "del", "add", "scan", "ibss"}},
+	"iwconfig":         {prefixes: [][]string{{wildcardToken}}},                                   // network_quick.go: one validated interface name, nothing else
+	"ldconfig":         {prefixes: [][]string{{"-p"}}},                                            // packages_linux.go: print the cache
+	"log":              {prefixes: [][]string{{"show"}}},                                          // auth_darwin.go
+	"ls":               {prefixes: [][]string{{"/boot"}, {"-dZ", "--"}}},                          // packages_linux.go, security_linux.go
+	"matchpathcon":     {prefixes: [][]string{{"-n"}}},                                            // security_linux.go
+	"named-checkconf":  {prefixes: [][]string{{wildcardToken}}},                                   // bind_linux.go: validated config path
+	"named-checkzone":  {prefixes: [][]string{{wildcardToken, wildcardToken}}},                    // bind_linux.go: validated zone name and file
+	"netstat":          {prefixes: [][]string{{"-an", "-p", "tcp"}}},                              // drilldown/network.go
+	"nginx":            {prefixes: [][]string{{"-v"}, {"-t"}}},                                    // nginx_linux.go: version, config test (no -s, no -c override)
+	"powermetrics":     {prefixes: [][]string{{"--samplers", "cpu_power", "-n", "1", "-i", "1"}}}, // thermal_notlinux.go
+	"readelf":          {prefixes: [][]string{{"-d", "--"}}},                                      // packages_linux.go
+	"resolvectl":       {prefixes: [][]string{{"status"}, {"query"}}},                             // dns_resolver_linux.go
+	"rndc":             {prefixes: [][]string{{"status"}}},                                        // bind_linux.go
+	"sar":              {prefixes: [][]string{{"-q", "-s"}}},                                      // timeline_linux.go
+	"snapper":          {prefixes: [][]string{{"list-configs"}, {"list"}}},                        // snapper_linux.go
+	"steamos-readonly": {prefixes: [][]string{{"status"}}},                                        // steamos_linux.go: status only, never enable/disable
+	"top":              {prefixes: [][]string{{"-l", "2", "-s", "1", "-n", "0"}}},                 // cpu.go (macOS)
+	"uname":            {prefixes: [][]string{{"-r"}}},                                            // packages_linux.go
+	"uptrack-uname":    {prefixes: [][]string{{"-r"}}},                                            // maintenance_linux.go
+	"uptrack-upgrade": {prefixes: [][]string{{"-n"}}, // maintenance_linux.go: -n answers no, nothing is applied
+		denyAnywhere: []string{"-y", "--yes", "--all", "--autoinstall"}},
+	"zfs":  {prefixes: [][]string{{"list", "-H", "-t", "snapshot", "-o", "name"}}}, // pve_storage_state.go
+	"brew": {prefixes: [][]string{{"outdated", "--quiet"}}},                        // packages_notlinux.go (macOS, network off by default)
 }
 
 // mongoEvalScriptForContract is a byte-for-byte copy of

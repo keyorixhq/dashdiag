@@ -95,14 +95,11 @@ func TestRabbitMQAvailable_NotReachable(t *testing.T) {
 
 // ── rabbitmqRun ───────────────────────────────────────────────────────────────
 
-// TestRabbitmqRun_AsRoot relies on the real test environment: the golang:1.26
-// container runs as root (euid 0), so rabbitmqRun always takes the
-// `sudo -n -u rabbitmq --` branch here — mirrors the established pattern of
-// testing against genuine container properties (e.g. TestSysPing_NoPingBinary).
-func TestRabbitmqRun_AsRoot(t *testing.T) {
-	swapGeteuid(t, 0) // force the root path (sudo -u rabbitmq); CI runs non-root
+// TestRabbitmqRun_RunsCLIDirectly: the CLI is run as given, as root or not;
+// there is no `sudo -u rabbitmq` hop (F14, GH-1224 policy).
+func TestRabbitmqRun_RunsCLIDirectly(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmd("sudo", []string{"-n", "-u", "rabbitmq", "--", "rabbitmq-diagnostics", "-q", "ping"},
+		b.PutCmd("rabbitmq-diagnostics", []string{"-q", "ping"},
 			"Ping succeeded\n", 0)
 	})
 	out, err := rabbitmqRun(context.Background(), "rabbitmq-diagnostics", "-q", "ping")
@@ -116,10 +113,10 @@ func TestRabbitmqRun_AsRoot(t *testing.T) {
 
 func TestRabbitmqRun_CommandFails(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmdNotFound("sudo", []string{"-n", "-u", "rabbitmq", "--", "rabbitmq-diagnostics", "-q", "ping"})
+		b.PutCmdNotFound("rabbitmq-diagnostics", []string{"-q", "ping"})
 	})
 	if _, err := rabbitmqRun(context.Background(), "rabbitmq-diagnostics", "-q", "ping"); err == nil {
-		t.Fatal("expected an error when the sudo invocation fails")
+		t.Fatal("expected an error when the CLI invocation fails")
 	}
 }
 
@@ -145,9 +142,8 @@ func TestFirstNonEmptyLine(t *testing.T) {
 // ── parseRabbitMQAlarms ───────────────────────────────────────────────────────
 
 func TestParseRabbitMQAlarms_NoAlarms(t *testing.T) {
-	swapGeteuid(t, 0) // parseRabbitMQAlarms → rabbitmqRun takes the sudo path as root
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmd("sudo", []string{"-n", "-u", "rabbitmq", "--", "rabbitmq-diagnostics", "-q", "alarms"},
+		b.PutCmd("rabbitmq-diagnostics", []string{"-q", "alarms"},
 			"Reporting alarms...\nno alarms in effect\n", 0)
 	})
 	info := &models.RabbitMQInfo{}
@@ -158,9 +154,8 @@ func TestParseRabbitMQAlarms_NoAlarms(t *testing.T) {
 }
 
 func TestParseRabbitMQAlarms_MemoryAlarm(t *testing.T) {
-	swapGeteuid(t, 0)
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmd("sudo", []string{"-n", "-u", "rabbitmq", "--", "rabbitmq-diagnostics", "-q", "alarms"},
+		b.PutCmd("rabbitmq-diagnostics", []string{"-q", "alarms"},
 			"Reporting alarms...\n[{memory,'rabbit@node1'}]\n", 0)
 	})
 	info := &models.RabbitMQInfo{}
@@ -174,9 +169,8 @@ func TestParseRabbitMQAlarms_MemoryAlarm(t *testing.T) {
 }
 
 func TestParseRabbitMQAlarms_DiskAlarm(t *testing.T) {
-	swapGeteuid(t, 0)
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmd("sudo", []string{"-n", "-u", "rabbitmq", "--", "rabbitmq-diagnostics", "-q", "alarms"},
+		b.PutCmd("rabbitmq-diagnostics", []string{"-q", "alarms"},
 			"Reporting alarms...\n[{disk,'rabbit@node1'}]\n", 0)
 	})
 	info := &models.RabbitMQInfo{}
@@ -188,7 +182,7 @@ func TestParseRabbitMQAlarms_DiskAlarm(t *testing.T) {
 
 func TestParseRabbitMQAlarms_CommandFails(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
-		b.PutCmdNotFound("sudo", []string{"-n", "-u", "rabbitmq", "--", "rabbitmq-diagnostics", "-q", "alarms"})
+		b.PutCmdNotFound("rabbitmq-diagnostics", []string{"-q", "alarms"})
 	})
 	info := &models.RabbitMQInfo{}
 	parseRabbitMQAlarms(context.Background(), "rabbitmq-diagnostics", info)
@@ -219,7 +213,7 @@ func TestRabbitMQCollector_Collect_PingFails(t *testing.T) {
 	withCombinedFixture(t, map[string][]byte{
 		"lookpath/rabbitmq-diagnostics": []byte("/usr/sbin/rabbitmq-diagnostics"),
 	}, nil, func(b *source.Bundle) {
-		b.PutCmdNotFound("sudo", []string{"-n", "-u", "rabbitmq", "--", "rabbitmq-diagnostics", "-q", "ping"})
+		b.PutCmdNotFound("rabbitmq-diagnostics", []string{"-q", "ping"})
 	})
 	c := NewRabbitMQCollector()
 	result, err := c.Collect(context.Background())
@@ -236,15 +230,14 @@ func TestRabbitMQCollector_Collect_PingFails(t *testing.T) {
 }
 
 func TestRabbitMQCollector_Collect_Full(t *testing.T) {
-	swapGeteuid(t, 0) // the fixture seeds the sudo (root) diagnostics path
 	withCombinedFixture(t, map[string][]byte{
 		"lookpath/rabbitmq-diagnostics": []byte("/usr/sbin/rabbitmq-diagnostics"),
 	}, nil, func(b *source.Bundle) {
-		b.PutCmd("sudo", []string{"-n", "-u", "rabbitmq", "--", "rabbitmq-diagnostics", "-q", "ping"},
+		b.PutCmd("rabbitmq-diagnostics", []string{"-q", "ping"},
 			"Ping succeeded\n", 0)
-		b.PutCmd("sudo", []string{"-n", "-u", "rabbitmq", "--", "rabbitmq-diagnostics", "-q", "server_version"},
+		b.PutCmd("rabbitmq-diagnostics", []string{"-q", "server_version"},
 			"3.12.7\n", 0)
-		b.PutCmd("sudo", []string{"-n", "-u", "rabbitmq", "--", "rabbitmq-diagnostics", "-q", "alarms"},
+		b.PutCmd("rabbitmq-diagnostics", []string{"-q", "alarms"},
 			"no alarms in effect\n", 0)
 	})
 	c := NewRabbitMQCollector()
