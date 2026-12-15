@@ -96,6 +96,9 @@ macos_healthy.txt    ← macOS equivalent if different
 
 ## 2. Fuzz Tests
 
+Template: FuzzReadVMStat below is an illustration of the shape, not a test in
+the tree. Look at a real `Fuzz*` function in `internal/collectors/` for a working one.
+
 ```go
 func FuzzReadVMStat(f *testing.F) {
     f.Add("pswpin 0\npswpout 0\n")
@@ -135,6 +138,8 @@ func testGolden(t *testing.T, name string, got string) {
 Update: `make golden-update` → review diff → commit.
 
 ## 4. Integration Tests
+
+Template: TestCPUCollector_Real below is an illustration, not a test in the tree.
 
 ```go
 //go:build integration

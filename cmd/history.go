@@ -78,6 +78,9 @@ func runHistory(cmd *cobra.Command, _ []string) error {
 	}
 	if len(entries) == 0 {
 		fmt.Fprintf(os.Stderr, "no history yet for %s — run 'dsd health --persist' to start recording\n", host)
+		if jsonOut {
+			return outputJSON(os.Stdout, []historyRow{})
+		}
 		return nil
 	}
 

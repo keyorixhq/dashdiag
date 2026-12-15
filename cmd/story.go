@@ -54,10 +54,16 @@ func runStory(cmd *cobra.Command, args []string) error {
 	if len(history) < 2 {
 		fmt.Fprintln(os.Stderr, "dsd: story: not enough history yet — run 'dsd health' a few times to build a timeline")
 		fmt.Fprintln(os.Stderr, "    tip: set up a cron job: */30 * * * * dsd health --terse")
+		if jsonOut, _ := cmd.Flags().GetBool("json"); jsonOut {
+			_ = outputJSON(os.Stdout, map[string]any{"status": "insufficient_history", "snapshots": len(history), "story": ""})
+		}
 		os.Exit(1)
 	}
 
 	out := render.RenderStoryFromHistory(history)
+	if jsonOut, _ := cmd.Flags().GetBool("json"); jsonOut {
+		return outputJSON(os.Stdout, map[string]any{"status": "ok", "snapshots": len(history), "story": out})
+	}
 	fmt.Println(out)
 	return nil
 }

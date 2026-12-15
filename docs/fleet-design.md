@@ -1,6 +1,11 @@
 # dsd fleet — Architecture & Design
 
-**Status:** Planned — Sprint 5+  
+**Status:** Original design document. A smaller `dsd fleet` ships today: it fans
+`dsd health --json` out over your system `ssh`/`scp` with `--hosts-file`, `--bin`,
+`--concurrency`, `--connect-timeout`, `--timeout`, `--remote-cmd`,
+`--accept-new-host-keys` and `--report-html`. The `--hosts`, `--tags` and `--apply`
+flags and the agentless inventory described below are **not** implemented; the
+source of truth for what exists is `dsd fleet --help`.  
 **Target audience:** Small/medium teams with 5–100 Linux servers  
 **Positioning:** Red Hat Satellite for the rest of us
 

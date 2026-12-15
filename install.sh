@@ -18,7 +18,7 @@
 set -e
 
 # Search trusted system directories FIRST, regardless of what the invoking
-# shell's PATH contains -- mirrors internal/source/trustedexec.go's Go-side
+# shell's PATH contains -- mirrors internal/platform/trustedexec.go's Go-side
 # hardening (ResolveTrustedTool) for the same reason: this script is commonly
 # piped into `sh` right before install_binary's sudo fallback, so a directory
 # writable by another unprivileged local user that got prepended ahead of the

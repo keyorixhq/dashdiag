@@ -83,8 +83,8 @@ func nagiosStatus(results []runner.Result, insights []models.Insight) (string, i
 	var failed []string
 	failedSeen := map[string]bool{}
 	for _, r := range results {
-		if r.Err != nil && !failedSeen[r.Name] {
-			failedSeen[r.Name] = true
+		if r.Err != nil && !failedSeen[nagiosText(r.Name)] {
+			failedSeen[nagiosText(r.Name)] = true
 			failed = append(failed, nagiosText(r.Name))
 		}
 	}
@@ -96,11 +96,13 @@ func nagiosStatus(results []runner.Result, insights []models.Insight) (string, i
 	// loop above never sees it. Insights already at CRIT/WARN are excluded —
 	// they're already counted in crit[]/warn[] above and must not be
 	// double-listed here.
+	//
+	// F07: one check can appear in failed[] (collector error) AND here (its
+	// Unverified insight); a shared seen-set keeps it listed and counted once.
 	var unverified []string
-	unverifiedSeen := map[string]bool{}
 	for _, ins := range insights {
-		if ins.Unverified && !ins.NeedsRoot && ins.Level != "CRIT" && ins.Level != "WARN" && !unverifiedSeen[ins.Check] {
-			unverifiedSeen[ins.Check] = true
+		if ins.Unverified && !ins.NeedsRoot && ins.Level != "CRIT" && ins.Level != "WARN" && !failedSeen[nagiosText(ins.Check)] {
+			failedSeen[nagiosText(ins.Check)] = true
 			unverified = append(unverified, nagiosText(ins.Check))
 		}
 	}
