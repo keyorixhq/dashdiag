@@ -352,7 +352,13 @@ func checkPVEBackups(p models.PVEInfo) []models.Insight {
 			},
 		))
 	case p.BackupAgeDays > 7:
-		out = append(out, insight("WARN", pveCatPVE,
+		// F22: `dsd pve` renders > 30 days as a red fail icon; the verdict now
+		// agrees (CRIT) instead of showing red next to a WARN exit code.
+		lvl := "WARN"
+		if p.BackupAgeDays > 30 {
+			lvl = "CRIT"
+		}
+		out = append(out, insight(lvl, pveCatPVE,
 			fmt.Sprintf("last successful backup was %d days ago", p.BackupAgeDays),
 			[]string{
 				inspectPVETasks,

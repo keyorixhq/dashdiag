@@ -132,16 +132,6 @@ func TestCheckSecurityFull(t *testing.T) {
 			level:  "INFO", msg: "never run",
 		},
 		{
-			name:   "suseconnect expired is CRIT",
-			mutate: func(s *models.SecurityInfo) { s.SUSEConnectRegistered = true; s.SUSEConnectExpiresDays = 0 },
-			level:  "CRIT", msg: "EXPIRED",
-		},
-		{
-			name:   "suseconnect expiring within 30d is WARN",
-			mutate: func(s *models.SecurityInfo) { s.SUSEConnectRegistered = true; s.SUSEConnectExpiresDays = 20 },
-			level:  "WARN", msg: "expires in",
-		},
-		{
 			name:   "macos filevault off is WARN",
 			mutate: func(s *models.SecurityInfo) { s.IsDarwin = true; s.SIPEnabled = true; s.GatekeeperEnabled = true },
 			level:  "WARN", msg: "FileVault",

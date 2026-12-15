@@ -472,7 +472,11 @@ done
 
 **Exit codes:** `0` = healthy, `1` = warnings (or one or more checks couldn't
 determine something), `2` = critical issues, `3` = the tool itself couldn't
-produce a verdict (bad `--policy` file, etc.) — see COMPATIBILITY.md.
+produce a verdict (bad `--policy` file, etc.) — see COMPATIBILITY.md. A usage
+error (unknown flag or command, bad `--output`, missing replay bundle) exits `1`,
+the same as a warning, so do not gate on the exit code alone when a typo is
+possible. `--prometheus` and `--blob` always exit `0`; read `dsd_health_status`
+or the blob's verdict instead.
 
 No agent. No port. No registration. Works wherever SSH works.
 

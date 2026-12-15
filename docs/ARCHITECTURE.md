@@ -77,7 +77,10 @@ Progress bar appears on terminal (stderr) without contaminating the JSON (stdout
 0 = all checks OK or INFO
 1 = at least one WARN
 2 = at least one CRIT (or unexpected error)
+3 = no verdict at all (fatal preflight error: bad --policy, config load failure)
 ```
+
+A usage error (unknown flag or command) exits 1. See COMPATIBILITY.md.
 
 ## JSON Schema Stability
 

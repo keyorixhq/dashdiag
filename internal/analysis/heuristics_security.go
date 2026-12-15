@@ -794,38 +794,9 @@ func checkSUSESecurityHardening(sec models.SecurityInfo) []models.Insight {
 		}
 	}
 
-	// SUSEConnect subscription expiry
-	if sec.SUSEConnectRegistered {
-		switch {
-		case sec.SUSEConnectExpiresDays < 0:
-			// -1 is the collector's explicit "unknown" sentinel (registered, but
-			// the expiry date could not be read/parsed) — mirrors the identical
-			// checkSUSESubscription guard (heuristics_firmware.go) over the same
-			// underlying value copied into SecurityInfo.SUSEConnectExpiresDays
-			// (suseconnect_collector.go). Without this case here, this SEPARATE
-			// function silently omitted the disclosure even though the sibling
-			// heuristic reading the same raw signal already carries it.
-			out = append(out, unverifiedInsight(models.ReasonCollectorError, "INFO", secCatHardening,
-				"SUSE subscription is registered but its expiry date could not be determined",
-				[]string{"to inspect: SUSEConnect --status", "to inspect: SUSEConnect --status-text"},
-			))
-		case sec.SUSEConnectExpiresDays == 0:
-			out = append(out, insight("CRIT", secCatHardening,
-				"SUSEConnect subscription EXPIRED — security patches no longer available",
-				[]string{secFixSUSESub},
-			))
-		case sec.SUSEConnectExpiresDays > 0 && sec.SUSEConnectExpiresDays <= 14:
-			out = append(out, insight("CRIT", secCatHardening,
-				fmt.Sprintf("SUSEConnect subscription expires in %d day(s) — renew immediately", sec.SUSEConnectExpiresDays),
-				[]string{secFixSUSESub},
-			))
-		case sec.SUSEConnectExpiresDays > 14 && sec.SUSEConnectExpiresDays <= 30:
-			out = append(out, insight("WARN", secCatHardening,
-				fmt.Sprintf("SUSEConnect subscription expires in %d day(s)", sec.SUSEConnectExpiresDays),
-				[]string{secFixSUSESub},
-			))
-		}
-	}
+	// F30: the SUSE subscription expiry is judged once, by checkSUSESubscription
+	// (heuristics_firmware.go, category Subscription). It used to be judged a
+	// second time here over the same value, one fact giving two CRIT insights.
 
 	return out
 }

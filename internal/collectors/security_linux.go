@@ -2010,7 +2010,7 @@ func parseSUSEExpiry(expiresAt string) (days int, ok bool) {
 	if err != nil {
 		return 0, false
 	}
-	days = int(time.Until(t).Hours() / 24)
+	days = ceilDaysRemaining(time.Until(t))
 	if days < 0 {
 		days = 0 // expired
 	}

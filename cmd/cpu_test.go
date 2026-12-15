@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/keyorixhq/dashdiag/internal/analysis"
 	"github.com/keyorixhq/dashdiag/internal/models"
 	"github.com/keyorixhq/dashdiag/internal/output"
 	"github.com/keyorixhq/dashdiag/internal/runner"
@@ -120,6 +121,27 @@ func TestCPUContainerRowsPressure(t *testing.T) {
 	for _, r := range cpuContainerRows(g) {
 		if r.label == "CPU pressure:" {
 			t.Error("unknown PSI must not print a 0% row")
+		}
+	}
+}
+
+// F31: the closing line counts a concern at exactly the boundary analysis
+// raises an insight (steal >= 10%, CPU temp >= 95°C), not one step later.
+func TestCPUConcernCountMatchesAnalysisBoundaries(t *testing.T) {
+	cases := []struct {
+		name    string
+		cpu     *models.CPUInfo
+		thermal *models.ThermalInfo
+		want    int
+	}{
+		{"steal just below", &models.CPUInfo{StealPct: 9.9}, nil, 0},
+		{"steal at boundary", &models.CPUInfo{StealPct: analysis.CPUStealWarnPct}, nil, 1},
+		{"temp just below", nil, &models.ThermalInfo{CPUTempC: 94.9}, 0},
+		{"temp at boundary", nil, &models.ThermalInfo{CPUTempC: analysis.CPUTempCritC}, 1},
+	}
+	for _, tc := range cases {
+		if got := cpuConcernCount(tc.cpu, tc.thermal, 4, true); got != tc.want {
+			t.Errorf("%s: cpuConcernCount = %d, want %d", tc.name, got, tc.want)
 		}
 	}
 }

@@ -89,7 +89,7 @@ func checkThermal(t models.ThermalInfo, thresh Thresholds) []models.Insight {
 		inspectHwmonTemp,
 		"to inspect: check cooling and airflow",
 	}
-	if t.CPUTempC >= 95 {
+	if t.CPUTempC >= CPUTempCritC {
 		return []models.Insight{insight("CRIT", corrCatCPUThermal,
 			fmt.Sprintf("CPU temperature %g°C — thermal throttling active", t.CPUTempC),
 			hints,
@@ -717,3 +717,7 @@ func isDynamicPstateDriver(driver string) bool {
 func GPUECCChangePending(dev models.GPUDevice) bool {
 	return dev.ECCCurrent != "" && dev.ECCPending != "" && dev.ECCCurrent != dev.ECCPending
 }
+
+// CPUTempCritC is the CPU temperature (°C) at or above which the CPU Thermal
+// check is CRIT. Shared with `dsd cpu`'s closing line so the two cannot disagree.
+const CPUTempCritC = 95.0

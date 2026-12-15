@@ -171,7 +171,7 @@ Always check platform.CloudEnvironment in analysis layer.
 - Never fmt.Printf with raw ANSI codes — always lipgloss
 - --json must always be valid JSON (validate in tests)
 - --plain must work in CI (no ANSI, no emoji)
-- Exit codes: 0=OK, 1=WARN, 2=CRIT (public contract, never change)
+- Exit codes: 0=OK, 1=WARN, 2=CRIT, 3=no verdict (fatal preflight) (public contract, never change; see COMPATIBILITY.md)
 
 
 ## CONFIDENCE THRESHOLD — WHEN TO ASK VS WHEN TO ACT
