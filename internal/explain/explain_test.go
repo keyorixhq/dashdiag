@@ -125,7 +125,11 @@ func TestForCheck(t *testing.T) {
 		{"Drives", "drives"},
 		{"CVE", "cve"},
 		{"Entropy", "entropy"},
-		{"Subscription", ""}, // uncovered subsystem — must not panic or mis-map
+		{"Subscription", ""},       // uncovered subsystem — must not panic or mis-map
+		{"CPU Thermal", "thermal"}, // not the "cpu" first-word fallback
+		{"Services", ""},           // endpoint check, not the systemd "services" alias
+		{"Network/DNS", "network"}, // subsystem suffix stripped like checkSlug
+		{"Memory/Slab", "memory"},
 	}
 	for _, tt := range tests {
 		got := ForCheck(tt.check)

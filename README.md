@@ -269,7 +269,7 @@ a table of which checks work, degrade, or stay unavailable in each mode.
 | `dsd inventory` | Hardware/software inventory export for a CMDB (JSON/CSV) | ~5s |
 | `dsd update` | Self-update to the latest release (checksum-verified) | varies |
 
-Every command supports `--json` for scripting and `--plain` for CI output.
+Every diagnostic command supports `--json` for scripting and `--plain` for CI output. `dsd tips` and `dsd examples` are static text and ignore `--json`.
 
 **Useful `dsd health` flags:**
 

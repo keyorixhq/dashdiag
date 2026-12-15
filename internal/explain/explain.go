@@ -69,11 +69,31 @@ func aliasContains(aliases []string, q string) bool {
 	return false
 }
 
+// checkOverrides pins insight Check names whose generic lookup would land on
+// the wrong topic. An empty value means "no topic covers this check", which is
+// better than explaining a different subsystem.
+var checkOverrides = map[string]string{
+	"cpu thermal": "thermal",
+	"services":    "", // endpoint reachability (dsd services); "services" is only a systemd alias
+}
+
 // ForCheck maps a health insight's Check name (e.g. "CPU Load", "KernelSec") to a
-// topic, or nil if none covers it. It tries the lowercased check, then its first
-// word — so "CPU Load" resolves via "cpu". Used by `dsd health --explain`.
+// topic, or nil if none covers it. A subsystem qualifier after "/" is dropped
+// first ("Network/DNS" resolves as "network"), the same reduction the report's
+// check slug applies. Then exact overrides win, then the lowercased check, then
+// its first word — so "CPU Load" resolves via "cpu". Used by `dsd health --explain`.
 func ForCheck(check string) *Topic {
 	c := strings.ToLower(strings.TrimSpace(check))
+	if i := strings.IndexByte(c, '/'); i >= 0 {
+		c = strings.TrimSpace(c[:i])
+	}
+	if key, ok := checkOverrides[c]; ok {
+		if key == "" {
+			return nil
+		}
+		t, _ := Lookup(key)
+		return t
+	}
 	if t, _ := Lookup(c); t != nil {
 		return t
 	}
