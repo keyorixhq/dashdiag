@@ -202,6 +202,11 @@ closes. Anything gating on exit code should treat `>= 1` as "look at it" and
 zero collectors ran, an unrecovered panic in a collector) rather than a
 finding about the host.
 
+A usage error is not a verdict and is not `3`: an unknown flag or command, a
+bad `--output` value or a missing replay bundle exits `1`, the same as WARN
+(cobra's dispatch error; `exitCodeForExecuteError` in `cmd/exitcode.go`,
+pinned by `TestExitCodeForExecuteError`). Only a `fatalPreflightError` is `3`.
+
 | Code | Meaning |
 |------|---------|
 | `0`  | OK — all checks ran, nothing found |
@@ -233,7 +238,11 @@ stays in `uncheckable[]` with `needs_root: true` but does not raise `status` or 
 exit code. Before 2.5.0 (2.4.0) every unverified insight floored, so a non-root
 `dsd health` with no finding exited 1.
 
-**All outputs agree with the exit code.** The "a run that could not verify itself
+**All outputs agree with the exit code, except two.** `--prometheus` and
+`--blob` are export formats for a scraper or an archive: they always exit `0`
+(a non-zero exit would make the scrape job look down), and carry the verdict in
+their body (`dsd_health_status 0|1|2`; the blob's verdict field). Everything
+else below follows the verdict. The "a run that could not verify itself
 is not OK" floor above applies to every rendering of the verdict, not only
 `--json`/exit/`--nagios`. For a run in which a collector errored or an insight is
 `unverified` and nothing is WARN/CRIT (so exit code 1):
@@ -252,6 +261,14 @@ A run where every collector ran and nothing is WARN/CRIT prints exactly the
 strings it always did. A script that greps for `All checks passed`/`healthy` and
 treats a match as "all good" will no longer match on a run that could not verify
 itself — that is the intent; gate on the exit code or `--json` `verdict` instead.
+
+**What a count means per format.** `--json` `counts.crit`/`counts.warn`, the
+Markdown/HTML report and the terminal banner count insights (one check can raise
+several). `--nagios` counts distinct checks, the names it prints on the same
+line, and `dsd share --format text` counts the per-check statuses of the stored
+snapshot, so it also reads as distinct checks. The verdict level and the exit
+code are the same in every format. Pinned by
+`TestNagiosLineCountsDistinctChecksNotInsights`.
 
 **The per-subcommand closing lines agree too.** `dsd cpu`, `db`, `disk`, `docker`,
 `gpu`, `k8s`, `kvm`, `logs`, `net`, `processes`, `pve`, `security`, `steamos` and
