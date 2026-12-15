@@ -3,6 +3,7 @@ package collectors
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -184,4 +185,10 @@ func collectUbuntuPro(ctx context.Context, info *models.SUSEConnectInfo) *models
 		info.Status = "detached"
 	}
 	return info
+}
+
+// ceilDaysRemaining converts a remaining duration to whole days, rounding up:
+// a subscription with 6 hours left has 1 day, never 0 (0 means EXPIRED).
+func ceilDaysRemaining(d time.Duration) int {
+	return int(math.Ceil(d.Hours() / 24))
 }

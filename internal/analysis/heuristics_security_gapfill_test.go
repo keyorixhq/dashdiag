@@ -176,40 +176,20 @@ func TestCheckSUSESecurityHardening_SupportconfigStale(t *testing.T) {
 	}
 }
 
-func TestCheckSUSESecurityHardening_SUSEConnectExpiryBoundaries(t *testing.T) {
+// F30: the SUSE subscription expiry is judged once, in checkSUSESubscription
+// (category Subscription). The Hardening heuristic must not repeat it, whatever
+// the value, or one fact yields two CRIT insights and inflated counts.
+func TestCheckSUSESecurityHardening_DoesNotJudgeSubscriptionExpiry(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		name        string
-		expiresDays int
-		wantLevel   string
-		wantMsg     string
-	}{
-		{"expired", 0, "CRIT", "EXPIRED"},
-		{"expiring soon", 7, "CRIT", "expires in 7 day(s)"},
-		{"expiring at boundary", 14, "CRIT", "expires in 14 day(s)"},
-		{"not expiring soon", 30, "", ""},
-		// Regression: -1 is the collector's "unknown" sentinel (registered,
-		// expiry unreadable) — must disclose an INFO, not silently fall
-		// through to the same "" as a confirmed->30-days-left host. Mirrors
-		// checkSUSESubscription's identical guard over the same raw signal.
-		{"expiry unknown (-1 sentinel)", -1, "INFO", "could not be determined"},
+	for _, days := range []int{-1, 0, 7, 14, 20, 30, 90} {
+		sec := models.SecurityInfo{SUSEConnectRegistered: true, SUSEConnectExpiresDays: days}
+		if out := checkSUSESecurityHardening(sec); len(out) != 0 {
+			t.Errorf("expiresDays=%d: Hardening must not emit a subscription insight, got %+v", days, out)
+		}
 	}
-	for _, tt := range tests {
-		tt := tt
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			sec := models.SecurityInfo{SUSEConnectRegistered: true, SUSEConnectExpiresDays: tt.expiresDays}
-			out := checkSUSESecurityHardening(sec)
-			if tt.wantLevel == "" {
-				if hasInsightMsg(out, "CRIT", "SUSEConnect") {
-					t.Errorf("expiresDays=%d must not CRIT, got %+v", tt.expiresDays, out)
-				}
-				return
-			}
-			if !hasInsightMsg(out, tt.wantLevel, tt.wantMsg) {
-				t.Errorf("expiresDays=%d: want %s containing %q, got %+v", tt.expiresDays, tt.wantLevel, tt.wantMsg, out)
-			}
-		})
+	info := models.SUSEConnectInfo{Platform: "suse", Registered: true, ExpiresDays: 0}
+	if got := checkSUSESubscription(info); !hasInsightMsg(got, "CRIT", "EXPIRED") || len(got) != 1 {
+		t.Errorf("the Subscription check must still judge expiry once, got %+v", got)
 	}
 }
 
