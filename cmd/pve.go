@@ -39,6 +39,12 @@ func runPVE(cmd *cobra.Command, _ []string) error {
 	mode := output.DetectMode(plain, false, outputFmt)
 
 	if !collectors.IsPVEHost() {
+		if jsonOut {
+			return outputJSON(os.Stdout, map[string]any{
+				"is_pve":  false,
+				"message": "Not a Proxmox VE node — dsd pve requires a Proxmox host",
+			})
+		}
 		fmt.Println(asciiOr("info", iconInfoSp, mode) + " Not a Proxmox VE node — dsd pve requires a Proxmox host")
 		return nil
 	}

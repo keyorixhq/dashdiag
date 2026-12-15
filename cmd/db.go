@@ -55,6 +55,9 @@ func runDB(cmd *cobra.Command, _ []string) error {
 		cols = append(cols, collectors.NewMongoDBCollector())
 	}
 	if len(cols) == 0 {
+		if jsonOut, _ := cmd.Flags().GetBool("json"); jsonOut {
+			return outputJSON(os.Stdout, map[string]any{"stopped": stoppedDBsJSON(stopped)})
+		}
 		if len(stopped) > 0 {
 			printStoppedDBs(stopped)
 			return nil
@@ -91,6 +94,15 @@ func runDB(cmd *cobra.Command, _ []string) error {
 			return nil
 		},
 	})
+}
+
+// stoppedDBsJSON is never nil, so --json prints [] rather than null.
+func stoppedDBsJSON(stopped []collectors.StoppedDB) []map[string]string {
+	out := make([]map[string]string, 0, len(stopped))
+	for _, d := range stopped {
+		out = append(out, map[string]string{"engine": d.Engine, "evidence": d.Evidence})
+	}
+	return out
 }
 
 // printStoppedDBs lists database servers that are installed but not running, so a

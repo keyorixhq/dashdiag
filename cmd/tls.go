@@ -101,6 +101,9 @@ func runTLS(cmd *cobra.Command, args []string) error {
 	}
 
 	if len(paths) == 0 && len(remotes) == 0 && len(unreadableDirs) == 0 {
+		if jsonOut {
+			return outputJSON(os.Stdout, buildTLSInfo(nil, nil, warnDays))
+		}
 		fmt.Println("no certificates found — pass paths explicitly or configure ~/.dsd/certs/")
 		return nil
 	}

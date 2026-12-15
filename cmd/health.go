@@ -74,7 +74,10 @@ func init() {
 var healthCmd = &cobra.Command{
 	Use:   "health",
 	Short: "System health check — CPU, memory, disk, network (~5s)",
-	RunE:  runHealth,
+	// NoArgs: `dsd health --report somepath` used to accept somepath and ignore
+	// it; --report is a boolean that writes into the current directory.
+	Args: cobra.NoArgs,
+	RunE: runHealth,
 }
 
 // healthDeepCmd is `dsd health deep` — equivalent to `dsd health --deep`.
@@ -103,7 +106,15 @@ var healthDeepCmd = &cobra.Command{
 // or STIG profiles. Enterprise-only. Implement after core product is stable and paying
 // customers exist. Estimated scope: ~2 weeks.
 
+// errShareNotImplemented is returned for the hidden --share flag. It used to be
+// accepted and silently ignored, so a script that passed it believed a share URL
+// had been produced. The offline replacement is `dsd share`.
+var errShareNotImplemented = errors.New("--share is not implemented (there is no share backend); use `dsd share` for a local redacted report")
+
 func runHealth(cmd *cobra.Command, _ []string) error { //nolint:funlen // Cobra handler — flag-reading wiring only, no logic
+	if shareFlag, _ := cmd.Flags().GetBool("share"); shareFlag {
+		return errShareNotImplemented
+	}
 	ctx := context.Background()
 	debugFlag, _ := cmd.Flags().GetBool("debug")
 	ctx = debug.With(ctx, debugFlag)

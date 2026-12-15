@@ -49,10 +49,16 @@ Shows:
 var baselineListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List saved golden baselines",
-	RunE: func(_ *cobra.Command, _ []string) error {
+	RunE: func(cmd *cobra.Command, _ []string) error {
 		names, err := baseline.ListGolden()
 		if err != nil {
 			return err
+		}
+		if jsonOut, _ := cmd.Flags().GetBool("json"); jsonOut {
+			if names == nil {
+				names = []string{}
+			}
+			return outputJSON(os.Stdout, names)
 		}
 		if len(names) == 0 {
 			fmt.Fprintln(os.Stderr, "no golden baselines saved yet — run 'dsd baseline save <name>'")
