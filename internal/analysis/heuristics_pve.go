@@ -315,22 +315,35 @@ func checkPVEBackups(p models.PVEInfo) []models.Insight {
 		)}
 	}
 	if !p.GuestsVerified {
-		// internal-models-11-02: BackupStatuses is built per-guest from
-		// p.Guests (collectPVEBackups(ctx, info.Guests)) — if guest
-		// enumeration itself failed, BackupStatuses is empty regardless of
-		// whether BackupVerified (the vzdump task query) succeeded, so the
-		// "no successful backup" CRIT below (gated on BackupStatuses>0) can
-		// never fire for a real host with VMs/CTs that simply couldn't be
-		// listed. Disclose it in addition to whatever the vzdump-task-based
-		// checks below still find — never a replacement for them.
-		out = append(out, unverifiedInsight(models.ReasonCollectorError, "INFO", pveCatPVE,
-			"per-guest backup audit NOT verified — VM/LXC guest enumeration failed",
-			[]string{
-				"to inspect: pvesh get /nodes/localhost/qemu",
-				"to inspect: pvesh get /nodes/localhost/lxc",
-			},
-		))
+		out = append(out, pveGuestsUnverifiedInsight())
 	}
+	out = append(out, pveBackupAgeInsights(p)...)
+	out = append(out, pveBackupFailedTasks(p)...)
+	out = append(out, pveBackupGuestGaps(p)...)
+	return out
+}
+
+// pveGuestsUnverifiedInsight discloses a failed guest enumeration.
+// internal-models-11-02: BackupStatuses is built per-guest from
+// p.Guests (collectPVEBackups(ctx, info.Guests)) — if guest
+// enumeration itself failed, BackupStatuses is empty regardless of
+// whether BackupVerified (the vzdump task query) succeeded, so the
+// "no successful backup" CRIT (gated on BackupStatuses>0) can
+// never fire for a real host with VMs/CTs that simply couldn't be
+// listed. Disclose it in addition to whatever the vzdump-task-based
+// checks still find — never a replacement for them.
+func pveGuestsUnverifiedInsight() models.Insight {
+	return unverifiedInsight(models.ReasonCollectorError, "INFO", pveCatPVE,
+		"per-guest backup audit NOT verified — VM/LXC guest enumeration failed",
+		[]string{
+			"to inspect: pvesh get /nodes/localhost/qemu",
+			"to inspect: pvesh get /nodes/localhost/lxc",
+		},
+	)
+}
+
+// pveBackupAgeInsights reports the node-wide backup age: no backup at all, or a stale newest one.
+func pveBackupAgeInsights(p models.PVEInfo) []models.Insight {
 	switch {
 	case p.BackupAgeDays < 0 && len(p.BackupStatuses) > 0:
 		// No backup at all is CRIT, not WARN — VMs have no recovery point.
@@ -345,12 +358,12 @@ func checkPVEBackups(p models.PVEInfo) []models.Insight {
 		if p.BackupJobsKnown && p.BackupJobs == 0 {
 			lvl, msg = "WARN", "no backup job is configured and no successful backup exists — VMs have no recovery point"
 		}
-		out = append(out, insight(lvl, pveCatPVE, msg,
+		return []models.Insight{insight(lvl, pveCatPVE, msg,
 			[]string{
 				inspectPVETasks,
 				"to schedule: Datacenter → Backup → Add",
 			},
-		))
+		)}
 	case p.BackupAgeDays > 7:
 		// F22: `dsd pve` renders > 30 days as a red fail icon; the verdict now
 		// agrees (CRIT) instead of showing red next to a WARN exit code.
@@ -358,67 +371,77 @@ func checkPVEBackups(p models.PVEInfo) []models.Insight {
 		if p.BackupAgeDays > 30 {
 			lvl = "CRIT"
 		}
-		out = append(out, insight(lvl, pveCatPVE,
+		return []models.Insight{insight(lvl, pveCatPVE,
 			fmt.Sprintf("last successful backup was %d days ago", p.BackupAgeDays),
 			[]string{
 				inspectPVETasks,
 				"to run now: vzdump --all --compress zstd --storage local",
 			},
-		))
+		)}
 	}
+	return nil
+}
+
+// pveBackupFailedTasks warns about vzdump tasks that did not finish OK.
+func pveBackupFailedTasks(p models.PVEInfo) []models.Insight {
 	failed := 0
 	for _, t := range p.RecentBackups {
 		if t.Status != "OK" {
 			failed++
 		}
 	}
-	if failed > 0 {
+	if failed == 0 {
+		return nil
+	}
+	return []models.Insight{insight("WARN", pveCatPVE,
+		fmt.Sprintf("%d backup task(s) failed in the last 7 days", failed),
+		[]string{
+			inspectPVETasks,
+			"to inspect: ls /var/log/vzdump/",
+		},
+	)}
+}
+
+// pveBackupGuestGaps reports per-VM backup gaps hidden by a healthy global age. The node-wide
+// BackupAgeDays only reflects the MOST RECENT successful backup across all
+// guests, so a single never-backed-up or stale guest is invisible when others
+// back up nightly. Only meaningful once the node has at least one successful
+// backup (BackupAgeDays >= 0) — i.e. backups ARE working, so a guest with none
+// is a forgotten/excluded guest, not an unconfigured node (already CRIT above).
+func pveBackupGuestGaps(p models.PVEInfo) []models.Insight {
+	if p.BackupAgeDays < 0 {
+		return nil
+	}
+	var out []models.Insight
+	var never, stale []string
+	for _, s := range p.BackupStatuses {
+		label := s.Name
+		if label == "" {
+			label = fmt.Sprintf("VMID %d", s.VMID)
+		}
+		switch {
+		case s.LastBackupDays < 0:
+			never = append(never, label)
+		case s.LastBackupDays > 7:
+			stale = append(stale, fmt.Sprintf("%s (%dd)", label, s.LastBackupDays))
+		}
+	}
+	if len(never) > 0 {
 		out = append(out, insight("WARN", pveCatPVE,
-			fmt.Sprintf("%d backup task(s) failed in the last 7 days", failed),
+			fmt.Sprintf("%d VM/CT have no backup while others on this node do: %s — no recovery point",
+				len(never), strings.Join(firstN(never, 5), ", ")),
 			[]string{
-				inspectPVETasks,
-				"to inspect: ls /var/log/vzdump/",
+				"to inspect: Datacenter → Backup — confirm every guest is in a backup job",
+				"note: newly-created guests may simply not have hit their first backup window yet",
 			},
 		))
 	}
-
-	// Per-VM backup gaps hidden by a healthy global age. The node-wide
-	// BackupAgeDays only reflects the MOST RECENT successful backup across all
-	// guests, so a single never-backed-up or stale guest is invisible when others
-	// back up nightly. Only meaningful once the node has at least one successful
-	// backup (BackupAgeDays >= 0) — i.e. backups ARE working, so a guest with none
-	// is a forgotten/excluded guest, not an unconfigured node (already CRIT above).
-	if p.BackupAgeDays >= 0 {
-		var never, stale []string
-		for _, s := range p.BackupStatuses {
-			label := s.Name
-			if label == "" {
-				label = fmt.Sprintf("VMID %d", s.VMID)
-			}
-			switch {
-			case s.LastBackupDays < 0:
-				never = append(never, label)
-			case s.LastBackupDays > 7:
-				stale = append(stale, fmt.Sprintf("%s (%dd)", label, s.LastBackupDays))
-			}
-		}
-		if len(never) > 0 {
-			out = append(out, insight("WARN", pveCatPVE,
-				fmt.Sprintf("%d VM/CT have no backup while others on this node do: %s — no recovery point",
-					len(never), strings.Join(firstN(never, 5), ", ")),
-				[]string{
-					"to inspect: Datacenter → Backup — confirm every guest is in a backup job",
-					"note: newly-created guests may simply not have hit their first backup window yet",
-				},
-			))
-		}
-		if len(stale) > 0 {
-			out = append(out, insight("WARN", pveCatPVE,
-				fmt.Sprintf("%d VM/CT backup(s) older than 7 days: %s",
-					len(stale), strings.Join(firstN(stale, 5), ", ")),
-				[]string{inspectPVETasks},
-			))
-		}
+	if len(stale) > 0 {
+		out = append(out, insight("WARN", pveCatPVE,
+			fmt.Sprintf("%d VM/CT backup(s) older than 7 days: %s",
+				len(stale), strings.Join(firstN(stale, 5), ", ")),
+			[]string{inspectPVETasks},
+		))
 	}
 	return out
 }
