@@ -16,8 +16,9 @@ platform-specific logic. Everything claimed about DashDiag traces back to a row 
 | **T2 — VM / container** | Ran in a VM or LXC/OCI container | Full software stack: OS, kernel, network, security, package, CVE, container/virt detection | Hardware-layer collectors return virtual/absent data (SMART, IPMI, EDAC, real thermal) |
 | **T3 — Code-path / spoofed** | Platform-specific code path fired via spoofed identity (e.g. `ID=steamos`, DMI override) | The platform-specific *logic* (detection + heuristics) | Representative hardware AND a genuine instance of that platform |
 
-`dsd` version recorded per row so refreshes are tracked. Most current captures are
-`v0.6.11` (`v0.6.11-1-g54769ef`); older captures predate that and are flagged.
+`dsd` version recorded per row so refreshes are tracked. Rows range from `v0.5.x` captures
+to recent releases (the current release is `v2.8.0`); rows on an older version or a `dev`
+build say so, and a refresh is noted where one is pending.
 
 ## Table 1 — Distro coverage
 
@@ -69,7 +70,7 @@ This is the specialized intelligence, separate from the distro count.
 | Platform | What dsd detects / diagnoses | Validation method | Tier | Evidence |
 |----------|------------------------------|-------------------|------|----------|
 | **Proxmox VE** | PVE host detection, PVE task errors, cluster/storage state | Real Proxmox host (`pve01`, PVE 9.1.1) | **T1**\* | `captures/pve-data/`, `proxmox-data/` |
-| **VMware guest** | VMware guest detection (DMI), SCSI cmd-timeout <180s (vMotion read-only risk), e1000-vs-vmxnet3 NIC | DMI-spoofed VM, **not** real ESXi/vSphere | **T3** | `screenshots/vmware-guest-scsi-timeout.txt` |
+| **VMware guest** | VMware guest detection (DMI), SCSI cmd-timeout <180s (vMotion read-only risk), e1000-vs-vmxnet3 NIC | Real VMware/vCD guests (Table 1 rows 11, 14, 22, 24–29) run the guest-side checks; the SCSI-timeout screenshot itself comes from a DMI-spoofed VM. Not a run on a host we control | **T2** (the SCSI-timeout rule: T3) | `screenshots/vmware-guest-scsi-timeout.txt`, Table 1 captures |
 | **SteamOS / Steam Deck** | `ID=steamos` gate, RAUC A/B update-slot health, Deck APU/GPU profile, shader-cache disk | Spoofed `ID=steamos` on PVE VM (`steamos-validate`), **not** real Deck HW | **T3** | `screenshots/steamdeck.txt` |
 | **AWS EC2** | Cloud-env detection (real AWS DMI/IMDS), cloud-init, Graviton arm64 on real silicon | Real EC2: t3.micro (x86_64) + t4g.small (arm64/Graviton), Ubuntu 26.04, 2026-06-10 | T2 | `captures/aws-x86-data/`, `aws-graviton-data/` |
 | **Azure** | Cloud-env detection (Azure DMI/metadata), azure-kernel flavor, Azure-default user posture (NOPASSWD sudo, non-expiring pw) flagged | Real Azure VM: Standard_B-series x86_64, Ubuntu 24.04, 2026-06-10 | T2 | `captures/azure-x86-data/` |
@@ -118,15 +119,17 @@ is the next depth of **real-hardware or real-platform** validation. We deliberat
 validate these in the order customers actually ask for them — if your environment is on
 this list, tell us and it moves to the front.
 
-- **Real vSphere / ESXi** — the VMware-guest checks (SCSI timeout, NIC type, tools) run
-  today via DMI detection; next step is validation on a live vSphere guest. *A VMware
-  pilot is the natural trigger.*
+- **vSphere / ESXi host-side behaviour** — the VMware-guest checks run on real VMware/vCD
+  guests today (Table 1 rows 11, 14, 22, 24–29, T2); what is still unproven is the
+  vMotion/SCSI-timeout path on a vSphere host we control. *A VMware pilot is the natural
+  trigger.*
 - **Multi-node Proxmox cluster** — validated on a single PVE host today; cluster-quorum /
   corosync paths are the next layer, validated against a real multi-node cluster.
-- **Server-grade hardware (ECC/EDAC, IPMI/BMC, NUMA)** — these collectors are built and
-  fire on server-class hardware. The consumer-hardware subset (SATA SMART, coretemp
-  thermal, battery/AC) is now T1-validated on x86 bare metal (Table 1 row 19); ECC/EDAC,
-  IPMI/BMC, and many-core NUMA still need a real server-class box to validate.
+- **IPMI/BMC readings** — ECC/EDAC, per-DIMM data and NUMA are T1-validated on rented
+  server-class bare metal (Table 2, Scaleway Elastic Metal rows: Dell PowerEdge R220,
+  R730 with 2 NUMA nodes, C6615, HP ProLiant DL160), and consumer-hardware paths on
+  Table 1 rows 19–21. IPMI is present-but-unreadable on those hosts, so a readable BMC
+  with sensor data still needs a box that exposes one.
 - **ARM bare-metal** — arm64 is validated in software and on AWS Graviton (virtualized);
   bare-metal aarch64 (SMART/thermal/IPMI on real silicon) is the next step.
 - **SteamOS on a physical Deck** — the SteamOS code path (RAUC slots, Deck profile) is
@@ -141,12 +144,12 @@ backed by an evidence row above.
 - **24 Linux distributions** (Table 1: rows 1–17, 22–28; rows 19–21 and 29 are
   further runs of distributions already counted) spanning every major family —
   apt/dpkg, rpm/dnf, rpm-ostree, tdnf, zypper, pacman, portage, xbps — plus four init
-  systems (systemd, OpenRC, sysvinit, runit) and macOS. Three **T1 real-hardware** rows: macOS arm64 (row 18), and two
-  complementary x86 hardware-collector nodes — Ubuntu on a MacBookAir4,2 (row 19:
-  battery-present path, aged SATA SSD) and Debian/PVE on an HP ProDesk (row 20: the
-  matrix's only **rotational HDD** + multi-drive SMART, richer thermal sensors).
-  Together they exercise SMART, thermal, and battery paths that container rows can't.
-  (Both are also bare metal like pve01's PVE T1, but these rows are the hardware-collector runs.)
+  systems (systemd, OpenRC, sysvinit, runit) and macOS. Four **T1 real-hardware** rows in Table 1: macOS arm64 (row 18), Ubuntu on a
+  MacBookAir4,2 (row 19: battery-present path, aged SATA SSD), Debian/PVE on an HP ProDesk
+  (row 20: rotational HDD + multi-drive SMART, richer thermal sensors) and Ubuntu 26.04 on
+  an AMD Cezanne APU (row 21). Together they exercise SMART, thermal, and battery paths
+  that container rows can't. Table 2 adds about thirty more T1 rows from rented
+  Scaleway Elastic Metal servers (ECC/EDAC, per-DIMM, NUMA, NVMe/SATA SMART, RAID/ZFS/LVM faults).
 - **Platform awareness** (Table 2) — Proxmox VE, VMware-guest, SteamOS, AWS EC2
-  (including Graviton/arm64), and Azure each have environment-specific detection and
+  (including Graviton/arm64), Azure, and Scaleway (instances and Elastic Metal) each have environment-specific detection and
   diagnostics, validated at the depth shown in the Tier column.

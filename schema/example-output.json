@@ -1,107 +1,130 @@
 {
-    "hostname": "Andreis-MacBook-Pro.local",
-    "timestamp": "2026-05-07T23:03:12.144126Z",
-    "version": "v0.1.0-11-g8f3c7f7-dirty",
-    "checks": [
-        {
-            "name": "Disk",
-            "status": "OK",
-            "duration": "69.459\u00b5s"
-        },
-        {
-            "name": "Systemd",
-            "status": "OK",
-            "duration": "709ns"
-        },
-        {
-            "name": "Swap",
-            "status": "OK",
-            "duration": "6.541\u00b5s"
-        },
-        {
-            "name": "KernelSecurity",
-            "status": "OK",
-            "duration": "83ns"
-        },
-        {
-            "name": "IO",
-            "status": "OK",
-            "duration": "375ns"
-        },
-        {
-            "name": "Memory",
-            "status": "OK",
-            "duration": "3.518625ms"
-        },
-        {
-            "name": "FDLimits",
-            "status": "OK",
-            "duration": "5.54125ms"
-        },
-        {
-            "name": "CPU",
-            "status": "ERROR",
-            "duration": "5.501125ms",
-            "error": "load average: parsing load1: strconv.ParseFloat: parsing \"9,55\": invalid syntax"
-        },
-        {
-            "name": "Clock",
-            "status": "CRIT",
-            "duration": "7.788584ms"
-        },
-        {
-            "name": "Processes",
-            "status": "OK",
-            "duration": "33.594541ms"
-        },
-        {
-            "name": "Sysctl",
-            "status": "CRIT",
-            "duration": "60.380583ms"
-        },
-        {
-            "name": "Network",
-            "status": "OK",
-            "duration": "1.2891385s"
-        }
-    ],
-    "insights": [
-        {
-            "level": "CRIT",
-            "check": "Disk /dev",
-            "message": "disk usage at 100% on /dev (devfs)",
-            "hints": [
-                "df -h",
-                "du -sh /dev/* 2>/dev/null | sort -h | tail -20"
-            ]
-        },
-        {
-            "level": "CRIT",
-            "check": "Disk /dev",
-            "message": "inode usage at 100% on /dev",
-            "hints": [
-                "df -i",
-                "find /dev -xdev -printf '%h\\n' | sort | uniq -c | sort -rn | head -20"
-            ]
-        },
-        {
-            "level": "CRIT",
-            "check": "Clock",
-            "message": "NTP is not synchronized",
-            "hints": [
-                "timedatectl status",
-                "chronyc tracking",
-                "systemctl status chronyd ntpd"
-            ]
-        },
-        {
-            "level": "CRIT",
-            "check": "Sysctl",
-            "message": "net.core.somaxconn=128 is critically low (< 512)",
-            "hints": [
-                "sysctl net.core.somaxconn",
-                "sysctl -w net.core.somaxconn=4096"
-            ]
-        }
-    ]
+  "hostname": "db-prod-02",
+  "os": "Rocky Linux 9.4",
+  "timestamp": "2026-12-15T20:19:47.460602Z",
+  "version": "v2.8.0",
+  "verdict": "CRIT",
+  "counts": {
+    "crit": 1,
+    "warn": 2,
+    "info": 0
+  },
+  "checks": [
+    {
+      "name": "CPU Load",
+      "status": "OK",
+      "duration": "0s",
+      "raw": {},
+      "coverage": "checked"
+    },
+    {
+      "name": "Disk",
+      "status": "OK",
+      "duration": "0s",
+      "raw": {},
+      "coverage": "checked"
+    },
+    {
+      "name": "Drives",
+      "status": "CRIT",
+      "duration": "0s",
+      "raw": {},
+      "coverage": "checked"
+    },
+    {
+      "name": "Firewall",
+      "status": "OK",
+      "duration": "0s",
+      "raw": {},
+      "coverage": "checked"
+    },
+    {
+      "name": "Hardening",
+      "status": "OK",
+      "duration": "0s",
+      "raw": {},
+      "coverage": "checked"
+    },
+    {
+      "name": "IO",
+      "status": "WARN",
+      "duration": "0s",
+      "raw": {},
+      "coverage": "checked"
+    },
+    {
+      "name": "Logs",
+      "status": "WARN",
+      "duration": "0s",
+      "raw": {},
+      "coverage": "checked"
+    },
+    {
+      "name": "Memory",
+      "status": "OK",
+      "duration": "0s",
+      "raw": {},
+      "coverage": "checked"
+    },
+    {
+      "name": "Network",
+      "status": "OK",
+      "duration": "0s",
+      "raw": {},
+      "coverage": "checked"
+    },
+    {
+      "name": "Swap",
+      "status": "OK",
+      "duration": "0s",
+      "raw": {},
+      "coverage": "checked"
+    },
+    {
+      "name": "Systemd",
+      "status": "OK",
+      "duration": "0s",
+      "raw": {},
+      "coverage": "checked"
+    }
+  ],
+  "insights": [
+    {
+      "check": "Drives",
+      "level": "CRIT",
+      "message": "/dev/sdb SMART health FAILED — drive may be failing, back up immediately",
+      "hints": [
+        "to inspect: smartctl -a /dev/sdb",
+        "to inspect: dmesg | grep -i 'error\\|failed\\|reset'",
+        "note: a FAILED self-assessment means the drive predicts its own failure — replace it"
+      ]
+    },
+    {
+      "check": "IO",
+      "level": "WARN",
+      "message": "nvme0n1 await 24 ms — elevated disk latency",
+      "hints": [
+        "to inspect: iostat -x 1 5"
+      ]
+    },
+    {
+      "check": "Logs",
+      "level": "WARN",
+      "message": "12 disk I/O errors in dmesg in the last hour (sdb)",
+      "hints": [
+        "to inspect: dmesg -T | grep -i 'I/O error'"
+      ]
+    }
+  ],
+  "top_catch": {
+    "topic": "drives",
+    "severity": "CRIT",
+    "summary": "/dev/sdb SMART health FAILED — drive may be failing, back up immediately",
+    "fix": "to inspect: smartctl -a /dev/sdb"
+  },
+  "coverage": {
+    "checked": 11,
+    "not_checked": 0,
+    "not_applicable": 0
+  }
 }
