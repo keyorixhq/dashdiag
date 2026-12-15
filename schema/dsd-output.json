@@ -232,6 +232,10 @@
         }
       }
     },
+    "demo": {
+      "type": "boolean",
+      "description": "Present and true only in `dsd demo --json`: the document describes a simulated host, not the machine that ran dsd. Absent from `dsd health --json`."
+    },
     "top_catch": {
       "description": "The single most salient finding this run: highest severity first (CRIT beats WARN), a correlated root cause preferred over a lone symptom insight, then (among ties) an insight with a fix preferred over one without. Nullable: null when there is no CRIT/WARN (an all-clear or INFO-only run).",
       "type": "object",

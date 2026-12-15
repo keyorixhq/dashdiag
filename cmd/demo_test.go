@@ -2,12 +2,15 @@ package cmd
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
 
 	"github.com/keyorixhq/dashdiag/internal/demo"
+	"github.com/keyorixhq/dashdiag/internal/render"
+	"github.com/keyorixhq/dashdiag/internal/testutil/schemacheck"
 )
 
 // newBareDemoCmd returns a cobra.Command with the flags runDemo reads, without
@@ -161,5 +164,67 @@ func TestDemoAlwaysExitsZero(t *testing.T) {
 	})
 	if pendingExitCode != 0 {
 		t.Errorf("pendingExitCode = %d after a CRIT demo scenario, want 0 — dsd demo must always exit 0", pendingExitCode)
+	}
+}
+
+// TestDemoJSONValidatesAgainstPublicSchema runs the REAL `dsd demo --json` path
+// for every embedded scenario and validates the emitted document against
+// schema/dsd-output.json (additionalProperties:false at the root), so the
+// top-level "demo" key can never drift away from the public contract again.
+// schema/example-output.json is covered by internal/render's example test.
+func TestDemoJSONValidatesAgainstPublicSchema(t *testing.T) {
+	raw, err := os.ReadFile("../schema/dsd-output.json")
+	if err != nil {
+		t.Fatalf("read schema: %v", err)
+	}
+	var schema map[string]any
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		t.Fatalf("schema is not valid JSON: %v", err)
+	}
+	props, _ := schema["properties"].(map[string]any)
+	if _, ok := props["demo"]; !ok {
+		t.Fatal("schema/dsd-output.json does not declare the top-level demo property")
+	}
+
+	names := demo.Names()
+	if len(names) == 0 {
+		t.Fatal("no demo scenarios")
+	}
+	for _, name := range names {
+		c := newBareDemoCmd()
+		if err := c.Flags().Set("json", "true"); err != nil {
+			t.Fatal(err)
+		}
+		stdout := captureStdout(t, func() {
+			if err := runDemo(c, []string{name}); err != nil {
+				t.Errorf("runDemo(%s --json): %v", name, err)
+			}
+		})
+		var doc any
+		if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
+			t.Fatalf("%s: output is not valid JSON: %v", name, err)
+		}
+		if m, _ := doc.(map[string]any); m["demo"] != true {
+			t.Errorf("%s: demo = %v, want true", name, m["demo"])
+		}
+		for _, e := range schemacheck.Validate(schema, doc, "$") {
+			t.Errorf("%s: %s", name, e)
+		}
+	}
+}
+
+// TestHealthJSONOmitsDemoKey: "demo" belongs to `dsd demo --json` only; the
+// health document is byte-identical to before (omitempty).
+func TestHealthJSONOmitsDemoKey(t *testing.T) {
+	out, err := render.RenderJSON(nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(out, &m); err != nil {
+		t.Fatal(err)
+	}
+	if _, present := m["demo"]; present {
+		t.Errorf("dsd health --json must not carry a demo key, got %v", m["demo"])
 	}
 }
