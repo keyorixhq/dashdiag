@@ -111,10 +111,12 @@ Progress bar appears on terminal (stderr) without contaminating the JSON (stdout
 0 = all checks OK or INFO
 1 = at least one WARN (or a check that could not determine something)
 2 = at least one CRIT
-3 = the tool itself produced no verdict (bad --policy file, no collector ran)
+3 = the tool itself produced no verdict (fatal preflight error: bad --policy file,
+    DSD_OFFLINE forced; or no collector ran)
 ```
 
-The full table, including the unverified rules, is in `COMPATIBILITY.md` §4.
+A usage error (unknown flag or command) is not a verdict and exits 1. The full
+table, including the unverified rules, is in `COMPATIBILITY.md` §4.
 
 ## JSON Schema Stability
 

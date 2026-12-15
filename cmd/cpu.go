@@ -269,18 +269,7 @@ func printCPUReport(ctx context.Context, d cpuReportData, mode output.OutputMode
 
 	fmt.Println()
 	fmt.Println(sep)
-	issues := 0
-	if cpu != nil {
-		if cpu.UsagePct > 90 || (!cpuLoadIsHostWide(d.Guest) && cpu.LoadAvg1/float64(numCPU)*100 > 90) {
-			issues++
-		}
-		if cpu.StealPct > 10 {
-			issues++
-		}
-	}
-	if thermal != nil && thermal.CPUTempC > 95 {
-		issues++
-	}
+	issues := cpuConcernCount(cpu, thermal, numCPU, cpuLoadIsHostWide(d.Guest))
 	if issues == 0 {
 		level, text := v.SubcommandSummary("CPU")
 		icon := asciiOr("ok", iconOK, mode)
@@ -291,6 +280,26 @@ func printCPUReport(ctx context.Context, d cpuReportData, mode output.OutputMode
 	} else {
 		fmt.Printf("%s %d CPU concern(s) found%s\n", asciiOr("warn", iconWarnSp, mode), issues, timing)
 	}
+}
+
+// cpuConcernCount counts the readings the closing line reports as concerns.
+// The steal and temperature boundaries are the analysis constants, so this line
+// cannot disagree with the insight `dsd health` raises on the same reading (F31:
+// it used strict > where analysis uses >=).
+func cpuConcernCount(cpu *models.CPUInfo, thermal *models.ThermalInfo, numCPU int, loadIsHostWide bool) int {
+	issues := 0
+	if cpu != nil {
+		if cpu.UsagePct > 90 || (!loadIsHostWide && cpu.LoadAvg1/float64(numCPU)*100 > 90) {
+			issues++
+		}
+		if cpu.StealPct >= analysis.CPUStealWarnPct {
+			issues++
+		}
+	}
+	if thermal != nil && thermal.CPUTempC >= analysis.CPUTempCritC {
+		issues++
+	}
+	return issues
 }
 
 // cpuTotalFailureErr returns a non-nil error when every CPU-family collector

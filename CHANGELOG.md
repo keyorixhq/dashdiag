@@ -17,6 +17,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 - `config.Load` no longer crashes `dsd` when the config parser panics on a malformed config file; the panic becomes an ordinary load error and `dsd` falls back to defaults with the error disclosed, like any other unparsable config.
+- `--json` no longer prints human text or nothing on the "nothing to report" paths: `dsd history`, `dsd baseline list` print `[]`; `dsd pve` off a Proxmox node prints `{"is_pve": false, ...}`; `dsd tls` with no certificates prints the usual TLS object; `dsd db` with no running server prints `{"stopped": [...]}`; `dsd story` prints `{"status", "snapshots", "story"}`. `dsd tips` and `dsd examples` stay text-only (README says so).
+- `dsd health` rejects a stray argument (`dsd health --report somepath` used to ignore `somepath`) and the hidden `--share` flag returns "not implemented" instead of being silently ignored.
+- `dsd health --explain` maps `CPU Thermal` to the thermal topic, no longer explains the endpoint `Services` check with the systemd topic, and resolves `Network/DNS` and `Memory/Slab` to their base topic.
 
 ## [2.8.0] - 2026-12-04
 
