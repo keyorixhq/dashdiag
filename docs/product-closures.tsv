@@ -31,7 +31,7 @@
 #     were deleted.
 
 BUG-001	./internal/collectors	TestLoadAvgDarwin_LocaleCommaDecimal	d00db10	comma-decimal locale must not parse macOS load average as 0
-BUG-002	./internal/collectors	TestProcessesCollector_CollectDarwin	54f7906	macOS zombie detection must read the stat column, not comm, for process state
+BUG-002	./internal/collectors	TestProcessesCollector_CollectDarwin	54f7906	macOS zombie detection must read the stat column, not comm, for process state (proven on Linux by design: the test calls collectDarwin directly with fixture ps output, and collectDarwin has no GOOS check; only Collect()'s dispatch does, so the file's _linux suffix does not weaken the claim)
 BUG-005	./internal/collectors	TestProcessesCollector_Collect_Linux	6909b6d	hung-process detail (PID/wchan) must be captured at collection time, not re-derived later
 BUG-006	./internal/collectors	TestSwapCollector_Collect_SwapsAndZram	39573cd	ZramUsedPct must be populated, not left at its zero-default
 BUG-007	./internal/collectors	TestPingRTT_ICMPUnavailable_TCPSucceeds	15c217b	an unprivileged ICMP failure must fall back to TCP, not report the gateway unreachable
@@ -52,16 +52,16 @@ GAP-1-cleanup-on-failure	./internal/fleet	TestRunHost_CleansUpOnRemoteCommandFai
 GAP-1-cleanup-error-reported	./internal/fleet	TestRunHost_CleanupFailureReported	e960f7a9	a cleanup failure must be reported (CleanupError), never silently swallowed
 GAP-1-write-invariant	.	TestWriteCapableCallSitesAreOwnArtifactsOnly	e960f7a9	every write-capable call site outside internal/fleet must write only the operator's own output artifact
 BUG-101	./internal/collectors	TestTryOVALFallback_FoundWithRealInstalledPackage	2f8acf5e	single-CVE OVAL check (dsd cve check --oval) now vendor-dispatches to Ubuntu/Debian parsing, matching the bulk --oval-scan path
-DEMO-1	./cmd	TestDemoDefaultScenario	TBD-on-merge	first-run wow without a broken host: `dsd demo` with zero args renders a real-looking broken-host diagnosis via the live render pipeline, no hardware/files/network required
-SHARE-1	./internal/share	TestRedactText_SecretsAndIdentifiers	TBD-on-merge	dsd share's redaction pass strips secrets plus hostnames/IPv4/IPv6/MACs/usernames/serials/cloud-IDs/emails from a rendered report, keeping labels intact
-SHARE-2	./cmd	TestRenderShareArtifact_AllFormats	TBD-on-merge	every dsd share --format value (md/html/text/blob) renders, redacts the fixture hostname by default, and the text format stays within the 40-line ticket budget
-SHARE-3	./cmd	TestToolShare_FromPathRejectsOutsideCWD	TBD-on-merge	the dsd_share MCP tool's from_path is CWD-confined via safeBundlePath, matching dsd_capture/dsd_replay/dsd_diff's path-argument threat model
-TOPCATCH-1	./internal/render	TestRenderJSON_TopCatchField_NullWhenHealthy	TBD-on-merge	the top_catch JSON key is always present (never omitted) even when there's no CRIT/WARN — a consumer checking for the key's existence always finds it
-GH-1224	./internal/collectors	TestCollectPostgresMetrics_RootNeverSwitchesUser	TBD-on-merge	the Postgres collector never switches to the postgres OS user (no sudo -u postgres); root degrades to "couldn't look" with a run-as-postgres hint
-GH-1203	./internal/collectors	TestParseSSHConfig_IncludeExpandedInPlace	TBD-on-merge	sshd_config file-parse fallback follows Include in place and keeps the first obtained value per keyword, matching sshd -T on pve01
-GH-1205-RTT	./internal/collectors	TestReachableRTT	TBD-on-merge	a probe that got replies never reports the -1 unreachable sentinel, even with a forged future-timestamp echo reply
-GH-1205-CONFIG	./internal/config	TestLoad_ConfigWithoutSecurityKeepsDefaults	TBD-on-merge	a config file without a security block keeps the default allowed ports and SSH thresholds
-GH-1205-QR	./internal/output	TestPrintQRCode_AllControlURL	TBD-on-merge	PrintQRCode sanitises before its empty check, so an all-control URL prints nothing
-GH-1205-YAML	./internal/yamlsafe	TestUnmarshal_RejectsNonScalarKeys	TBD-on-merge	yamlsafe rejects non-scalar mapping keys in linear time instead of reaching the library's quadratic duplicate check
-DRP1-CLOCK	./internal/collectors	TestCollectLinux_ReplayMissingClockStateIsNotRecorded	TBD-on-merge	a replay bundle missing clock/state reports not_recorded instead of reading the replaying machine's live clock
-DRP1-SAMPLEGAP	./internal/collectors	TestTwoSampleCollectorsPromptOnReplay	TBD-on-merge	the I/O and swap collectors do not wait the live sample gap on replay
+DEMO-1	./cmd	TestDemoDefaultScenario	0669da5	first-run wow without a broken host: `dsd demo` with zero args renders a real-looking broken-host diagnosis via the live render pipeline, no hardware/files/network required
+SHARE-1	./internal/share	TestRedactText_SecretsAndIdentifiers	a3b54af	dsd share's redaction pass strips secrets plus hostnames/IPv4/IPv6/MACs/usernames/serials/cloud-IDs/emails from a rendered report, keeping labels intact
+SHARE-2	./cmd	TestRenderShareArtifact_AllFormats	a3b54af	every dsd share --format value (md/html/text/blob) renders, redacts the fixture hostname by default, and the text format stays within the 40-line ticket budget
+SHARE-3	./cmd	TestToolShare_FromPathRejectsOutsideCWD	a3b54af	the dsd_share MCP tool's from_path is CWD-confined via safeBundlePath, matching dsd_capture/dsd_replay/dsd_diff's path-argument threat model
+TOPCATCH-1	./internal/render	TestRenderJSON_TopCatchField_NullWhenHealthy	3b36f7c	the top_catch JSON key is always present (never omitted) even when there's no CRIT/WARN — a consumer checking for the key's existence always finds it
+GH-1224	./internal/collectors	TestCollectPostgresMetrics_RootNeverSwitchesUser	6a31497	the Postgres collector never switches to the postgres OS user (no sudo -u postgres); root degrades to "couldn't look" with a run-as-postgres hint
+GH-1203	./internal/collectors	TestParseSSHConfig_IncludeExpandedInPlace	6a31497	sshd_config file-parse fallback follows Include in place and keeps the first obtained value per keyword, matching sshd -T on pve01
+GH-1205-RTT	./internal/collectors	TestReachableRTT	6a31497	a probe that got replies never reports the -1 unreachable sentinel, even with a forged future-timestamp echo reply
+GH-1205-CONFIG	./internal/config	TestLoad_ConfigWithoutSecurityKeepsDefaults	6a31497	a config file without a security block keeps the default allowed ports and SSH thresholds
+GH-1205-QR	./internal/output	TestPrintQRCode_AllControlURL	6a31497	PrintQRCode sanitises before its empty check, so an all-control URL prints nothing
+GH-1205-YAML	./internal/yamlsafe	TestUnmarshal_RejectsNonScalarKeys	6a31497	yamlsafe rejects non-scalar mapping keys in linear time instead of reaching the library's quadratic duplicate check
+DRP1-CLOCK	./internal/collectors	TestCollectLinux_ReplayMissingClockStateIsNotRecorded	6510c81	a replay bundle missing clock/state reports not_recorded instead of reading the replaying machine's live clock
+DRP1-SAMPLEGAP	./internal/collectors	TestTwoSampleCollectorsPromptOnReplay	6510c81	the I/O and swap collectors do not wait the live sample gap on replay

@@ -2,9 +2,10 @@
 
 # DashDiag checks reference
 
-Every health check `dsd` runs, with what it looks at, why it matters, how the
-verdict is decided, and how to investigate and fix it. Run `dsd explain <topic>`
-for any of these, or `dsd explain --search <keyword>` to find one by content.
+The most common health checks `dsd` runs, with what each looks at, why it matters,
+how the verdict is decided, and how to investigate and fix it. This is not the
+complete list: some checks have no topic yet. Run `dsd explain <topic>` for any
+of these, or `dsd explain --search <keyword>` to find one by content.
 
 - [BIND / named DNS server](#bind--named-dns-server)
 - [Network bonding](#network-bonding)

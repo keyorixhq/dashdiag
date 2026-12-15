@@ -27,8 +27,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: {fetch-depth: 0}
 
-      # Floating minor, not go.mod's exact patch — see ci.yml's top-of-file note
-      # (a go.mod-pinned patch silently goes stale on a stdlib CVE fix).
+      # go-version-file: go.mod, as ci.yml's top-of-file note requires, so CI and
+      # release build with the same toolchain.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: {go-version-file: go.mod, cache: true}
 
@@ -53,6 +53,9 @@ jobs:
         run: |
           go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.46.3
           scripts/build-packages.sh "${GITHUB_REF_NAME#v}"
+          # docs/RELEASE.md promises checksums.txt covers every artifact; the
+          # first sha256sum above ran before the packages existed.
+          cd dist && sha256sum -- *.deb *.rpm >> checksums.txt
 
       - name: Build AppImages
         run: |
@@ -77,15 +80,15 @@ jobs:
       # Sign the FINAL checksums.txt with minisign — the authenticity anchor that
       # `dsd update` verifies in-binary (closes the self-updater single-origin gap).
       # Inert until the maintainer adds the MINISIGN_SECRET_KEY secret (SIGN env
-      # above): a missing key SKIPS this step and never fails a release, exactly
-      # like the Homebrew-tap job. checksums.txt.minisig ships via `files: dist/*`.
+      # above): a missing key SKIPS this step; the "Refuse unsigned release" step
+      # below then fails the release rather than publishing it unsigned. checksums.txt.minisig ships via `files: dist/*`.
       - name: Sign checksums.txt (minisign)
         if: ${{ env.SIGN == 'true' }}
         env:
           MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
           MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
         run: |
-          # `minisign` isn't packaged for ubuntu-22.04 (not even in universe —
+          # `minisign` isn't packaged for Ubuntu (not even in universe —
           # confirmed 2026-07-06 when a release failed on this exact step).
           # Fetch the upstream prebuilt binary directly instead, pinned to an
           # exact version + sha256, matching this repo's own convention of not
@@ -126,6 +129,16 @@ jobs:
           echo "::group::AppImage (extract-and-run, no FUSE in CI)"
           run debian:13 "install -m755 /d/dsd-${VER}-x86_64.AppImage /tmp/a && /tmp/a --appimage-extract-and-run --version"
           echo "::endgroup::"
+
+      # Refuse to publish a release without checksums.txt.minisig: every installed
+      # `dsd update` requires it (docs/RELEASE_SIGNING.md), so an unsigned release
+      # would make every client refuse to update until someone notices.
+      - name: Refuse unsigned release
+        run: |
+          if [ ! -f dist/checksums.txt.minisig ]; then
+            echo "unsigned release refused - checksums.txt.minisig is missing (is MINISIGN_SECRET_KEY set?)"
+            exit 1
+          fi
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3

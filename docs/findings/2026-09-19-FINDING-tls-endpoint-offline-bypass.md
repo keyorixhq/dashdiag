@@ -2,7 +2,7 @@
 
 **Date:** 2026-09-19
 **Severity:** medium
-**Status:** reported, not fixed (per fuzzing-campaign policy: report, don't fix)
+**Status:** fixed on main by `3d5b4c60` (#1115): `--endpoint` honours `DSD_OFFLINE` before dialing; the guard test is now `TestTLSEndpointHonoursOfflineGate`. Originally reported, not fixed (per fuzzing-campaign policy: report, don't fix); the reproduction below describes the pre-fix behaviour.
 **Component:** `internal/collectors/tls_remote.go` (`CheckRemoteEndpoint` /
 `checkRemoteEndpointLive`), invoked from `cmd/tls.go:390` (`dsd tls --endpoint host:port`)
 
