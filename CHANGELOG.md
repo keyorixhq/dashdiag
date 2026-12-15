@@ -11,6 +11,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- Documentation sweep (DD-CONSISTENCY-1): README command table lists every visible command and the current version and Go requirement; `docs/ARCHITECTURE.md`, `.cursorrules`, `docs/THREAT_MODEL.md`, `docs/PLATFORM_COVERAGE.md` and the closure ledger match the code; `schema/example-output.json` is a valid current document; `docs/CHECKS.md` no longer claims to list every check. New guards fail on a doc that cites a missing file or test, a README missing a command, or an example that violates the schema.
+- First-run wizard and `dsd services` no longer claim that the profile affects thresholds or that `dsd init` exists; the generated `~/.dsd.yaml` points at `dsd health --policy FILE`.
+
 ### Fixed
 - `config.Load` no longer crashes `dsd` when the config parser panics on a malformed config file; the panic becomes an ordinary load error and `dsd` falls back to defaults with the error disclosed, like any other unparsable config.
 

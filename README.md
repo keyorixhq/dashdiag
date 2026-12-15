@@ -8,8 +8,8 @@
 Your car has had a health scanner since 1996. Plug it in, get:
 *"cylinder 3 misfire, coolant temp sensor reading high."* No guessing.
 
-`dsd` does the same for Linux. One command. Full picture. 1–3 seconds.
-No agents. No cloud. No registration. Single binary over SSH.
+`dsd` does the same for Linux. One command. Full picture. A few seconds.
+No agents. No cloud. No registration required. Single binary over SSH.
 
 ---
 
@@ -124,7 +124,7 @@ into a ticket, a Slack thread, or hand it straight to your AI agent:
 ```
 $ dsd share --format text --stdout
 
-<host> · Ubuntu 24.04 LTS · dsd v0.6.10
+<host> · Ubuntu 24.04 LTS · dsd v2.8.0
 2026-09-23 16:21:24 UTC
 
 Verdict: CRIT — 1 critical, 2 warning
@@ -134,7 +134,7 @@ Top catch: container "payments-api" is crash looping (restarted >5 times); 3 con
 [WARN] hardening — container "ci-runner" mounts /var/run/docker.sock — full host root from inside the container → fix: note: a compromised container with the socket = host takeover (https://dashdiag.sh/checks/hardening)
 [WARN] memory — memory at 92% — OOM kill risk → fix: to inspect: docker stats --no-stream (https://dashdiag.sh/checks/memory)
 
-— dsd v0.6.10 · https://github.com/keyorixhq/dashdiag · https://dashdiag.sh/?src=share
+— dsd v2.8.0 · https://github.com/keyorixhq/dashdiag · https://dashdiag.sh/?src=share
 ```
 
 No backend, no upload, no network — just a local file (or stdout with
@@ -212,7 +212,7 @@ wget -qO /usr/local/bin/dsd \
   && chmod +x /usr/local/bin/dsd
 ```
 
-Or build from source (requires Go 1.22+):
+Or build from source (requires Go 1.27+):
 
 ```bash
 git clone https://github.com/keyorixhq/dashdiag
@@ -239,7 +239,7 @@ a table of which checks work, degrade, or stay unavailable in each mode.
 | Command | What it does | Time |
 |---|---|---|
 | `dsd demo` | Simulated broken-host diagnosis — no hardware, no network needed | instant |
-| `dsd health` | Full system snapshot — CPU, memory, disk, network, security | ~1–3s |
+| `dsd health` | Full system snapshot — CPU, memory, disk, network, security | ~5s |
 | `dsd cpu` | Load, frequency, temperature, top processes | ~1s |
 | `dsd disk` | Filesystems, SMART, ZFS, LVM RAID, btrfs health | ~3s |
 | `dsd net` | Interfaces, bond slaves, latency, DNS, TCP states | ~5s |
@@ -267,7 +267,29 @@ a table of which checks work, degrade, or stay unavailable in each mode.
 | `dsd explain <topic>` | What a check means, how it's judged, how to fix it (offline reference) | instant |
 | `dsd share` | Redacted, shareable diagnosis — markdown/HTML/text/blob | ~1–3s |
 | `dsd inventory` | Hardware/software inventory export for a CMDB (JSON/CSV) | ~5s |
-| `dsd update` | Self-update to the latest release (checksum-verified) | varies |
+| `dsd baseline` | Save, list and diff golden baselines for drift detection | instant |
+| `dsd capture` | Convert `dsd health --json` output into a replayable fixture YAML | instant |
+| `dsd compare` | Compare health snapshots across multiple hosts | varies |
+| `dsd containerd` | Standalone containerd health — socket, service state, namespaces, container counts | ~5s |
+| `dsd cron` | Cron daemon status, job failures, anacron staleness | ~5s |
+| `dsd db` | Local PostgreSQL, MySQL/MariaDB and Redis/Valkey health | ~5s |
+| `dsd decode` | Decode a shared report blob into a readable diagnosis | instant |
+| `dsd diff` | Diff two capture bundles — what changed between them (offline) | instant |
+| `dsd examples` | Real-world usage workflows | instant |
+| `dsd history` | Recent health-run history from the local state store | instant |
+| `dsd hook` | Install login, git, CI and systemd-timer hooks (`dsd hook install`) | instant |
+| `dsd mcp` | MCP server — expose dsd tools to AI agents over stdio | long-running |
+| `dsd migrate` | Certify a Linux guest came across a hypervisor/cloud migration clean | varies |
+| `dsd mock` | Render a health output from a YAML fixture — no hardware needed | instant |
+| `dsd policy` | Manage policy files for CI gates (`dsd policy init`, `dsd health --policy FILE`) | instant |
+| `dsd processes` | Zombies, hung processes, top CPU and memory | ~3s |
+| `dsd replay` | Re-run the full health check against a raw capture bundle (offline) | instant |
+| `dsd sanitize` | Redact secrets from an existing capture bundle (best-effort) | instant |
+| `dsd steamos` | Steam Deck / SteamOS health — RAUC slots, rootfs, session, /var, Wi-Fi | ~5s |
+| `dsd story` | Narrative incident timeline from captured health snapshots | instant |
+| `dsd thermal` | CPU temperature, core temps, sensor details | ~3s |
+| `dsd tips` | All DashDiag tips and shortcuts | instant |
+| `dsd update` | Self-update to the latest release (minisign-signed checksums, then SHA-256 of the binary) | varies |
 
 Every command supports `--json` for scripting and `--plain` for CI output.
 
@@ -421,7 +443,7 @@ $ dsd guest    # on a VMware VM, an EC2 instance, a container — auto-detected
 
 The split is the point: you self-serve what you own, and the tickets you *do* open arrive
 pre-attributed to the host, with proof. Platform-specific entry points exist too —
-`dsd vmware`, `dsd aws`, `dsd azure`, `dsd gcp`, `dsd oci` — each catching the *silent* failures the
+`dsd guest` (auto-detects VMware, KVM, Proxmox and container guests; `dsd vmware` still works but is hidden), `dsd aws`, `dsd azure`, `dsd gcp`, `dsd oci` — each catching the *silent* failures the
 provider's own console won't surface (a CPU/memory limit throttling you, EBS/ENA throttles,
 Azure Accelerated-Networking that reads "enabled" but never attached). `dsd guest
 --report-html` writes a self-contained, printable report to share.
@@ -474,7 +496,7 @@ done
 determine something), `2` = critical issues, `3` = the tool itself couldn't
 produce a verdict (bad `--policy` file, etc.) — see COMPATIBILITY.md.
 
-No agent. No port. No registration. Works wherever SSH works.
+No agent. No port. No registration required. Works wherever SSH works.
 
 Running in GitHub Actions? `keyorixhq/dashdiag` is also a composite Action —
 install + policy gate + a redacted report artifact in one step. See
@@ -537,7 +559,7 @@ Requires: Linux kernel 4.18+ or macOS 12+. Single binary, no dependencies.
 - **Read-only** — no writes to the system, ever
 - **No agent** — binary runs on demand, nothing stays resident
 - **No cloud** — all data stays on the machine
-- **Fast** — most commands complete in 1–3 seconds
+- **Fast** — most commands complete in a few seconds
 - **Distro-aware** — detects package manager, init system, container runtime, and hypervisor automatically
 - **Composable** — `--json`, `--plain`, exit codes designed for scripting
 

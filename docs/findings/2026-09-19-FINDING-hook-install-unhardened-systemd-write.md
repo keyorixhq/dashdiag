@@ -2,7 +2,7 @@
 
 **Date:** 2026-09-19
 **Severity:** low
-**Status:** reported, not fixed (per fuzzing-campaign policy: report, don't fix)
+**Status:** fixed on main by `b03dce26` (#1065): the unit files are written with `writeFileNoFollow` (cmd/hook.go). Originally reported, not fixed (per fuzzing-campaign policy: report, don't fix); the reproduction below describes the pre-fix behaviour.
 **Component:** `cmd/hook.go:264,269` (writing
 `/etc/systemd/system/dsd-health.timer` and `.service`)
 

@@ -3,7 +3,7 @@
 This document covers the trust boundaries in dsd where external or
 attacker-influenceable data crosses into dsd's own code — as opposed to the
 collectors, which are covered by the "false-OK" correctness-bug sweeps
-tracked in `BUGS.md`. It is scoped to five surfaces, chosen because they are
+tracked in `BUGS.md`. It is scoped to six surfaces, chosen because they are
 the only places dsd processes data it did not itself just read live off the
 local host:
 
@@ -12,6 +12,7 @@ local host:
 3. The self-updater and release-signing chain (`dsd update`)
 4. Fleet host validation (`dsd fleet`)
 5. MCP tool path arguments (`dsd mcp`)
+6. Local share (`dsd share`, `dsd_share`)
 
 For each surface: what's trusted today, what's verified, and what residual
 risk remains. This is not a full enterprise DFD — dsd is a single static
@@ -39,7 +40,7 @@ adversarial-adjacent, even if not actively malicious.
 
 **What's already mitigated** (`internal/source/tarball.go`, `internal/source/snapshot.go`):
 - Path traversal: entries with `..` or an absolute path are silently
-  skipped (`tarball.go:105-112`).
+  skipped (`internal/source/tarball.go:194-210`, `filepath.IsLocal`).
 - Symlink/device/hardlink entries: skipped outright — only `tar.TypeReg` is
   extracted.
 - Manifest format is checked (`persist.go:164-165`) — an unrecognized
@@ -138,7 +139,7 @@ case that genuinely needs raw bytes. Before this, the flag defaulted to
 `false`, so the common "run the documented command, email the result" path
 shipped unredacted by default.
 
-**Assessment:** this surface is already the most mature of the three — it's
+**Assessment:** this surface is already among the most mature here — it's
 explicitly labeled "best-effort" in code and CLI output
 (`internal/source/sanitize.go:13-18`), has round-trip tests
 (`sanitize_roundtrip_test.go`), and its known gaps are disclosed rather than
@@ -167,7 +168,7 @@ against the compile-time-embedded public key
 (`internal/selfupdate/signingkey.go:14`) → compare the downloaded binary's
 hash against the signed checksum → `os.Rename(tmp, exe)`.
 
-**Fail-closed on every path** (`selfupdate.go:194-239`): missing
+**Fail-closed on every path** (`internal/selfupdate/selfupdate.go:228-285` and `:321-355`): missing
 `checksums.txt.minisig` asset, signature-fetch failure, bad signature, or
 checksum mismatch all abort with no replacement of the running binary. There
 is no `--skip-verify` flag and no environment override — `DSD_NO_UPDATE_CHECK`
@@ -175,7 +176,7 @@ only silences the passive version-nudge, it does not touch the `update`
 command's verification path.
 
 **Atomicity:** the temp file is created in the same directory as the target
-binary (`selfupdate.go:227`, `os.CreateTemp(dir, ...)`), guaranteeing the
+binary (`internal/selfupdate/selfupdate.go:363`, `os.CreateTemp(dir, ...)`), guaranteeing the
 final `os.Rename` is same-filesystem and therefore atomic — no partial-write
 window between verification and use.
 
@@ -258,8 +259,8 @@ allowlist gap waiting to be found the same way this one was.
 ## 5. MCP out_path — `dsd mcp`
 
 **What crosses the boundary:** `out_path`/`bundle_path`/`baseline_path`/
-`current_path` arguments to the four MCP tools (`dsd_capture`, `dsd_replay`,
-`dsd_diff`), validated by `cmd/mcp.go`'s `safeBundlePath`.
+`current_path` arguments to the MCP tools that take a path (`dsd_capture`, `dsd_replay`,
+`dsd_diff`, `dsd_share`; `dsd_health` takes none), validated by `cmd/mcp.go`'s `safeBundlePath`.
 
 **Stated trust assumption before this fix:** "MCP is stdio-only and the
 caller is a trusted local process" — true of the transport, but the

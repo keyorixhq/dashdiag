@@ -2,7 +2,7 @@
 
 **Date:** 2026-09-19
 **Severity:** low
-**Status:** reported, not fixed (per fuzzing-campaign policy: report, don't fix)
+**Status:** fixed on main by `8bd09314` (#933) and consolidated in `1e61dbea` (#1122): `localeSafeCmd` resolves through `platform.RunHardened`. Originally reported, not fixed (per fuzzing-campaign policy: report, don't fix); the reproduction below describes the pre-fix behaviour.
 **Component:** `internal/collectors/collector.go`'s `localeSafeCmd`, called
 from `internal/collectors/network_quick.go:421` (`ping`) and `:634` (`route
 -n get default`, macOS only)

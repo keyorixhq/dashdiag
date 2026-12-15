@@ -171,7 +171,6 @@ func printServicesEmpty(mode output.OutputMode) {
 	fmt.Fprintln(os.Stdout, "        port: 80")
 	fmt.Fprintln(os.Stdout, "        protocol: http")
 	fmt.Fprintln(os.Stdout)
-	fmt.Fprintln(os.Stdout, "    Or run: dsd init  to configure automatically.")
 }
 
 func printServicesResults(results []models.ServiceResult, mode output.OutputMode) {

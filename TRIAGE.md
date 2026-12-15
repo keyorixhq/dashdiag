@@ -532,7 +532,7 @@ numeric parses use Go's `strconv`, locale-independent by language design (always
 reads `.` as decimal sep). The forced-C wrapper is real defense-in-depth — it
 covers *string* uniformity (column headers, status words, month names; the #82
 dmesg `[lun jun 8]` bug) that strconv-immunity does not. Committed guard:
-`internal/collectors/exec_locale_test.go` — `TestCollectorsUseLocaleSafeExec`
+`internal/collectors/exec_locale_test.go` — `TestAllExecCallsResolveThroughTrustedWrapper`
 (static: no raw `exec.Command` outside wrappers) + `TestParsingIsLocaleStable`
 (behavioral: strconv parses dot-decimals, rejects comma-decimals under forced
 es_ES env). Both run in default `go test`, no host.

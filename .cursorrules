@@ -1,5 +1,5 @@
 # DashDiag (.cursorrules)
-# Go 1.22+ · Static binary · Read-only diagnostic CLI
+# Go 1.27 (see go.mod) · Static binary · Read-only diagnostic CLI
 # module: github.com/keyorixhq/dashdiag
 # "One command → instant system health overview"
 # ─────────────────────────────────────────────────────────────────────────────
@@ -8,13 +8,13 @@
 
 This is DashDiag — a Go CLI tool that takes a read-only snapshot of system
 health and exits. It NEVER modifies the system, NEVER runs as a daemon,
-NEVER makes network calls from collectors (only from platform/ and init/).
+makes network calls only when platform.NetworkAllowed() says so (default: none).
 
 The tool must work as a single static binary with zero runtime dependencies.
 Every feature must satisfy all six design constraints:
 1. Works offline
 2. No external API calls by default
-3. Completes in < 35 seconds
+3. Completes in seconds: every collector has its own timeout
 4. Read-only — no side effects on the checked system
 5. Zero-config for basic use
 6. Single static binary — no venv, no node_modules, no runtime deps
@@ -28,26 +28,26 @@ The dependency direction is ONE-WAY and NEVER reversed:
 
   cmd → runner → collectors → models ← analysis ← render ← output
 
-Permitted imports:
-  cmd/          imports: runner, analysis, render, output, platform, baseline, tips, tui, version, config
-  runner/       imports: collectors, models ONLY
-  collectors/   imports: models, platform ONLY
-  models/       imports: NOTHING internal (stdlib only)
-  analysis/     imports: models, config, platform ONLY
-  render/       imports: models, output, baseline ONLY
+Imports as they are today (docs/ARCHITECTURE.md has the table; re-check with go list):
+  cmd/          imports: most internal packages (wiring)
+  runner/       imports: debug ONLY (collectors are handed in through an interface)
+  collectors/   imports: config, cvedata, debug, models, platform, source
+  models/       imports: source (coverage types) only
+  analysis/     imports: baseline, collectors, cvedata, models, platform, runner, yamlsafe
+  render/       imports: analysis, baseline, models, output, platform, runner, store, tips, version
   output/       imports: NOTHING internal (stdlib + lipgloss only)
   platform/     imports: NOTHING internal (stdlib only)
-  baseline/     imports: models, runner, output
+  source/       imports: platform
+  baseline/     imports: models, output, platform, runner, source, version
   tips/         imports: output, version ONLY
-  tui/          imports: output ONLY
-  init/         imports: platform, output ONLY
+  tui/          imports: NOTHING internal
+  init/         imports: output, platform, tui
   config/       imports: NOTHING internal (stdlib + viper only)
 
 FORBIDDEN import directions (cause circular dependencies):
   collectors importing analysis   — NEVER
   collectors importing render     — NEVER
   models importing anything internal — NEVER
-  output importing models         — NEVER
   analysis importing render       — NEVER
 
 
@@ -55,7 +55,8 @@ FORBIDDEN import directions (cause circular dependencies):
 
 ### Collectors
 - Pure functions: input = context.Context, output = (interface{}, error)
-- Return RAW data only — never set Status, StatusReason, or thresholds
+- Return RAW data; do not set Status, StatusReason or thresholds in new code
+  (known older exceptions: services, firmware, kvm_linux, k8s — see docs/ARCHITECTURE.md)
 - Never spawn goroutines — the runner owns all concurrency
 - Implement the Collector interface:
     Name()    string
@@ -74,7 +75,8 @@ FORBIDDEN import directions (cause circular dependencies):
 ### Analysis
 - THE ONLY PLACE that sets Status and StatusReason
 - Reads raw collector output, applies thresholds, produces []models.Insight
-- Thresholds come from config (user-configurable), with hardcoded defaults
+- Thresholds are hardcoded defaults in analysis (internal/analysis/thresholds.go);
+  operators override them with --policy FILE, not with ~/.dsd.yaml
 
 ### Runner
 - Owns ALL concurrency — runs collectors in parallel with goroutines
@@ -84,7 +86,7 @@ FORBIDDEN import directions (cause circular dependencies):
 
 ### cmd/ files (commands)
 - WIRING ONLY — connect flags to packages
-- Maximum 80 lines per file
+- Keep files small; health.go and a few others are long today, do not add logic there
 - No business logic — if you write an if-statement not about flags, move it
 
 
@@ -114,7 +116,7 @@ healthCmd.AddCommand(healthDeepCmd) — NOT rootCmd.AddCommand(healthDeepCmd)
 Results in: dsd health deep (correct), NOT dsd health-deep (wrong)
 
 ### 7. Exit codes must flow from insights, not error handling
-0=all OK, 1=WARN, 2=CRIT. Derive from highest severity insight.
+0=all OK, 1=WARN, 2=CRIT, 3=no verdict. Derive from highest severity insight.
 os.Exit() permitted ONLY in cmd/ files for this purpose.
 
 ### 8. Context must be propagated, never re-created
@@ -162,7 +164,7 @@ Always check platform.CloudEnvironment in analysis layer.
 - t.Parallel() at top of every test and sub-test
 - NEVER read real /proc in tests — use testdata/fixtures/
 - Use t.TempDir() for any test that writes files
-- Golden files in testdata/golden/, update with: go test ./... -update
+- Golden files live in the package's own testdata/ directory
 
 
 ## OUTPUT FORMAT RULES
@@ -171,7 +173,7 @@ Always check platform.CloudEnvironment in analysis layer.
 - Never fmt.Printf with raw ANSI codes — always lipgloss
 - --json must always be valid JSON (validate in tests)
 - --plain must work in CI (no ANSI, no emoji)
-- Exit codes: 0=OK, 1=WARN, 2=CRIT (public contract, never change)
+- Exit codes: 0=OK, 1=WARN, 2=CRIT, 3=no verdict (public contract, never change)
 
 
 ## CONFIDENCE THRESHOLD — WHEN TO ASK VS WHEN TO ACT
@@ -218,7 +220,7 @@ When in doubt: make it simpler. Ship the minimal correct implementation first.
 
 ─────────────────────────────────────────────────────────────────────────────
 # REFERENCE: Key file locations
-# docs/ARCHITECTURE.md                  — complete product specification
+# docs/ARCHITECTURE.md                  — why the pipeline is shaped this way
 # internal/models/         — all data structs (read before writing collectors)
 # internal/output/tty.go   — OutputMode enum
 # internal/runner/         — Collector interface definition

@@ -2,7 +2,7 @@
 
 **Date:** 2026-09-19
 **Severity:** low
-**Status:** reported, not fixed (per fuzzing-campaign policy: report, don't fix)
+**Status:** fixed on main by `0c79356d` (#1114): baseline paths fail closed on an unresolvable `$HOME`. Originally reported, not fixed (per fuzzing-campaign policy: report, don't fix); the reproduction below describes the pre-fix behaviour and its test no longer exists.
 **Component:** `internal/baseline/baseline.go:67` (`baselineDir`),
 `internal/baseline/golden.go:11` (`goldenDir`),
 `internal/baseline/security_baseline.go:63` (`SecurityBaselinePath`)

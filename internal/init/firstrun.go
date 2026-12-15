@@ -37,7 +37,7 @@ func RunWizard(_ output.OutputMode) error {
 		fmt.Printf("Detected server type: %s (process list unavailable — please verify)\n", profile)
 	}
 	chosen, err := tui.RunSingleSelect(
-		"Confirm server profile (affects default thresholds):",
+		"Confirm server profile:",
 		[]string{"web", "database", "kubernetes", "proxmox", "general"},
 	)
 	if err != nil {
@@ -61,7 +61,7 @@ func writeProfileConfig(profile string) {
 		return
 	}
 	path := filepath.Join(home, ".dsd.yaml")
-	content := fmt.Sprintf("# DashDiag configuration\n# Profile: %s\n# Edit thresholds here\nthresholds:\n", profile)
+	content := fmt.Sprintf("# DashDiag configuration\n# Profile: %s\n# Thresholds are not read from this file; gate on custom limits with: dsd health --policy FILE (dsd policy init prints a starter)\n", profile)
 	// O_EXCL: atomically create-if-absent instead of Stat-then-WriteFile.
 	// The Stat check had a TOCTOU window, and independent of timing, if
 	// ~/.dsd.yaml were a dangling symlink, os.Stat would report "not exist"
