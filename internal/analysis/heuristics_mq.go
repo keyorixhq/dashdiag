@@ -20,7 +20,7 @@ func checkRabbitMQ(r models.RabbitMQInfo) []models.Insight {
 		return []models.Insight{unverifiedInsight(models.ReasonUnreadable, "INFO", mqCatRabbitMQ,
 			"RabbitMQ's AMQP port is up, but diagnostics could not be read",
 			[]string{
-				"note: run dsd as root or the rabbitmq user (needs the Erlang cookie) for alarm and node checks",
+				"note: run dsd as the rabbitmq user (needs the Erlang cookie) for alarm and node checks",
 				mqInspectAlarms,
 			},
 		)}

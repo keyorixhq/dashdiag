@@ -10,14 +10,12 @@ import (
 	"github.com/keyorixhq/dashdiag/internal/models"
 )
 
-// rabbitmqRun runs a rabbitmq CLI command. RabbitMQ's diagnostics need the Erlang
-// cookie, which belongs to the rabbitmq OS user — so as root we run via
-// `sudo -n -u rabbitmq` (peer to that user; -n so it never blocks on a password).
-// As a non-root user we run directly (works if the caller IS the rabbitmq user).
+// rabbitmqRun runs a rabbitmq CLI command as the current user. RabbitMQ's
+// diagnostics need the Erlang cookie, which belongs to the rabbitmq OS user; dsd
+// never switches to another OS user (no `sudo -u rabbitmq`, the same policy as
+// the Postgres collector, GH-1224), so run dsd as the rabbitmq user to read it.
+// Without the cookie the CLI fails and the caller reports "not checked".
 func rabbitmqRun(ctx context.Context, cli string, args ...string) (string, error) {
-	if geteuid() == 0 {
-		return runCmd(ctx, "sudo", append([]string{"-n", "-u", "rabbitmq", "--", cli}, args...)...)
-	}
 	return runCmd(ctx, cli, args...)
 }
 
@@ -66,7 +64,7 @@ func (c *RabbitMQCollector) Collect(ctx context.Context) (interface{}, error) {
 	// cookie). A failure here means "couldn't look", not "node down" — the AMQP
 	// port already answered.
 	if out, err := rabbitmqRun(ctx, cli, "-q", "ping"); err != nil || !strings.Contains(out, "Ping succeeded") {
-		info.StatusReason = "rabbitmq diagnostics unavailable (need root or the rabbitmq user / Erlang cookie)"
+		info.StatusReason = "not checked: rabbitmq diagnostics need the rabbitmq user's Erlang cookie; run dsd as the rabbitmq user"
 		return info, nil //nolint:nilerr // diagnostics failure is carried in StatusReason, not the error
 	}
 	info.DiagnosticsRead = true

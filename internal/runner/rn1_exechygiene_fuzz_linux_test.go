@@ -107,13 +107,50 @@ func TestRN1ExecHelper(t *testing.T) {
 		time.Sleep(time.Duration(n) * time.Millisecond)
 		os.Exit(0)
 	case "hang":
-		select {} // block forever; only a kill ends this
+		waitUntilOrphaned() // block until killed (or the parent dies)
 	case "ignoresig":
 		signal.Ignore(syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
-		select {} // ignores catchable signals; SIGKILL still reaps it
+		waitUntilOrphaned() // ignores catchable signals; SIGKILL still reaps it
 	default:
 		os.Exit(0)
 	}
+}
+
+// waitUntilOrphaned blocks until the helper's parent is gone. The parent is the
+// fuzz worker, which the coordinator SIGKILLs when -fuzztime expires; a helper
+// parked in select{} would then outlive it as an orphan.
+func waitUntilOrphaned() {
+	ppid := os.Getppid()
+	for os.Getppid() == ppid {
+		time.Sleep(50 * time.Millisecond)
+	}
+	os.Exit(0)
+}
+
+var cloexecOnce sync.Once
+
+// markFuzzFDsCloexec sets close-on-exec on every inherited fd above stderr. The
+// coordinator hands the fuzz worker its comm pipes and shared-memory file as fds
+// 3.. WITHOUT close-on-exec, and os/exec does not close them, so every helper
+// child inherits the worker's write end of the pipe back to the coordinator.
+// If the worker is killed at fuzztime with a hung child alive, the child keeps
+// that pipe open, the coordinator never sees EOF and the run hangs forever.
+// Marking them CLOEXEC is invisible to the worker itself.
+func markFuzzFDsCloexec(t *testing.T) {
+	t.Helper()
+	cloexecOnce.Do(func() {
+		ents, err := os.ReadDir("/proc/self/fd")
+		if err != nil {
+			t.Fatalf("reading /proc/self/fd: %v", err)
+		}
+		for _, e := range ents {
+			fd, err := strconv.Atoi(e.Name())
+			if err != nil || fd <= 2 {
+				continue
+			}
+			syscall.CloseOnExec(fd)
+		}
+	})
 }
 
 // --- oracle instrumentation (linux /proc) ---
@@ -301,6 +338,7 @@ func FuzzCollectorExecHygiene(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		behavior, n, timeout := decodeExecSpec(data)
+		markFuzzFDsCloexec(t)
 
 		execHygieneMu.Lock()
 		defer execHygieneMu.Unlock()

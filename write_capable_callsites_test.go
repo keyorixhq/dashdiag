@@ -34,11 +34,13 @@ import (
 	"github.com/keyorixhq/dashdiag/internal/testutil/srcpath"
 )
 
-// writeCallRe matches the exact function set GAP-1 named. OpenFile is
+// writeCallRe matches the function set GAP-1 named, widened by F28 to the temp-file
+// creators (os.CreateTemp, os.MkdirTemp), the metadata writers and the raw
+// syscall equivalents (syscall.Flock takes a file lock). OpenFile is
 // included unconditionally here; openFileIsWrite below filters out read-only
 // opens (e.g. internal/collectors/logs_linux.go's O_RDONLY /dev/kmsg read)
 // before a match counts.
-var writeCallRe = regexp.MustCompile(`\bos\.(Create|WriteFile|OpenFile|Remove|RemoveAll|Rename|Mkdir|MkdirAll|Chmod|Symlink|Link)\(`)
+var writeCallRe = regexp.MustCompile(`\b(?:os\.(Create|CreateTemp|MkdirTemp|WriteFile|OpenFile|Remove|RemoveAll|Rename|Mkdir|MkdirAll|Chmod|Chown|Lchown|Chtimes|Truncate|Symlink|Link)|syscall\.(Flock|Unlink|Rename|Mkdir|Rmdir|Truncate|Ftruncate))\(`)
 
 // openFileIsWrite reports whether a matched os.OpenFile(...) call requests a
 // write-capable flag. A line with only O_RDONLY (or no flag constant at all,
@@ -168,5 +170,24 @@ func TestWriteCapableCallSitesAreOwnArtifactsOnly(t *testing.T) {
 			"classified in writeCapableAllowlist — read the file, decide whether it's the operator's "+
 			"own output artifact or something touching a path they didn't name, then add it to the "+
 			"allowlist with a reason (or fix it, if it's the latter)", rel)
+	}
+}
+
+// TestWriteCallReCoversTempFilesAndLocks pins F28: the guard used to miss
+// os.CreateTemp, os.MkdirTemp and syscall.Flock, so a new temp-file or lock
+// write site in an unclassified file passed unnoticed.
+func TestWriteCallReCoversTempFilesAndLocks(t *testing.T) {
+	for _, call := range []string{
+		"os.CreateTemp(dir, \"x\")", "os.MkdirTemp(\"\", \"x\")", "syscall.Flock(fd, 2)",
+		"os.Truncate(p, 0)", "os.Chown(p, 0, 0)", "syscall.Unlink(p)", "os.WriteFile(p, b, 0o600)",
+	} {
+		if !writeCallRe.MatchString(call) {
+			t.Errorf("writeCallRe does not match %q", call)
+		}
+	}
+	for _, call := range []string{"os.ReadFile(p)", "os.Stat(p)", "os.Getenv(\"X\")"} {
+		if writeCallRe.MatchString(call) {
+			t.Errorf("writeCallRe wrongly matches read-only %q", call)
+		}
 	}
 }
