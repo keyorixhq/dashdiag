@@ -2,7 +2,7 @@
   "hostname": "db-prod-02",
   "os": "Rocky Linux 9.4",
   "timestamp": "2026-12-15T20:19:47.460602Z",
-  "version": "v2.8.0",
+  "version": "v2.9.0",
   "verdict": "CRIT",
   "counts": {
     "crit": 1,
