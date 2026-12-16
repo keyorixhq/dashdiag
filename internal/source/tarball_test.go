@@ -3,6 +3,7 @@ package source
 import (
 	"archive/tar"
 	"compress/gzip"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -531,5 +532,45 @@ func TestTarGzDirSkipsDirsAndPreservesFileContent(t *testing.T) {
 	nested, err := os.ReadFile(filepath.Join(out, "sub", "nested.txt"))
 	if err != nil || string(nested) != "nested-content" {
 		t.Fatalf("sub/nested.txt = %q, %v", nested, err)
+	}
+}
+
+// TestLoadTarballValidArchiveNoManifest covers LoadTarball's second failure
+// stage: untarGz succeeds (a well-formed archive) but Load rejects the
+// extracted directory because it holds no manifest.json. The caller must see
+// ErrNotNativeBundle so it can fall back to a non-native snapshot format.
+func TestLoadTarballValidArchiveNoManifest(t *testing.T) {
+	t.Parallel()
+
+	src := filepath.Join(t.TempDir(), "nomanifest.tar.gz")
+	f, err := os.Create(src)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	gz := gzip.NewWriter(f)
+	tw := tar.NewWriter(gz)
+	body := "irrelevant"
+	if err := tw.WriteHeader(&tar.Header{Name: "some-file.txt", Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(body))}); err != nil {
+		t.Fatalf("write header: %v", err)
+	}
+	if _, err := tw.Write([]byte(body)); err != nil {
+		t.Fatalf("write body: %v", err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatalf("tar close: %v", err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatalf("gzip close: %v", err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatalf("file close: %v", err)
+	}
+
+	_, err = LoadTarball(src)
+	if !errors.Is(err, ErrNotNativeBundle) {
+		t.Fatalf("LoadTarball of a valid archive without manifest.json: err = %v, want ErrNotNativeBundle", err)
+	}
+	if errors.Is(err, ErrRejected) {
+		t.Errorf("a missing manifest is not a defensive-limit rejection, got ErrRejected: %v", err)
 	}
 }
