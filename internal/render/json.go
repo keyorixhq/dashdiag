@@ -50,6 +50,11 @@ type JSONOutput struct {
 	// Additive (DD-COVERAGE-1); verdict and status are unchanged. See
 	// JSONCoverage and COMPATIBILITY.md.
 	Coverage JSONCoverage `json:"coverage"`
+	// Demo is true only in `dsd demo --json`, marking simulated data that is not
+	// this host. Additive, omitempty: absent from `dsd health --json` (and every
+	// other producer), so consumers validating against the frozen schema see no
+	// change there.
+	Demo bool `json:"demo,omitempty" yaml:"demo,omitempty"`
 }
 
 // JSONCoverage is the run-level coverage summary: the same numbers the
@@ -168,9 +173,9 @@ func RenderJSON(results []runner.Result, insights []models.Insight) ([]byte, err
 }
 
 // BuildJSONOutput returns the same structured value RenderJSON marshals, for
-// callers that need to extend the JSON contract additively (e.g. `dsd demo`'s
-// top-level "demo" field) without re-deriving it from results/insights or
-// round-tripping through JSON bytes.
+// callers that need to adjust the value before marshalling (e.g. `dsd demo`
+// sets Demo) without re-deriving it from results/insights or round-tripping
+// through JSON bytes.
 func BuildJSONOutput(results []runner.Result, insights []models.Insight) JSONOutput {
 	return buildOutput(results, insights)
 }

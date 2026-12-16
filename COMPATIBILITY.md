@@ -55,6 +55,7 @@ These top-level keys, their types, and their meanings are stable:
 | `checks`    | array    | Always present (may be empty) |
 | `insights`  | array    | Always present (may be empty) |
 | `coverage`  | object `{checked,not_checked,not_applicable}` (integers) | Always present (added in 2.6.0, additive); see §2 |
+| `demo`      | boolean  | Optional: present and `true` only in `dsd demo --json` (simulated host), absent from `dsd health --json` (additive, after 2.8.0) |
 
 The authoritative machine-readable definition is `schema/dsd-output.json`, generated
 from the `JSONOutput` struct in `internal/render/json.go`. The struct is the source

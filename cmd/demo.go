@@ -163,16 +163,11 @@ func printDemoList() {
 	fmt.Fprintln(os.Stdout, "Run one: dsd demo <name>")
 }
 
-// demoJSONOutput extends the standard dsd health --json contract with a single
-// additive top-level field. Embedding render.JSONOutput (rather than building a
-// map) preserves its field order and keeps this the same schema plus one field,
-// per the additive-only JSON contract rule (docs/ARCHITECTURE.md).
-type demoJSONOutput struct {
-	render.JSONOutput
-	Demo bool `json:"demo"`
-}
-
+// printDemoJSON emits the standard dsd health --json document plus the optional
+// top-level "demo": true (render.JSONOutput.Demo, declared in
+// schema/dsd-output.json), so the output validates against the public schema.
 func printDemoJSON(results []runner.Result, insights []models.Insight) error {
-	out := demoJSONOutput{JSONOutput: render.BuildJSONOutput(results, insights), Demo: true}
+	out := render.BuildJSONOutput(results, insights)
+	out.Demo = true
 	return outputJSON(os.Stdout, out)
 }

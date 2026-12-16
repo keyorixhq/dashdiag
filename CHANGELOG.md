@@ -16,6 +16,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - First-run wizard and `dsd services` no longer claim that the profile affects thresholds or that `dsd init` exists; the generated `~/.dsd.yaml` points at `dsd health --policy FILE`.
 
 ### Fixed
+- `dsd demo --json` validates against `schema/dsd-output.json`: its top-level `"demo": true` was not declared and the schema forbids unknown top-level keys. The schema now declares `demo` as an optional boolean (additive; `dsd health --json` output and every existing field are unchanged, the schema has no version string to bump). A test validates the real `dsd demo --json` output of every scenario against the schema.
 - `config.Load` no longer crashes `dsd` when the config parser panics on a malformed config file; the panic becomes an ordinary load error and `dsd` falls back to defaults with the error disclosed, like any other unparsable config.
 - `--json` no longer prints human text or nothing on the "nothing to report" paths: `dsd history`, `dsd baseline list` print `[]`; `dsd pve` off a Proxmox node prints `{"is_pve": false, ...}`; `dsd tls` with no certificates prints the usual TLS object; `dsd db` with no running server prints `{"stopped": [...]}`; `dsd story` prints `{"status", "snapshots", "story"}`. `dsd tips` and `dsd examples` stay text-only (README says so).
 - `dsd health` rejects a stray argument (`dsd health --report somepath` used to ignore `somepath`) and the hidden `--share` flag returns "not implemented" instead of being silently ignored.
