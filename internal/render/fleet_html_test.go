@@ -3,8 +3,10 @@ package render
 import (
 	"html/template"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestGenerateFleetHTMLReport_Structure(t *testing.T) {
@@ -308,5 +310,30 @@ func TestGenerateFleetHTMLReport_WriteFails(t *testing.T) {
 	}
 	if _, err := GenerateFleetHTMLReport(report); err == nil {
 		t.Error("expected error writing to read-only directory")
+	}
+}
+
+// TestBuildFleetHTML_YearDefaultsToCurrent pins what YearZero leaves open: a
+// zero Year is replaced by the current year, and that year (not "0") reaches
+// the footer. The year is read before and after the call so a New Year
+// rollover mid-test cannot fail it.
+func TestBuildFleetHTML_YearDefaultsToCurrent(t *testing.T) {
+	t.Parallel()
+	report := FleetReport{
+		Verdict: "OK", VerdictClass: "ok",
+		Total: 1, CountOK: 1,
+		Hosts: []FleetHostRow{{Host: "web01", Status: "OK", StatusClass: "ok"}},
+	}
+	before := time.Now().Year()
+	html, err := buildFleetHTML(report)
+	after := time.Now().Year()
+	if err != nil {
+		t.Fatalf("buildFleetHTML error: %v", err)
+	}
+	if !strings.Contains(html, "© "+strconv.Itoa(before)) && !strings.Contains(html, "© "+strconv.Itoa(after)) {
+		t.Errorf("footer should carry the current year (%d), got no matching %q in output", before, "© YYYY")
+	}
+	if strings.Contains(html, "© 0 ") {
+		t.Error("footer must not render the unset Year as 0")
 	}
 }
