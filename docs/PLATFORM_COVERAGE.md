@@ -17,7 +17,7 @@ platform-specific logic. Everything claimed about DashDiag traces back to a row 
 | **T3 — Code-path / spoofed** | Platform-specific code path fired via spoofed identity (e.g. `ID=steamos`, DMI override) | The platform-specific *logic* (detection + heuristics) | Representative hardware AND a genuine instance of that platform |
 
 `dsd` version recorded per row so refreshes are tracked. Rows range from `v0.5.x` captures
-to recent releases (the current release is `v2.8.0`); rows on an older version or a `dev`
+to recent releases (the current release is `v2.9.0`); rows on an older version or a `dev`
 build say so, and a refresh is noted where one is pending.
 
 ## Table 1 — Distro coverage

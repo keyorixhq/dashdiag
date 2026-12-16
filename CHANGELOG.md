@@ -11,7 +11,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-16
+
+### Added
+- **More Proxmox checks in `dsd pve` and `dsd health`.** A stopped `pve-cluster`, `pvedaemon`, `pveproxy`, `pvestatd` or (on a clustered node) `corosync` is listed under `[Services]`; a guest holding a config lock shows `[locked: ...]` with the unlock command (#1290). Corosync link-downs, token losses and retransmits from the last hour, a forced quorum (`pvecm expected` lowered) and a single corosync link are reported (#1289). Node clocks are compared across the cluster (WARN from 5s, CRIT from 120s) (#1291). A dead `/etc/pve` mount, a hostname that resolves only to 127.x, `corosync.conf` `config_version` drift against `/etc/pve/corosync.conf`, a two-node cluster without a QDevice and `ringN_addr` given as a hostname are flagged (#1295). Leftover vzdump snapshots (LVM `snap_*_vzdump`, ZFS `@vzdump`) and Ceph health problems, one finding per failing `ceph health` check, are flagged (#1296).
+- `dsd cpu` in a Proxmox/LXC guest hints at a CPU limit set outside the container when CPU pressure is high but no quota or throttling is visible (#1292).
+
 ### Changed
+- `DSD_OFFLINE` now also refuses `dsd update` and `dsd fleet`: both exit 3 (`offline forced by DSD_OFFLINE`) before any request or `ssh`/`scp`; the macOS packages collector no longer runs `brew` with the network off ("not checked (network off)") and runs it with Homebrew analytics, auto-update and env hints disabled (#1303).
+- `zypper` and `tdnf` are queried cache-only (`--no-refresh`, `-C`), like `dnf`, so a package check never refreshes repository metadata (#1304).
+- `dsd` keeps at most the 48 newest timestamped baseline snapshots per host (the window `dsd story` reads); `-latest`, `-prev`, other hosts and other files are never pruned (#1305). `PRIVACY.md` and `SECURITY.md` describe the files `dsd` really writes (`~/.dsd/state.json`, `~/.dsd/baselines/`), and the release docs state how `dsd update`, `install.sh` and the cosign-signed container image verify a release.
+- A PVE backup older than 30 days is CRIT in `dsd health`, matching `dsd pve`; a SUSE subscription expiry is judged once (by the Subscription check) and days remaining round up, so under 24 hours reads 1 instead of EXPIRED; the closing line of `dsd cpu` uses the analysis steal and temperature boundaries.
+- The RabbitMQ collector no longer runs `sudo -n -u rabbitmq` when `dsd` runs as root (the same policy as the Postgres collector: `dsd` never switches OS user). Without the Erlang cookie the check reports "not checked" and asks to run `dsd` as the `rabbitmq` user.
 - Documentation sweep (DD-CONSISTENCY-1): README command table lists every visible command and the current version and Go requirement; `docs/ARCHITECTURE.md`, `.cursorrules`, `docs/THREAT_MODEL.md`, `docs/PLATFORM_COVERAGE.md` and the closure ledger match the code; `schema/example-output.json` is a valid current document; `docs/CHECKS.md` no longer claims to list every check. New guards fail on a doc that cites a missing file or test, a README missing a command, or an example that violates the schema.
 - First-run wizard and `dsd services` no longer claim that the profile affects thresholds or that `dsd init` exists; the generated `~/.dsd.yaml` points at `dsd health --policy FILE`.
 
@@ -21,6 +32,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `--json` no longer prints human text or nothing on the "nothing to report" paths: `dsd history`, `dsd baseline list` print `[]`; `dsd pve` off a Proxmox node prints `{"is_pve": false, ...}`; `dsd tls` with no certificates prints the usual TLS object; `dsd db` with no running server prints `{"stopped": [...]}`; `dsd story` prints `{"status", "snapshots", "story"}`. `dsd tips` and `dsd examples` stay text-only (README says so).
 - `dsd health` rejects a stray argument (`dsd health --report somepath` used to ignore `somepath`) and the hidden `--share` flag returns "not implemented" instead of being silently ignored.
 - `dsd health --explain` maps `CPU Thermal` to the thermal topic, no longer explains the endpoint `Services` check with the systemd topic, and resolves `Network/DNS` and `Memory/Slab` to their base topic.
+- `dsd gpu` prints a pending ECC mode change it already counted (#1285), and reports a "no driver" verdict when the `nvidia` module is loaded without a working driver, with an install hint per distribution family (#1286). `dsd health` gives Ubuntu `ubuntu-drivers install` instead of the Debian `apt-get install nvidia-driver` text (#1294).
+- `dsd net` prints the carrier-flap and TX-drop findings it counted (#1287).
+- `dsd docker` prints the loopback-resolver DNS trap (under `[Daemon]`, INFO when daemon DNS is configured) and counts it and the Compose v1 warning, so "2 warning finding(s)" matches what is printed (#1293).
+- Cloud block volumes (Scaleway Block Storage, GCP Persistent Disk) are no longer shown as HDD and no SMART read is attempted; when the only unverified read is a missing `smartctl`, `dsd disk` says to install `smartmontools` instead of "run as root" (#1294).
+- `dsd pve` no longer reports an HA service in `error` as a fencing-device fault, prints the `[HA]` section on a node with no guests, treats a dead `lrm` as CRIT, no longer prints "Cluster: OK Quorate: yes" for a standalone node, and `dsd health` no longer says Pacemaker is not running on a Proxmox node (#1289).
+- The Nagios output line no longer counts a check twice (once as a failed collector and once as an unverified insight).
+
+### Security
+- Go toolchain 1.27.4 → 1.27.5 and `golang.org/x/net` 0.63.0 → 0.64.0, fixing GO-2026-7038, GO-2026-7049, GO-2026-7051 and GO-2026-7052 (#1306). Release binaries are built with the toolchain pinned in `go.mod`.
+- Other dependency updates: `golang.org/x/crypto` 0.60.0, `modelcontextprotocol/go-sdk` 1.9.0, `gopsutil/v4` 4.26.11, `charmbracelet/x/ansi` 0.12.0, `bubbletea` 1.3.11, `lipgloss` 1.1.1 and indirect updates (#1300, #1306, #1308, #1317).
+
+### Release process (for maintainers)
+- A release now fails before publishing when `checksums.txt.minisig` is missing (new "Refuse unsigned release" step; `MINISIGN_SECRET_KEY` must be set), instead of publishing an unsigned release that `dsd update` rejects. The `.deb` and `.rpm` checksums are now appended to `checksums.txt`, so it covers every artifact (#1315).
 
 ## [2.8.0] - 2026-12-04
 

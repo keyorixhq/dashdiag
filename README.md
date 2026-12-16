@@ -124,7 +124,7 @@ into a ticket, a Slack thread, or hand it straight to your AI agent:
 ```
 $ dsd share --format text --stdout
 
-<host> · Ubuntu 24.04 LTS · dsd v2.8.0
+<host> · Ubuntu 24.04 LTS · dsd v2.9.0
 2026-09-23 16:21:24 UTC
 
 Verdict: CRIT — 1 critical, 2 warning
@@ -134,7 +134,7 @@ Top catch: container "payments-api" is crash looping (restarted >5 times); 3 con
 [WARN] hardening — container "ci-runner" mounts /var/run/docker.sock — full host root from inside the container → fix: note: a compromised container with the socket = host takeover (https://dashdiag.sh/checks/hardening)
 [WARN] memory — memory at 92% — OOM kill risk → fix: to inspect: docker stats --no-stream (https://dashdiag.sh/checks/memory)
 
-— dsd v2.8.0 · https://github.com/keyorixhq/dashdiag · https://dashdiag.sh/?src=share
+— dsd v2.9.0 · https://github.com/keyorixhq/dashdiag · https://dashdiag.sh/?src=share
 ```
 
 No backend, no upload, no network — just a local file (or stdout with
