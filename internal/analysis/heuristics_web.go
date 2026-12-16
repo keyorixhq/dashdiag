@@ -7,9 +7,9 @@ import "github.com/keyorixhq/dashdiag/internal/models"
 // their last-loaded config, so a broken on-disk config is a latent outage that
 // only bites on the next reload — surfaced here as CRIT. An unreadable config
 // (no root) is reported as INFO, never a silent OK.
-func webConfigVerdict(server string, configTested, configValid bool, configError string) []models.Insight {
+func webConfigVerdict(check string, configTested, configValid bool, configError string) []models.Insight {
 	if configTested && !configValid {
-		msg := server + " on-disk config is INVALID — a reload/restart will fail"
+		msg := check + " on-disk config is INVALID — a reload/restart will fail"
 		if configError != "" {
 			// internal-analysis-13-04: configError is the web server's own
 			// config-test stderr — unbounded, unlike internal/collectors/
@@ -19,15 +19,15 @@ func webConfigVerdict(server string, configTested, configValid bool, configError
 			// output size.
 			msg += ": " + truncateHint(configError, 200)
 		}
-		return []models.Insight{insight("CRIT", server, msg,
+		return []models.Insight{insight("CRIT", check, msg,
 			[]string{
 				"to inspect: re-run the server's config test",
-				"note: " + server + " is still serving its last-loaded config — a reload or restart now would fail and could take the service down",
+				"note: " + check + " is still serving its last-loaded config — a reload or restart now would fail and could take the service down",
 			})}
 	}
 	if !configTested {
-		return []models.Insight{unverifiedInsight(models.ReasonCollectorError, "INFO", server,
-			server+" is running; its config was not validated (the config test needs root to read the config)",
+		return []models.Insight{unverifiedInsight(models.ReasonCollectorError, "INFO", check,
+			check+" is running; its config was not validated (the config test needs root to read the config)",
 			[]string{"to inspect: re-run the config test as root"},
 		)}
 	}
