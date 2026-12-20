@@ -73,6 +73,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   — the paths DL1's funnel fuzz excluded for disk I/O — with a hostile-byte corpus and
   asserts no raw terminal control (ESC/CSI/OSC/C1/bidi) reaches the output, including a
   hostile `CheckResult.Status` in a stored baseline history.
+- **JSON-vs-text verdict differentials for DRBD, cloud-init and smartctl
+  (DD-JSONTEXT-DIFF-2).** Three new `//go:build linux` fuzz targets render one
+  abstract machine state into both output formats of the same tool and assert the
+  two existing parsers give the same verdict. `FuzzDRBDJSONTextDifferential` and
+  `FuzzCloudInitJSONTextDifferential` (`internal/analysis/`) drive the real
+  collectors and `ApplyThresholds` (DRBD 8.x `/proc/drbd` vs 9.x
+  `drbdsetup status --json`; `cloud-init status --format=json` vs plain text, with
+  the faithful non-zero exit codes). `FuzzSmartctlJSONTextDifferential`
+  (`internal/collectors/`) compares the smartctl JSON and text parsers at the
+  parser level (health verdict, temperature, failure counters, power-on hours).
+  Known format differences are an explicit, commented allowlist, not skips. Test-only.
 - **Cross-distribution package-update verdict differential (DD-CROSSDISTRO-1).**
   A new `//go:build linux` fuzz target `FuzzPackagesCrossDistroVerdictDifferential`
   (`internal/analysis/`) renders one abstract fact set (N pending non-critical
