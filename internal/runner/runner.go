@@ -103,11 +103,11 @@ func runOne(ctx context.Context, c Collector) Result {
 		// insight the same way any other collector failure does.
 		defer func() {
 			if rec := recover(); rec != nil {
-				done <- Result{Name: c.Name(), Err: fmt.Errorf("collector %s panicked: %v", c.Name(), rec)}
+				done <- sanitizeResult(Result{Name: c.Name(), Err: fmt.Errorf("collector %s panicked: %v", c.Name(), rec)})
 			}
 		}()
 		data, err := c.Collect(tctx)
-		done <- Result{Name: c.Name(), Data: data, Err: err}
+		done <- sanitizeResult(Result{Name: c.Name(), Data: data, Err: err})
 	}()
 
 	var r Result

@@ -39,9 +39,9 @@ standing guards, each with a red/green proof.
    behaviour, the aggregated report (results keyed by name) is identical
    regardless of the nondeterministic completion order.
 
-6. **Output is passed through untouched.** `RunAll` neither drops nor duplicates a
-   collector's `Data`; aggregate output equals the sum of what the collectors
-   produced.
+6. **Output is passed through, except for unsafe text.** `RunAll` neither drops nor
+   duplicates a collector's `Data`; aggregate output equals the sum of what the
+   collectors produced, with one exception (invariant 11).
 
 ## Collector-execution path (`source.Live.Run` → `platform.RunHardened`)
 
@@ -61,3 +61,15 @@ standing guards, each with a red/green proof.
 
 10. **No temp file of dsd.** The exec path leaves no file behind (a pinned TMPDIR
     tree is byte-for-byte unchanged across a run).
+
+## Ingestion boundary (`sanitizeResult`)
+
+11. **Collector text is sanitized at ingestion.** Every string in `Result.Data` (fields,
+    list elements, map keys and values) and the text of `Result.Err` is passed through
+    `source.SanitizeText` in `runOne`, on the success, error and panic paths: control
+    characters, ESC and C1 introducers, CR and bidirectional formatting runes are removed,
+    `\n` and `\t` are kept, and an error keeps its `errors.Is` chain. If the value cannot be
+    walked (nested deeper than the limit) `Data` is dropped and `Err` is set, so it reaches
+    analysis as an unverified check, never as raw data. Guards: `sanitize_test.go`
+    here and `source/textsafety_tree_test.go`. Unexported fields and the raw bytes under
+    `source` (bundle evidence) are out of scope by design.
