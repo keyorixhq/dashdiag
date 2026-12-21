@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/keyorixhq/dashdiag/internal/source"
 	"github.com/keyorixhq/dashdiag/internal/yamlsafe"
 )
 
@@ -88,10 +89,11 @@ func LoadPolicy(path string) (*PolicyFile, error) {
 	}
 	var p PolicyFile
 	if err := yamlsafe.Unmarshal(data, &p); err != nil {
-		return nil, fmt.Errorf("cannot parse policy file %q: %w", path, err)
+		// The parser's message can quote the offending value verbatim.
+		return nil, fmt.Errorf("cannot parse policy file %q: %s", path, source.SanitizeText(err.Error()))
 	}
 	if err := validatePolicy(&p); err != nil {
-		return nil, fmt.Errorf("policy file %q: %w", path, err)
+		return nil, fmt.Errorf("policy file %q: %s", path, source.SanitizeText(err.Error()))
 	}
 	return &p, nil
 }

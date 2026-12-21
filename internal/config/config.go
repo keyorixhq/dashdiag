@@ -9,6 +9,8 @@ import (
 	"syscall"
 
 	"github.com/spf13/viper"
+
+	"github.com/keyorixhq/dashdiag/internal/source"
 )
 
 type Config struct {
@@ -325,6 +327,15 @@ func (s ServiceConfig) validate() error {
 	if s.Host == "" {
 		return fmt.Errorf("host is required (service %q)", s.Name)
 	}
+	// Both strings are printed back in reports. A control or bidirectional
+	// formatting character is never part of a real service name or host, so a
+	// file that has one is rejected, like an out-of-range port.
+	if hasUnsafeText(s.Name) {
+		return fmt.Errorf("name contains control or bidirectional formatting characters (service %q)", s.Name)
+	}
+	if hasUnsafeText(s.Host) {
+		return fmt.Errorf("host contains control or bidirectional formatting characters (service %q)", s.Name)
+	}
 	if s.Port < 1 || s.Port > 65535 {
 		return fmt.Errorf("port %d out of range 1-65535 (service %q)", s.Port, s.Name)
 	}
@@ -342,4 +353,11 @@ func (s ServiceConfig) validate() error {
 		return fmt.Errorf("protocol %q invalid, must be one of tcp/http/https (service %q)", s.Protocol, s.Name)
 	}
 	return nil
+}
+
+// hasUnsafeText reports whether s holds a character that source.SanitizeText
+// would remove or change: control characters (line breaks and tabs included),
+// ESC and C1 introducers, bidirectional formatting runes, invalid UTF-8.
+func hasUnsafeText(s string) bool {
+	return source.SanitizeControl(s) != s
 }
