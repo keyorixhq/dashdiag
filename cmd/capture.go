@@ -31,7 +31,9 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"github.com/keyorixhq/dashdiag/internal/models"
+	"github.com/keyorixhq/dashdiag/internal/output"
 	"github.com/keyorixhq/dashdiag/internal/render"
+	"github.com/keyorixhq/dashdiag/internal/source"
 )
 
 var captureCmd = &cobra.Command{
@@ -130,6 +132,9 @@ func runCapture(cmd *cobra.Command, args []string) error {
 	if err := json.Unmarshal(data, &input); err != nil {
 		return fmt.Errorf("invalid JSON — run: sudo dsd health --json | dsd capture\nerror: %w", err)
 	}
+	if _, err := source.SanitizeTree(&input); err != nil {
+		return fmt.Errorf("capture: %w", err)
+	}
 
 	if len(input.Checks) == 0 {
 		return fmt.Errorf("no checks found in JSON — make sure input is from dsd health --json")
@@ -166,8 +171,10 @@ func runCapture(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("marshalling fixture: %w", err)
 	}
 
+	// Both values land in a YAML comment: keep them on one line so a line break
+	// in either cannot end the comment.
 	header := fmt.Sprintf("# fixture captured from %s (%s)\n# replay with: dsd mock <this-file>\n\n",
-		host, input.OS)
+		output.SanitizeControl(host), output.SanitizeControl(input.OS))
 
 	_, err = os.Stdout.Write(append([]byte(header), out...))
 	return err
