@@ -1,0 +1,2 @@
+### Changed
+- Collector results are now sanitized once, where the runner receives them. Every string a collector returns (struct fields, lists, map keys and values) and the text of its error has control characters, escape sequences and bidirectional formatting characters removed before any other package sees it; line breaks and tabs are kept. Renderers still sanitize on output, so a field a renderer was never taught about, and any new model field, is covered as well. A result that cannot be sanitized is dropped and reported as an unverified check rather than passed on.
