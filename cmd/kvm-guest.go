@@ -122,7 +122,7 @@ func printKVMGuestReport(w io.Writer, info *models.KVMGuestInfo, elapsed time.Du
 	sep := strings.Repeat("─", 60)
 	timing := fmt.Sprintf(" in %.1fs", elapsed.Seconds())
 
-	name := info.ProductName
+	name := output.SanitizeControl(info.ProductName)
 	if name == "" {
 		name = "QEMU/KVM"
 	}

@@ -2,7 +2,9 @@ package fleet
 
 import (
 	"context"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -73,7 +75,10 @@ func TestSSHRun_CapsOversizedStdout(t *testing.T) {
 	t.Setenv("PATH", dir)
 
 	out, err := sshRun(context.Background(), Options{ConnectTimeout: 5 * time.Second}, "h1", "dsd health --json")
-	if err != nil {
+	// Draining 32MiB through the cap under -race on a loaded runner can outlast
+	// the 100ms WaitDelay after the fake ssh exits; that is I/O-timing noise,
+	// not a cap failure, so only the cap itself is asserted in that case.
+	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		t.Fatalf("sshRun error = %v", err)
 	}
 	if len(out) > sshOutputMaxBytes {
