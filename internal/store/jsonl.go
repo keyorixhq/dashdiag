@@ -237,15 +237,32 @@ func validateEntry(e *Entry) error {
 // duplicates the small amount of logic in output.SanitizeControl rather than
 // adding a new cross-package import for one helper.
 func stripControl(s string) string {
-	if !strings.ContainsFunc(s, unicode.IsControl) {
+	if !strings.ContainsFunc(s, isControlOrBidi) {
 		return s
 	}
 	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if isControlOrBidi(r) {
 			return -1
 		}
 		return r
 	}, s)
+}
+
+// isControlOrBidi reports control characters and the bidirectional formatting
+// characters that can reorder text on screen (LRM/RLM/ALM, embeddings,
+// overrides and isolates) — the same set output.SanitizeControl removes.
+func isControlOrBidi(r rune) bool {
+	switch {
+	case unicode.IsControl(r):
+		return true
+	case r == 0x061C, r == 0x200E, r == 0x200F:
+		return true
+	case r >= 0x202A && r <= 0x202E:
+		return true
+	case r >= 0x2066 && r <= 0x2069:
+		return true
+	}
+	return false
 }
 
 // PersistAndPrune appends e to the store at path, then prunes it to

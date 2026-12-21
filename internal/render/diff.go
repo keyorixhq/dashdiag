@@ -76,9 +76,9 @@ func PrintDiff(w io.Writer, before, after *baseline.Snapshot, mode output.Output
 
 	if mode == output.ModeHuman {
 		fmt.Fprintln(w, StyleBold.Render(
-			fmt.Sprintf("⚡ Changes since last run (%s) — %s", ago, before.Hostname)))
+			fmt.Sprintf("⚡ Changes since last run (%s) — %s", ago, output.SanitizeControl(before.Hostname))))
 	} else {
-		fmt.Fprintf(w, "Changes since last run (%s) — %s\n", ago, before.Hostname)
+		fmt.Fprintf(w, "Changes since last run (%s) — %s\n", ago, output.SanitizeControl(before.Hostname))
 	}
 	fmt.Fprintln(w)
 

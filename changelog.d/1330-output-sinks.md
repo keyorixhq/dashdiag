@@ -1,0 +1,2 @@
+### Fixed
+- Several subcommand outputs and report builders now remove control characters, escape sequences and bidirectional formatting characters from text that originates outside dsd: the `k8s` node and pod tables and OS-layer lines, the `db` findings, the `kvm-guest` product name, the title line of `diff`, and the finished markdown, HTML and share-text reports. The stored-history reader also drops bidirectional formatting characters now, matching the rest of the output layer.

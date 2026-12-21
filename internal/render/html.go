@@ -13,6 +13,7 @@ import (
 	"github.com/keyorixhq/dashdiag/internal/baseline"
 	"github.com/keyorixhq/dashdiag/internal/models"
 	"github.com/keyorixhq/dashdiag/internal/output"
+	"github.com/keyorixhq/dashdiag/internal/source"
 	"github.com/keyorixhq/dashdiag/internal/version"
 )
 
@@ -186,7 +187,7 @@ func buildHTML(snap *baseline.Snapshot, insights []models.Insight, elapsed time.
 	if err := htmlReportTmpl.Execute(&buf, data); err != nil {
 		return "", fmt.Errorf("rendering report: %w", err)
 	}
-	return buf.String(), nil
+	return source.SanitizeText(buf.String()), nil
 }
 
 // buildHTMLCheckRows mirrors the markdown report's table: trust the snapshot's

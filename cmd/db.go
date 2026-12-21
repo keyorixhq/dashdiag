@@ -281,7 +281,7 @@ func printDBVerdict(insights []models.Insight, mode output.OutputMode, v render.
 		case "WARN":
 			icon = asciiOr("warn", "⚠️", mode)
 		}
-		fmt.Fprintf(os.Stdout, "  %s %s\n", icon, in.Message)
+		fmt.Fprintf(os.Stdout, "  %s %s\n", icon, output.SanitizeControl(in.Message))
 	}
 	switch {
 	case crit > 0:

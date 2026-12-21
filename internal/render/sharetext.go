@@ -12,6 +12,7 @@ import (
 	"github.com/keyorixhq/dashdiag/internal/baseline"
 	"github.com/keyorixhq/dashdiag/internal/models"
 	"github.com/keyorixhq/dashdiag/internal/output"
+	"github.com/keyorixhq/dashdiag/internal/source"
 	"github.com/keyorixhq/dashdiag/internal/version"
 )
 
@@ -61,7 +62,7 @@ func RenderShareText(snap *baseline.Snapshot, insights []models.Insight, osLabel
 	}
 
 	fmt.Fprintf(&b, "\n— dsd %s · https://github.com/keyorixhq/dashdiag · https://dashdiag.sh/?src=share\n", version.Version)
-	return b.String()
+	return source.SanitizeText(b.String())
 }
 
 // shareTextFindingLine renders one finding as `[LEVEL] check-id — message →

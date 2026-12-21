@@ -121,7 +121,8 @@ func printK8sNodes(nodes []models.K8sNodeInfo, mode output.OutputMode) {
 			icon = asciiOr("fail", "❌", mode)
 		}
 		fmt.Printf("  %s  %-35s %-14s %-20s %s\n",
-			icon, n.Name, n.Status, n.Roles, n.Version)
+			icon, output.SanitizeControl(n.Name), output.SanitizeControl(n.Status),
+			output.SanitizeControl(n.Roles), output.SanitizeControl(n.Version))
 	}
 }
 
@@ -169,12 +170,12 @@ func printK8sPodsOverview(pods []models.K8sPodInfo, mode output.OutputMode) {
 		if strings.Contains(p.Status, "CrashLoop") || strings.Contains(p.Status, "Error") {
 			icon = asciiOr("fail", "❌", mode)
 		}
-		name := p.Name
+		name := output.SanitizeControl(p.Name)
 		if len(name) > 40 {
 			name = name[:37] + "..."
 		}
 		fmt.Printf("  %s %-20s %-42s %-22s %-8d %s\n",
-			icon, p.Namespace, name, p.Status, p.Restarts, p.Age)
+			icon, output.SanitizeControl(p.Namespace), name, output.SanitizeControl(p.Status), p.Restarts, output.SanitizeControl(p.Age))
 	}
 }
 
@@ -187,12 +188,13 @@ func printK8sAllPodsTable(pods []models.K8sPodInfo, mode output.OutputMode) {
 		if p.Restarts >= 10 {
 			restartIcon = " " + asciiOr("warn", "⚠️", mode)
 		}
-		name := p.Name
+		name := output.SanitizeControl(p.Name)
 		if len(name) > 40 {
 			name = name[:37] + "..."
 		}
 		fmt.Printf("  %-20s %-42s %-8s %-22s %-6d%s %s\n",
-			p.Namespace, name, p.Ready, p.Status, p.Restarts, restartIcon, p.Age)
+			output.SanitizeControl(p.Namespace), name, output.SanitizeControl(p.Ready), output.SanitizeControl(p.Status),
+			p.Restarts, restartIcon, output.SanitizeControl(p.Age))
 	}
 }
 
@@ -253,7 +255,7 @@ func printK8sOSLayer(l models.K8sOSLayer, mode output.OutputMode) {
 		case "WARN":
 			statusKey = "warn"
 		}
-		fmt.Printf("  %s  %s\n", output.StatusIcon(statusKey, mode), ins.Message)
+		fmt.Printf("  %s  %s\n", output.StatusIcon(statusKey, mode), output.SanitizeControl(ins.Message))
 	}
 }
 
