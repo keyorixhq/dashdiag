@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/keyorixhq/dashdiag/internal/models"
+	"github.com/keyorixhq/dashdiag/internal/source"
 )
 
 // SecurityBaseline stores hashed snapshots of security-sensitive files and
@@ -112,6 +113,9 @@ func LoadSecurityBaseline() (*SecurityBaseline, error) {
 	var b SecurityBaseline
 	if err := json.Unmarshal(data, &b); err != nil {
 		return nil, fmt.Errorf("parsing security baseline: %w", err)
+	}
+	if _, err := source.SanitizeTree(&b); err != nil {
+		return nil, fmt.Errorf("sanitizing security baseline: %w", err)
 	}
 	return &b, nil
 }

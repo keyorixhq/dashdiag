@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/keyorixhq/dashdiag/internal/source"
 )
 
 func goldenDir() (string, error) {
@@ -79,6 +81,9 @@ func LoadGolden(name string) (*Snapshot, error) {
 	var snap Snapshot
 	if err := json.Unmarshal(data, &snap); err != nil {
 		return nil, fmt.Errorf("parsing golden baseline %q: %w", name, err)
+	}
+	if _, err := source.SanitizeTree(&snap); err != nil {
+		return nil, fmt.Errorf("sanitizing golden baseline %q: %w", name, err)
 	}
 	return &snap, nil
 }
@@ -180,6 +185,9 @@ func extractSysctlRaw(snap *Snapshot) map[string]any {
 		}
 		var m map[string]any
 		if err := json.Unmarshal(data, &m); err != nil {
+			return nil
+		}
+		if _, err := source.SanitizeTree(&m); err != nil {
 			return nil
 		}
 		return m

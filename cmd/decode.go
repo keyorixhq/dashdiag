@@ -9,6 +9,7 @@ import (
 
 	"github.com/keyorixhq/dashdiag/internal/render"
 	"github.com/keyorixhq/dashdiag/internal/share"
+	"github.com/keyorixhq/dashdiag/internal/source"
 )
 
 func init() {
@@ -74,6 +75,9 @@ func runDecode(cmd *cobra.Command, args []string) error {
 	var report render.JSONOutput
 	if err := json.Unmarshal(reportJSON, &report); err != nil {
 		return fmt.Errorf("decode: report payload is not valid dsd JSON: %w", err)
+	}
+	if _, err := source.SanitizeTree(&report); err != nil {
+		return fmt.Errorf("decode: %w", err)
 	}
 
 	// internal-share-01-02: neither output path below may skip this — a

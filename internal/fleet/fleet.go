@@ -20,6 +20,7 @@ import (
 	"unicode"
 
 	"github.com/keyorixhq/dashdiag/internal/platform"
+	"github.com/keyorixhq/dashdiag/internal/source"
 )
 
 // Options tunes a fleet run.
@@ -348,6 +349,9 @@ func parseHealth(stdout []byte, res *Result) bool {
 	}
 	var rh remoteHealth
 	if err := json.Unmarshal(stdout, &rh); err != nil {
+		return false
+	}
+	if _, err := source.SanitizeTree(&rh); err != nil {
 		return false
 	}
 	// Reject JSON that isn't a dsd health document — without the "insights" key

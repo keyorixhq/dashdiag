@@ -1,0 +1,2 @@
+### Changed
+- Text that dsd reads back from files and from the network is now sanitized when it is loaded, in the same way collector results are: control characters, escape sequences and bidirectional formatting characters are removed, line breaks and tabs are kept. This covers saved baselines (current, golden, history, security), CVE and KEV feed files, the release information used by the update check and its cache, fleet host reports, and the report and snapshot files read by `decode` and `compare`. A document that cannot be sanitized is rejected instead of being used.

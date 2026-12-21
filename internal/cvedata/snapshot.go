@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/keyorixhq/dashdiag/internal/source"
 )
 
 // DetectDistroID reads the distro ID from /etc/os-release.
@@ -170,6 +172,9 @@ func LoadSnapshot(path string) (*Snapshot, error) {
 	var s Snapshot
 	if err := json.NewDecoder(boundDecompressed(r)).Decode(&s); err != nil {
 		return nil, fmt.Errorf("parsing snapshot: %w", err)
+	}
+	if _, err := source.SanitizeTree(&s); err != nil {
+		return nil, fmt.Errorf("sanitizing snapshot: %w", err)
 	}
 	if s.CVEs == nil {
 		s.CVEs = map[string]SnapshotCVE{}

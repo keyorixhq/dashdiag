@@ -16,6 +16,7 @@ import (
 
 	"github.com/keyorixhq/dashdiag/internal/models"
 	"github.com/keyorixhq/dashdiag/internal/platform"
+	"github.com/keyorixhq/dashdiag/internal/source"
 )
 
 // rhSecurityAPI is the Red Hat Security Data API base URL.
@@ -106,6 +107,9 @@ func EnrichFromRHAPI(ctx context.Context, cveID string, result *models.CVEResult
 
 	var data rhCVEResponse
 	if err := json.Unmarshal(body, &data); err != nil {
+		return
+	}
+	if _, err := source.SanitizeTree(&data); err != nil {
 		return
 	}
 

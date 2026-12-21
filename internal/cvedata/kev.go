@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/keyorixhq/dashdiag/internal/source"
 )
 
 // KEV — CISA Known Exploited Vulnerabilities catalog.
@@ -155,6 +157,9 @@ func LoadKEV(path string) (*KEVCatalog, error) {
 	var doc kevFile
 	if err := json.NewDecoder(boundDecompressed(r)).Decode(&doc); err != nil {
 		return nil, fmt.Errorf("parsing KEV catalog: %w", err)
+	}
+	if _, err := source.SanitizeTree(&doc); err != nil {
+		return nil, fmt.Errorf("sanitizing KEV catalog: %w", err)
 	}
 
 	cat := &KEVCatalog{

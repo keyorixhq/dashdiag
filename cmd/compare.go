@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/keyorixhq/dashdiag/internal/output"
+	"github.com/keyorixhq/dashdiag/internal/source"
 )
 
 // compareSnapshot is the minimal subset of dsd health --json we need.
@@ -139,6 +140,9 @@ func readCompareStream(r io.Reader) ([]*compareSnapshot, error) {
 	// Try as a single JSON object first
 	var single compareSnapshot
 	if err := json.Unmarshal(data, &single); err == nil {
+		if _, err := source.SanitizeTree(&single); err != nil {
+			return nil, err
+		}
 		return []*compareSnapshot{&single}, nil
 	}
 	// Try as newline-delimited JSON
@@ -147,6 +151,9 @@ func readCompareStream(r io.Reader) ([]*compareSnapshot, error) {
 	for dec.More() {
 		var s compareSnapshot
 		if err := dec.Decode(&s); err != nil {
+			return nil, err
+		}
+		if _, err := source.SanitizeTree(&s); err != nil {
 			return nil, err
 		}
 		out = append(out, &s)

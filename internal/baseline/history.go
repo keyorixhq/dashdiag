@@ -53,6 +53,9 @@ func LoadHistory(n int) ([]*Snapshot, error) {
 		if err := json.Unmarshal(data, &snap); err != nil {
 			continue
 		}
+		if _, err := source.SanitizeTree(&snap); err != nil {
+			continue
+		}
 		snaps = append(snaps, &snap)
 	}
 	return snaps, nil
