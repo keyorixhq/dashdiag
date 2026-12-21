@@ -24,6 +24,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/keyorixhq/dashdiag/internal/source"
 )
 
 // Repo is the GitHub owner/name the updater talks to.
@@ -119,6 +121,9 @@ func LatestRelease(ctx context.Context) (*Release, error) {
 	}
 	var rel Release
 	if err := json.NewDecoder(limitedBody(resp.Body)).Decode(&rel); err != nil {
+		return nil, err
+	}
+	if _, err := source.SanitizeTree(&rel); err != nil {
 		return nil, err
 	}
 	if rel.TagName == "" {

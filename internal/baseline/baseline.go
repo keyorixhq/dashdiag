@@ -13,6 +13,7 @@ import (
 	"github.com/keyorixhq/dashdiag/internal/models"
 	"github.com/keyorixhq/dashdiag/internal/platform"
 	"github.com/keyorixhq/dashdiag/internal/runner"
+	"github.com/keyorixhq/dashdiag/internal/source"
 	"github.com/keyorixhq/dashdiag/internal/version"
 )
 
@@ -274,6 +275,9 @@ func LoadBaseline(path string) (*Snapshot, error) {
 	var snap Snapshot
 	if err := json.Unmarshal(data, &snap); err != nil {
 		return nil, fmt.Errorf("parsing baseline: %w", err)
+	}
+	if _, err := source.SanitizeTree(&snap); err != nil {
+		return nil, fmt.Errorf("sanitizing baseline: %w", err)
 	}
 	return &snap, nil
 }

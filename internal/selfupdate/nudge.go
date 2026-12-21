@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/keyorixhq/dashdiag/internal/platform"
+	"github.com/keyorixhq/dashdiag/internal/source"
 )
 
 // nudgeTTL is how long a cached check is trusted before a refresh is attempted.
@@ -52,6 +53,9 @@ func loadCache() *checkCache {
 	}
 	var c checkCache
 	if json.Unmarshal(data, &c) != nil {
+		return nil
+	}
+	if _, err := source.SanitizeTree(&c); err != nil {
 		return nil
 	}
 	return &c
