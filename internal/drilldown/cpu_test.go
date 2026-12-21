@@ -32,16 +32,28 @@ func writeProcStatFixtureWithStart(t *testing.T, procRoot string, pid int, state
 	// pid (comm) state ppid pgrp session tty_nr tpgid flags minflt cminflt majflt cmajflt utime stime cutime cstime priority nice num_threads itrealvalue starttime
 	line := fmt.Sprintf("%d (fixtureproc) %s %d 0 0 0 0 0 0 0 0 0 %d %d 0 0 20 0 1 0 %d\n",
 		pid, state, ppid, utime, stime, startTime)
-	if err := os.WriteFile(filepath.Join(dir, "stat"), []byte(line), 0644); err != nil {
-		t.Fatalf("WriteFile stat: %v", err)
-	}
+	writeFixtureAtomic(t, filepath.Join(dir, "stat"), line)
 }
 
 func writeSystemStatFixture(t *testing.T, procRoot string, totalJiffies int) {
 	t.Helper()
 	content := fmt.Sprintf("cpu  %d 0 0 0 0 0 0 0\n", totalJiffies)
-	if err := os.WriteFile(filepath.Join(procRoot, "stat"), []byte(content), 0644); err != nil {
-		t.Fatalf("WriteFile /stat: %v", err)
+	writeFixtureAtomic(t, filepath.Join(procRoot, "stat"), content)
+}
+
+// writeFixtureAtomic replaces path via temp file + rename. Tests rewrite
+// fixtures from a goroutine while the sampler reads them; a plain
+// os.WriteFile truncates first, so a concurrent read can see an empty file
+// and silently drop that process from the sample (flaky row counts).
+func writeFixtureAtomic(t *testing.T, path, content string) {
+	t.Helper()
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(content), 0644); err != nil {
+		t.Errorf("WriteFile %s: %v", tmp, err)
+		return
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		t.Errorf("Rename %s: %v", tmp, err)
 	}
 }
 

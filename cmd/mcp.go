@@ -22,6 +22,7 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -321,8 +322,9 @@ const mcpToolTimeout = 40 * time.Second
 // toolHealth runs the full health pipeline and returns the JSON verdict.
 // Equivalent to `dsd health --json [--deep] [--cve]`.
 func toolHealth(ctx context.Context, _ *mcp.CallToolRequest, in mcpHealthInput) (
-	*mcp.CallToolResult, any, error,
+	_ *mcp.CallToolResult, _ any, err error,
 ) {
+	defer mcpRecover(&err)
 	mcpPipelineMu.Lock()
 	defer mcpPipelineMu.Unlock()
 
@@ -366,8 +368,9 @@ func redactMCPJSON(data []byte) []byte {
 // toolCapture records a raw bundle, writing it to in.OutPath.
 // Equivalent to `dsd capture --raw [--sanitize] [--identifiers] --out <path>`.
 func toolCapture(ctx context.Context, _ *mcp.CallToolRequest, in mcpCaptureInput) (
-	*mcp.CallToolResult, mcpCaptureOutput, error,
+	_ *mcp.CallToolResult, _ mcpCaptureOutput, err error,
 ) {
+	defer mcpRecover(&err)
 	mcpPipelineMu.Lock()
 	defer mcpPipelineMu.Unlock()
 
@@ -457,8 +460,9 @@ func toolCapture(ctx context.Context, _ *mcp.CallToolRequest, in mcpCaptureInput
 // toolReplay replays a bundle and returns the JSON health verdict for the
 // captured host. Equivalent to `dsd replay <bundle> --json`.
 func toolReplay(_ context.Context, _ *mcp.CallToolRequest, in mcpReplayInput) (
-	*mcp.CallToolResult, any, error,
+	_ *mcp.CallToolResult, _ any, err error,
 ) {
+	defer mcpRecover(&err)
 	mcpPipelineMu.Lock()
 	defer mcpPipelineMu.Unlock()
 
@@ -494,8 +498,9 @@ func toolReplay(_ context.Context, _ *mcp.CallToolRequest, in mcpReplayInput) (
 // toolDiff diffs two capture bundles and returns the per-check status
 // transitions as a JSON array. Equivalent to `dsd diff <baseline> <current> --json`.
 func toolDiff(_ context.Context, _ *mcp.CallToolRequest, in mcpDiffInput) (
-	*mcp.CallToolResult, any, error,
+	_ *mcp.CallToolResult, _ any, err error,
 ) {
+	defer mcpRecover(&err)
 	mcpPipelineMu.Lock()
 	defer mcpPipelineMu.Unlock()
 
@@ -551,8 +556,9 @@ func toolDiff(_ context.Context, _ *mcp.CallToolRequest, in mcpDiffInput) (
 // redaction on (an MCP caller has no --no-redact equivalent — this tool's
 // whole purpose is a safe-to-forward summary).
 func toolShare(ctx context.Context, _ *mcp.CallToolRequest, in mcpShareInput) (
-	*mcp.CallToolResult, any, error,
+	_ *mcp.CallToolResult, _ any, err error,
 ) {
+	defer mcpRecover(&err)
 	mcpPipelineMu.Lock()
 	defer mcpPipelineMu.Unlock()
 
@@ -568,7 +574,6 @@ func toolShare(ctx context.Context, _ *mcp.CallToolRequest, in mcpShareInput) (
 	defer cancel()
 
 	var src *shareSource
-	var err error
 	if in.FromPath != "" {
 		fromPath, perr := safeBundlePath(in.FromPath)
 		if perr != nil {
@@ -605,6 +610,19 @@ func toolShare(ctx context.Context, _ *mcp.CallToolRequest, in mcpShareInput) (
 	return &mcp.CallToolResult{
 		Content: []mcp.Content{&mcp.TextContent{Text: artifact}},
 	}, nil, nil
+}
+
+// mcpRecover turns a panic inside a tool handler into an ordinary tool error.
+// The MCP SDK runs each handler on its own goroutine and does not recover, so
+// without this a panic in any collector or parser ends the whole server
+// process and every later call from the client fails. The panic value is not
+// returned to the client; it goes to stderr, which the stdio transport does
+// not use for protocol traffic.
+func mcpRecover(err *error) {
+	if r := recover(); r != nil {
+		fmt.Fprintf(os.Stderr, "dsd mcp: tool handler panic: %v\n", r)
+		*err = errors.New("internal error while running the tool; see the server log")
+	}
 }
 
 // ── server ─────────────────────────────────────────────────────────────────
