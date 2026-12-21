@@ -165,7 +165,7 @@ func printCPUReport(ctx context.Context, d cpuReportData, mode output.OutputMode
 	// Identity
 	fmt.Println()
 	if hw != nil && hw.CPU.Model != "" {
-		fmt.Printf("CPU  %s\n", hw.CPU.Model)
+		fmt.Printf("CPU  %s\n", output.SanitizeControl(hw.CPU.Model))
 		if hw.CPU.Cores > 0 {
 			threadStr := ""
 			if hw.CPU.Threads > hw.CPU.Cores {
