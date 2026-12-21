@@ -388,6 +388,15 @@ func detectPackageManagerWithLookup(lookup func(string) (string, error)) string 
 	return profValUnknown
 }
 
+// UnitActiveSeam, when non-nil, is offered every `systemctl is-active` probe
+// profile detection is about to make. It returns served=true when it answered
+// the probe itself (the answer is active); the probe is then NOT run. With
+// served=false, or a nil seam (the default), the probe runs exactly as before.
+// platform is stdlib-only and cannot import the source package, so the
+// collectors package installs the seam that serves it from a replay bundle.
+// It does not check that the answer is correct, only that it is not a host exec.
+var UnitActiveSeam func(ctx context.Context, unit string) (active, served bool)
+
 // systemctlIsActive runs `systemctl is-active <unit>` with a 2s timeout and
 // reports whether the unit is active. Returns false fast when systemctl is
 // absent (non-systemd hosts, macOS).
@@ -400,6 +409,14 @@ func systemctlIsActive(unit string) bool {
 // The actual `systemctl is-active` invocation still requires a real systemctl
 // binary and is not exercised by unit tests.
 func systemctlIsActiveWithLookup(unit string, lookup func(string) (string, error)) bool {
+	if seam := UnitActiveSeam; seam != nil && ValidUnitName(unit) {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		active, served := seam(ctx, unit)
+		cancel()
+		if served {
+			return active
+		}
+	}
 	if _, err := lookup("systemctl"); err != nil {
 		return false
 	}

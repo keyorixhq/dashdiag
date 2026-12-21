@@ -151,15 +151,38 @@ func (rp *Replay) Cached(key string, _ func() ([]byte, error)) ([]byte, error) {
 }
 
 func (rp *Replay) Run(ctx context.Context, name string, args ...string) (Result, error) {
+	return rp.run(name, args, true)
+}
+
+// run serves a recorded command. countGap controls only whether a miss is
+// counted as a recording gap; the error returned for a miss is the same.
+func (rp *Replay) run(name string, args []string, countGap bool) (Result, error) {
 	rec, ok := rp.b.getCmd(name, args)
 	if !ok {
-		return Result{}, rp.gap(fmt.Errorf("%w: Run %s %v", ErrNotRecorded, name, args))
+		err := fmt.Errorf("%w: Run %s %v", ErrNotRecorded, name, args)
+		if countGap {
+			return Result{}, rp.gap(err)
+		}
+		return Result{}, err
 	}
 	if rec.absent {
 		// Reproduce a genuine spawn failure (e.g. tool not installed).
 		return rec.res, &exec.Error{Name: name, Err: exec.ErrNotFound}
 	}
 	return rec.res, nil
+}
+
+// RunProbe is src.Run for a best-effort host probe made outside any collector's
+// own inputs (platform detection): on a Replay a command the bundle never
+// recorded still fails with ErrNotRecorded, but is not counted as a recording
+// gap, so a probe issued from inside a collector cannot mark that collector
+// "not recorded". On any other source it is src.Run. It does not make the
+// probe's answer part of the bundle; it only keeps replay from running it.
+func RunProbe(ctx context.Context, src Source, name string, args ...string) (Result, error) {
+	if rp, ok := src.(*Replay); ok {
+		return rp.run(name, args, false)
+	}
+	return src.Run(ctx, name, args...)
 }
 
 // StatProbe is src.Stat for a best-effort probe whose caller tolerates a miss
