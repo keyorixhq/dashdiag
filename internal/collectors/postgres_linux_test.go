@@ -20,7 +20,7 @@ const postgresMetricsSQL = "SELECT current_setting('server_version'), current_se
 	"COALESCE(pg_last_wal_receive_lsn() = pg_last_wal_replay_lsn(), true)"
 
 func postgresMetricsArgs(dir string) []string {
-	return []string{"-X", "-q", "-t", "-A", "-F", "|", "-h", dir, "-U", "postgres", "-d", "postgres", "-c", postgresMetricsSQL}
+	return []string{"-X", "-w", "-q", "-t", "-A", "-F", "|", "-h", dir, "-U", "postgres", "-d", "postgres", "-c", postgresMetricsSQL}
 }
 
 func TestPostgresCollectorIdentity(t *testing.T) {
