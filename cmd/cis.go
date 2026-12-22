@@ -107,6 +107,7 @@ func runCIS(cmd *cobra.Command, _ []string) error {
 	report := cis.Evaluate(sec, ks, level, stig, prof.PackageManager)
 	report.Hostname, _ = os.Hostname()
 	report.Profile = cisProfileName(prof.Distro, level, stig)
+	recordExitCode(cisExitCode(report))
 
 	mode := output.DetectMode(plain, false, "")
 	if bsiMode {
@@ -158,6 +159,19 @@ func runCIS(cmd *cobra.Command, _ []string) error {
 	}
 	printCISReport(report, failOnly, stig, mode)
 	return nil
+}
+
+// cisExitCode maps a report to the dsd exit convention: a failed rule or a rule
+// that could not be evaluated (Unverified) is 1; a rule skipped because its
+// prerequisite is absent, a manual rule and a pass are 0. CIS rules carry no
+// CRIT level.
+func cisExitCode(report models.CISReport) int {
+	for _, r := range report.Results {
+		if r.Status == models.CISFail || r.Unverified {
+			return 1
+		}
+	}
+	return 0
 }
 
 func printCISReport(report models.CISReport, failOnly, stig bool, mode output.OutputMode) {

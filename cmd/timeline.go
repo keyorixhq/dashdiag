@@ -47,6 +47,7 @@ func runTimeline(cmd *cobra.Command, _ []string) error {
 		if !ok || info == nil {
 			return result.Err
 		}
+		recordExitCode(timelineExitCode(info, os.Geteuid() == 0))
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
 		return enc.Encode(info)
@@ -68,8 +69,26 @@ func runTimeline(cmd *cobra.Command, _ []string) error {
 		return result.Err
 	}
 
+	recordExitCode(timelineExitCode(info, os.Geteuid() == 0))
 	printTimeline(info, elapsed, mode)
 	return nil
+}
+
+// timelineExitCode maps a timeline to the dsd exit convention: any CRIT event
+// is 2, any WARN event is 1. An event source that could not be read leaves the
+// window unverified, which is 1 when running as root; for a non-root run the
+// unread source is shown ("run as root?") but does not floor the code, like
+// every other needs-root read.
+func timelineExitCode(info *models.TimelineInfo, root bool) int {
+	switch {
+	case info.CritCount > 0:
+		return 2
+	case info.WarnCount > 0:
+		return 1
+	case root && (info.SourcesUnavailable || len(info.UnreadSources) > 0):
+		return 1
+	}
+	return 0
 }
 
 func printTimeline(info *models.TimelineInfo, elapsed time.Duration, mode output.OutputMode) {

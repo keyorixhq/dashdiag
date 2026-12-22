@@ -65,6 +65,7 @@ func runAzure(cmd *cobra.Command, _ []string) error {
 		if err != nil {
 			return err
 		}
+		recordWorstInsight(view.insights)
 		path, err := writeGuestReportHTML(view)
 		if err != nil {
 			return fmt.Errorf("writing report: %w", err)
@@ -90,6 +91,8 @@ func runAzure(cmd *cobra.Command, _ []string) error {
 		return result.Err
 	}
 
+	recordAzureExit(info)
+
 	if mode == output.ModeJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
@@ -98,6 +101,12 @@ func runAzure(cmd *cobra.Command, _ []string) error {
 
 	printAzureReport(os.Stdout, info, elapsed, mode)
 	return nil
+}
+
+// recordAzureExit records the exit code from the same insights the report prints
+// (analysis.AzureInsights): WARN or an unverified check -> 1, CRIT -> 2.
+func recordAzureExit(info *models.AzureInfo) {
+	recordWorstInsight(analysis.AzureInsights(*info))
 }
 
 // azureConcerns counts the actionable Azure issues for the standalone verdict, from

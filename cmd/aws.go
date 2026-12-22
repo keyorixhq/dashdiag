@@ -65,6 +65,7 @@ func runAWS(cmd *cobra.Command, _ []string) error {
 		if err != nil {
 			return err
 		}
+		recordWorstInsight(view.insights)
 		path, err := writeGuestReportHTML(view)
 		if err != nil {
 			return fmt.Errorf("writing report: %w", err)
@@ -90,6 +91,8 @@ func runAWS(cmd *cobra.Command, _ []string) error {
 		return result.Err
 	}
 
+	recordAWSExit(info)
+
 	if mode == output.ModeJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
@@ -98,6 +101,13 @@ func runAWS(cmd *cobra.Command, _ []string) error {
 
 	printAWSReport(os.Stdout, info, elapsed, mode)
 	return nil
+}
+
+// recordAWSExit records the exit code from the same insights the report prints
+// (analysis.AWSInsights), so `dsd aws` exits as the other subcommands do:
+// WARN or an unverified check -> 1, CRIT -> 2.
+func recordAWSExit(info *models.AWSInfo) {
+	recordWorstInsight(analysis.AWSInsights(*info))
 }
 
 // awsConcerns counts the actionable EC2 issues for the standalone verdict, from the

@@ -65,6 +65,7 @@ func runOCI(cmd *cobra.Command, _ []string) error {
 		if err != nil {
 			return err
 		}
+		recordWorstInsight(view.insights)
 		path, err := writeGuestReportHTML(view)
 		if err != nil {
 			return fmt.Errorf("writing report: %w", err)
@@ -90,6 +91,8 @@ func runOCI(cmd *cobra.Command, _ []string) error {
 		return result.Err
 	}
 
+	recordOCIExit(info)
+
 	if mode == output.ModeJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
@@ -98,6 +101,12 @@ func runOCI(cmd *cobra.Command, _ []string) error {
 
 	printOCIReport(os.Stdout, info, elapsed, mode)
 	return nil
+}
+
+// recordOCIExit records the exit code from the same insights the report prints
+// (analysis.OCIInsights): WARN or an unverified check -> 1, CRIT -> 2.
+func recordOCIExit(info *models.OCIInfo) {
+	recordWorstInsight(analysis.OCIInsights(*info))
 }
 
 // ociConcerns counts the actionable OCI issues for the standalone verdict, from

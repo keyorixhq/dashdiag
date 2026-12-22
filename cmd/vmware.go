@@ -65,6 +65,7 @@ func runVMware(cmd *cobra.Command, _ []string) error {
 		if err != nil {
 			return err
 		}
+		recordWorstInsight(view.insights)
 		path, err := writeGuestReportHTML(view)
 		if err != nil {
 			return fmt.Errorf("writing report: %w", err)
@@ -90,6 +91,8 @@ func runVMware(cmd *cobra.Command, _ []string) error {
 		return result.Err
 	}
 
+	recordVMwareExit(info)
+
 	if mode == output.ModeJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
@@ -98,6 +101,12 @@ func runVMware(cmd *cobra.Command, _ []string) error {
 
 	printVMwareReport(os.Stdout, info, elapsed, mode)
 	return nil
+}
+
+// recordVMwareExit records the exit code from the same insights the report prints
+// (analysis.VMwareInsights): WARN or an unverified check -> 1, CRIT -> 2.
+func recordVMwareExit(info *models.VMwareInfo) {
+	recordWorstInsight(analysis.VMwareInsights(*info))
 }
 
 // vmwareConcerns counts the actionable VMware issues for the standalone verdict.
