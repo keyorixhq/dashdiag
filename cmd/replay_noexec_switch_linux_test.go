@@ -213,3 +213,32 @@ func TestFuzzExecSwitchVerdictDigest(t *testing.T) {
 		fmt.Printf("DIGEST %s %s checks=%d\n", c.name, hex.EncodeToString(sum[:]), len(lines))
 	}
 }
+
+// TestFuzzExecSwitchLiveness is the control for "the seeds started no host command":
+// it proves the process-level hook installed by init() really sees a call to the
+// hardened exec path. It does nothing unless the switch env is set for the run.
+func TestFuzzExecSwitchLiveness(t *testing.T) {
+	rec := os.Getenv(fuzzExecRecordEnv)
+	deny := os.Getenv(fuzzNoExecEnv) == "1"
+	if rec == "" {
+		t.Skip("DD_FUZZ_EXEC_RECORD is not set")
+	}
+	if platform.ExecHook == nil {
+		t.Fatal("switch env is set but platform.ExecHook is nil")
+	}
+	_, err := platform.RunHardened(context.Background(), "true")
+	if deny && err == nil {
+		t.Fatal("deny mode: the call was not refused")
+	}
+	if !deny && err != nil {
+		t.Fatalf("record mode: the call was refused: %v", err)
+	}
+	b, rerr := os.ReadFile(rec) //nolint:gosec // G304: rig-controlled scratch path
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	if got := lines[len(lines)-1]; got != "true" {
+		t.Fatalf("last recorded name = %q, want %q", got, "true")
+	}
+}

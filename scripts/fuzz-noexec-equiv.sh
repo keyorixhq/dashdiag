@@ -194,6 +194,32 @@ load1() { cut -d' ' -f1 /proc/loadavg; }
 
 # ── equivalence ───────────────────────────────────────────────────────────────────
 
+# liveness bin tree: the control for "the seeds started no host command": the hook
+# installed by the switch must really see (and, in deny mode, refuse) a hardened exec.
+liveness() {
+  local bin=$1 tree=$2 mode out rc=0
+  echo
+  echo "Hook liveness control (a call to the hardened exec path must reach the hook):"
+  for mode in record deny; do
+    out="$WORK/live-$mode.txt"
+    : > "$WORK/live-calls.txt"
+    if [[ "$mode" == deny ]]; then
+      (cd "$tree/cmd" && DD_FUZZ_NOEXEC=1 DD_FUZZ_EXEC_RECORD="$WORK/live-calls.txt" "$bin" \
+        -test.run '^TestFuzzExecSwitchLiveness$' -test.v -test.count=1 > "$out" 2>&1) || true
+    else
+      (cd "$tree/cmd" && DD_FUZZ_EXEC_RECORD="$WORK/live-calls.txt" "$bin" \
+        -test.run '^TestFuzzExecSwitchLiveness$' -test.v -test.count=1 > "$out" 2>&1) || true
+    fi
+    if grep -q -- '--- PASS: TestFuzzExecSwitchLiveness ' "$out"; then
+      echo "  $mode: PASS"
+    else
+      echo "  $mode: FAIL (the hook is not live: the zero-call results above prove nothing)"
+      rc=1
+    fi
+  done
+  return $rc
+}
+
 digest_compare() { # bin tree
   local bin=$1 tree=$2
   (cd "$tree/cmd" && DD_FUZZ_VERDICT_DIGEST=1 DD_FUZZ_EXEC_RECORD="$WORK/dig-rec-calls.txt" "$bin" \
@@ -263,6 +289,7 @@ run_equivalence() {
   sweep "$tree" "$bin" "$WORK/results.tsv" "${TARGETS[@]}"
   report_equivalence "$WORK/results.tsv" || rc=1
   digest_compare "$bin" "$tree" || rc=1
+  liveness "$bin" "$tree" || rc=1
   echo
   if [[ $rc -eq 0 ]]; then
     echo "RESULT: verdict-equivalent on the committed seeds (0 different, digests equal)"
