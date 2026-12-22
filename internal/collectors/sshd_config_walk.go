@@ -13,6 +13,11 @@ import (
 // chains are rejected by sshd, and the bound keeps an Include loop finite here.
 const sshdMaxIncludeDepth = 16
 
+// sshdMaxConfigFiles caps the total number of distinct files one walk reads.
+// The depth limit alone still lets wide globs (or files that include each other
+// through different globs) fan out multiplicatively; a real host has a handful.
+const sshdMaxConfigFiles = 512
+
 // sshdAccumulatingKeys are the keywords sshd collects from every directive
 // instead of keeping the first one (several AllowUsers lines add up).
 var sshdAccumulatingKeys = map[string]bool{
@@ -28,19 +33,31 @@ var sshdAccumulatingKeys = map[string]bool{
 type sshdConfigWalk struct {
 	apply      func(key string, fields []string)
 	seen       map[string]bool
-	readAny    bool // at least one file was read
-	sawInclude bool // a global Include directive was found
-	unreadable bool // a file existed but could not be read (permission, size)
+	visited    map[string]bool // cleaned paths already walked (each file is read once)
+	readAny    bool            // at least one file was read
+	sawInclude bool            // a global Include directive was found
+	unreadable bool            // the walk was incomplete: a file was unreadable, or the file budget ran out
 }
 
 func newSSHDConfigWalk(apply func(key string, fields []string)) *sshdConfigWalk {
-	return &sshdConfigWalk{apply: apply, seen: make(map[string]bool)}
+	return &sshdConfigWalk{apply: apply, seen: make(map[string]bool), visited: make(map[string]bool)}
 }
 
 // file reads one config file and walks it. It returns true when the file was
 // read. A permission-denied or oversized file sets unreadable so callers say
-// "couldn't audit SSH" rather than reporting the compiled defaults as real.
+// "couldn't audit SSH" rather than reporting the compiled defaults as real. A
+// file already walked is skipped (Include loops, overlapping globs), and once
+// sshdMaxConfigFiles distinct files were read the walk stops and is unreadable.
 func (w *sshdConfigWalk) file(path string, depth int) bool {
+	path = filepath.Clean(path)
+	if w.visited[path] {
+		return false
+	}
+	if len(w.visited) >= sshdMaxConfigFiles {
+		w.unreadable = true
+		return false
+	}
+	w.visited[path] = true
 	data, err := readFile(path) // #nosec G304 -- well-known config paths and their Includes
 	if err != nil {
 		if os.IsPermission(err) || errors.Is(err, errFileTooLarge) {
