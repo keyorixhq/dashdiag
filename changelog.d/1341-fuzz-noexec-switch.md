@@ -1,0 +1,2 @@
+### Changed
+- Test tooling only: the four replay fuzz targets gain a test-only host-command switch (`DD_FUZZ_NOEXEC`, `DD_FUZZ_EXEC_RECORD`), `scripts/fuzz-noexec-equiv.sh` checks that committed seeds replay to the same verdicts with host commands allowed or refused, and `docs/fuzz/replay-host-command-callsites.md` lists the call sites that still bypass the replay source. No change to `dsd` behaviour (#1341).

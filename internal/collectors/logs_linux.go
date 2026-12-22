@@ -875,9 +875,10 @@ func collectSeveritySummary(ctx context.Context, info *models.LogsInfo, lookback
 	since := lookbackToSince(lookback)
 
 	// Error count: emerg(0) through err(3).
-	errOut, err := runCmd(summaryCtx, "journalctl", "-p", "err", "--since", since,
+	errOut, errKind, err := runCmdWhy(summaryCtx, "journalctl", "-p", "err", "--since", since,
 		logsNoPager, "-q", "--output=short-iso")
 	if err != nil {
+		info.ErrorScanKind = errKind
 		// The journal error query failed — ErrorCount stays 0. Flag it so the verdict
 		// doesn't read a host with a flooded error log as healthy (the /var/log
 		// fallback in Collect may still cover this; ErrorCountUnverified is finalised there).

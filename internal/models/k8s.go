@@ -85,7 +85,11 @@ type K8sInfo struct {
 	// RBAC-scoped viewer kubeconfig can list pods yet be forbidden PVCs and
 	// Deployments, and the resulting zero PVCsNotBound/WorkloadsDown must not read
 	// as "none". WorkloadsUnreadable is set if either deploy or statefulset failed.
-	EventsUnreadable    bool `json:"events_unreadable,omitempty"`
+	EventsUnreadable bool `json:"events_unreadable,omitempty"`
+	// PodsUnreadable is true when the pod list failed (RBAC forbidden, timeout,
+	// unparseable reply) even though another query (nodes) may have answered, so
+	// zero crash-looping/pending pods is not evidence of health.
+	PodsUnreadable      bool `json:"pods_unreadable,omitempty"`
 	PVCsUnreadable      bool `json:"pvcs_unreadable,omitempty"`
 	WorkloadsUnreadable bool `json:"workloads_unreadable,omitempty"`
 	// Distribution is the Kubernetes flavor in use ("rke2", "k3s", "microk8s",

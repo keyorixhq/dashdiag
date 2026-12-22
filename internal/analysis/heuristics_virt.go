@@ -979,6 +979,7 @@ func checkK8sWorkloadsAndEvents(k models.K8sInfo) []models.Insight {
 		what   string
 		hint   string
 	}{
+		{k.PodsUnreadable, "Pods", "kubectl get pods -A"},
 		{k.PVCsUnreadable, "PersistentVolumeClaims", "kubectl get pvc -A"},
 		{k.WorkloadsUnreadable, "Deployments/StatefulSets", "kubectl get deploy,statefulset -A"},
 		{k.EventsUnreadable, "Warning events", "kubectl get events -A --field-selector type=Warning"},
