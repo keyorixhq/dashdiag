@@ -47,7 +47,7 @@ func parityBase(check string) string {
 	return check
 }
 
-func levelRank(l string) int {
+func parityLevelRank(l string) int {
 	switch l {
 	case "CRIT":
 		return 3
@@ -99,7 +99,7 @@ func (m pmodel) count(level string) int {
 func (m pmodel) insightSet(rewrite func(string) string) map[string]int {
 	out := map[string]int{}
 	for _, i := range m.insights {
-		if levelRank(i.Level) > 0 {
+		if parityLevelRank(i.Level) > 0 {
 			out[parityKey(i.Level, rewrite(i.Check))]++
 		}
 	}
@@ -110,32 +110,11 @@ func (m pmodel) insightSet(rewrite func(string) string) map[string]int {
 func (m pmodel) checkLevel(name string) string {
 	worst := "OK"
 	for _, i := range m.insights {
-		if parityBase(i.Check) == name && levelRank(i.Level) > levelRank(worst) {
+		if parityBase(i.Check) == name && parityLevelRank(i.Level) > parityLevelRank(worst) {
 			worst = i.Level
 		}
 	}
 	return worst
-}
-
-// jsonStatusUnambiguous: every insight of the collector carries exactly its
-// name. A subsystem-qualified insight ("Disk/Slab") next to, or instead of, an
-// exact one reads differently in checks[] than in the snapshot formats.
-func (m pmodel) jsonStatusUnambiguous(name string) bool {
-	for _, i := range m.insights {
-		if parityBase(i.Check) == name && (i.Check != name || i.Level == "OK") {
-			return false // a qualified insight, or an OK-level one that can shadow an INFO one
-		}
-	}
-	return true
-}
-
-func (m pmodel) hasNeedsRoot() bool {
-	for _, i := range m.insights {
-		if i.Unverified && i.NeedsRoot {
-			return true
-		}
-	}
-	return false
 }
 
 func paritySlug(name string) string { // independent copy of the catalog-slug rule
@@ -278,16 +257,10 @@ func parityViolations(m pmodel, r parityRenderers) []string {
 			if res.Err != nil {
 				s = "ERROR"
 			}
-			if !m.jsonStatusUnambiguous(res.Name) && res.Err == nil {
-				s = "*" // level not compared: known gap, see TestRenderParityKnownGapJSONCheckStatus
-			}
 			want[res.Name+"="+s]++
 		}
 		got := map[string]int{}
 		for n, s := range f.checks {
-			if !m.jsonStatusUnambiguous(n) && s != "ERROR" {
-				s = "*"
-			}
 			got[n+"="+s]++
 		}
 		if d := diffMulti(want, got); d != "" {
@@ -373,7 +346,7 @@ func parityViolations(m pmodel, r parityRenderers) []string {
 		}
 		for _, lo := range []string{"INFO", "WARN"} { // a lower level shown while a higher one was left out
 			for _, hi := range []string{"CRIT", "WARN"} {
-				if levelRank(hi) > levelRank(lo) && perLevelShown[lo] > 0 && perLevelShown[hi] < perLevelTotal[hi] {
+				if parityLevelRank(hi) > parityLevelRank(lo) && perLevelShown[lo] > 0 && perLevelShown[hi] < perLevelTotal[hi] {
 					bad("share", "truncation", fmt.Sprintf("%s shown while %d of %d %s left out", lo, perLevelTotal[hi]-perLevelShown[hi], perLevelTotal[hi], hi))
 				}
 			}
@@ -394,7 +367,7 @@ func parityViolations(m pmodel, r parityRenderers) []string {
 		m.compareCommon("prometheus", f, &v, map[string]bool{"verdict": true})
 		want := map[string]int{}
 		for _, res := range m.results {
-			val := levelRank(m.checkLevel(res.Name)) - 1 // CRIT 2, WARN 1, INFO/OK <=0
+			val := parityLevelRank(m.checkLevel(res.Name)) - 1 // CRIT 2, WARN 1, INFO/OK <=0
 			if val < 0 {
 				val = 0
 			}
@@ -468,18 +441,15 @@ func parityViolations(m pmodel, r parityRenderers) []string {
 		}
 	}
 	// The standalone-subcommand recorder (cmd.recordWorstInsight) is held to the
-	// same function; runs with needs-root insights are the documented gap (see
-	// TestRenderParityKnownGapSubcommandNeedsRoot).
-	if !m.hasNeedsRoot() {
-		saved := pendingExitCode
-		pendingExitCode = 0
-		recordWorstInsight(m.insights)
-		got := pendingExitCode
-		pendingExitCode = saved
-		insightsOnly := pmodel{insights: m.insights}.verdict()
-		if got != exitOf(insightsOnly) {
-			bad("exit", "recordWorstInsight", fmt.Sprintf("verdict %s wants %d, got %d", insightsOnly, exitOf(insightsOnly), got))
-		}
+	// same function.
+	saved := pendingExitCode
+	pendingExitCode = 0
+	recordWorstInsight(m.insights)
+	got := pendingExitCode
+	pendingExitCode = saved
+	insightsOnly := pmodel{insights: m.insights}.verdict()
+	if got != exitOf(insightsOnly) {
+		bad("exit", "recordWorstInsight", fmt.Sprintf("verdict %s wants %d, got %d", insightsOnly, exitOf(insightsOnly), got))
 	}
 	sort.Strings(v)
 	return v
@@ -661,18 +631,10 @@ func TestRenderParityShareCapBoundary(t *testing.T) {
 	}
 }
 
-// TestRenderParityKnownGapSubcommandNeedsRoot: quarantined, see the report
-// (candidate). cmd.recordWorstInsight floors at WARN for every Unverified
-// insight; render.Verdict leaves needs-root ones out of the floor. Left skipped
-// until a tracking issue exists; the assertion is the premise, not behaviour.
-// TestRenderParityKnownGapJSONCheckStatus: quarantined candidate (see report).
-// checks[].status in the JSON document is built from an exact-name insight map
-// plus a prefix loop whose INFO never outranks OK; the snapshot formats use the
-// worst level over the collector's base name. With a qualified insight the two
-// disagree. The premise (one collector, one status in every format) is the
-// documented parity; behaviour is not adjusted to match.
-func TestRenderParityKnownGapJSONCheckStatus(t *testing.T) {
-	t.Skip("quarantined: TODO-ISSUE — JSON checks[].status vs snapshot status with subsystem-qualified insights")
+// TestRenderParityJSONCheckStatus: checks[].status in the JSON document is the
+// worst level over the collector's base name, as in the snapshot formats, also
+// when a subsystem-qualified insight sits next to an exact one.
+func TestRenderParityJSONCheckStatus(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	m := pmodel{host: "gap-host", results: []runner.Result{{Name: "Memory", Data: &models.CPUInfo{}}},
 		insights: []models.Insight{
@@ -696,8 +658,9 @@ func TestRenderParityKnownGapJSONCheckStatus(t *testing.T) {
 	}
 }
 
-func TestRenderParityKnownGapSubcommandNeedsRoot(t *testing.T) {
-	t.Skip("quarantined: TODO-ISSUE — recordWorstInsight vs Verdict on needs-root insights")
+// TestRenderParitySubcommandNeedsRoot: a needs-root Unverified insight is shown
+// but does not floor the exit code, in the subcommand recorder as in render.Verdict.
+func TestRenderParitySubcommandNeedsRoot(t *testing.T) {
 	ins := []models.Insight{{Level: "INFO", Check: "Hardening", Message: "root only", Unverified: true, NeedsRoot: true}}
 	saved := pendingExitCode
 	pendingExitCode = 0
