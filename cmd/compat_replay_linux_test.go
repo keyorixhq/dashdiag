@@ -107,7 +107,7 @@ func TestCompatReplayMatchesManifest(t *testing.T) {
 			if err != nil {
 				t.Fatalf("load %s: %v", row.Path, err)
 			}
-			results, insights, _ := replayBundle(b, false, true, false, false)
+			results, insights, _ := replayBundle(b, false, false, false, false)
 			jo := render.BuildJSONOutput(results, insights)
 			level := render.Verdict(results, insights).Level
 			obs := compatObs{Verdict: level, Exit: compatExitForLevel(level), Checks: verdictMap(results, insights)}
@@ -137,7 +137,7 @@ func TestCompatForwardReplayUnknownAdditions(t *testing.T) {
 			if err != nil {
 				t.Fatalf("load original: %v", err)
 			}
-			r0, i0, _ := replayBundle(orig, false, true, false, false)
+			r0, i0, _ := replayBundle(orig, false, false, false, false)
 			want := verdictMap(r0, i0)
 
 			src, err := os.ReadFile(full)
@@ -156,7 +156,7 @@ func TestCompatForwardReplayUnknownAdditions(t *testing.T) {
 			if err != nil {
 				t.Fatalf("bundle with unknown additions must load: %v", err)
 			}
-			r1, i1, _ := replayBundle(b, false, true, false, false)
+			r1, i1, _ := replayBundle(b, false, false, false, false)
 			got := verdictMap(r1, i1)
 			if !sameVerdicts(want, got) {
 				t.Errorf("verdict map changed after unknown additions\n want %v\n got  %v", want, got)
