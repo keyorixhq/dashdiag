@@ -13,6 +13,11 @@ import (
 // chains are rejected by sshd, and the bound keeps an Include loop finite here.
 const sshdMaxIncludeDepth = 16
 
+// sshdMaxIncludeFiles bounds the total number of config files one walk reads.
+// Depth alone does not bound fan-out: a glob matching many files, or files that
+// include each other through different globs, multiply within the depth limit.
+const sshdMaxIncludeFiles = 256
+
 // sshdAccumulatingKeys are the keywords sshd collects from every directive
 // instead of keeping the first one (several AllowUsers lines add up).
 var sshdAccumulatingKeys = map[string]bool{
@@ -28,19 +33,31 @@ var sshdAccumulatingKeys = map[string]bool{
 type sshdConfigWalk struct {
 	apply      func(key string, fields []string)
 	seen       map[string]bool
-	readAny    bool // at least one file was read
-	sawInclude bool // a global Include directive was found
-	unreadable bool // a file existed but could not be read (permission, size)
+	visited    map[string]bool // cleaned paths already walked (Include loops, diamonds)
+	filesRead  int             // files walked so far, against sshdMaxIncludeFiles
+	readAny    bool            // at least one file was read
+	sawInclude bool            // a global Include directive was found
+	unreadable bool            // a file could not be read (permission, size) or the Include walk hit its budget
 }
 
 func newSSHDConfigWalk(apply func(key string, fields []string)) *sshdConfigWalk {
-	return &sshdConfigWalk{apply: apply, seen: make(map[string]bool)}
+	return &sshdConfigWalk{apply: apply, seen: make(map[string]bool), visited: make(map[string]bool)}
 }
 
 // file reads one config file and walks it. It returns true when the file was
 // read. A permission-denied or oversized file sets unreadable so callers say
 // "couldn't audit SSH" rather than reporting the compiled defaults as real.
 func (w *sshdConfigWalk) file(path string, depth int) bool {
+	path = filepath.Clean(path)
+	if w.visited[path] {
+		return false // already walked; sshd would apply first-wins to the same values
+	}
+	if w.filesRead >= sshdMaxIncludeFiles {
+		w.unreadable = true // walk incomplete: callers must not report a verdict
+		return false
+	}
+	w.visited[path] = true
+	w.filesRead++
 	data, err := readFile(path) // #nosec G304 -- well-known config paths and their Includes
 	if err != nil {
 		if os.IsPermission(err) || errors.Is(err, errFileTooLarge) {
@@ -93,6 +110,7 @@ func (w *sshdConfigWalk) text(content string, depth int) {
 func (w *sshdConfigWalk) include(patterns []string, depth int) {
 	w.sawInclude = true
 	if depth >= sshdMaxIncludeDepth {
+		w.unreadable = true // chain cut short: the walk is incomplete
 		return
 	}
 	for _, p := range patterns {

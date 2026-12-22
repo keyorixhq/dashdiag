@@ -212,7 +212,7 @@ var execAllowlistContract = map[string]toolRule{
 	"mongosh":   {prefixes: [][]string{{"--quiet", "--eval", mongoEvalScriptForContract}}},
 	"mongo":     {prefixes: [][]string{{"--quiet", "--eval", mongoEvalScriptForContract}}},
 	"mysql":     {prefixes: [][]string{{"-e"}}},
-	"psql":      {prefixes: [][]string{{"-X", "-q", "-t", "-A", "-F", "|", "-h", wildcardToken, "-U", "postgres", "-d", "postgres", "-c"}}},
+	"psql":      {prefixes: [][]string{{"-X", "-w", "-q", "-t", "-A", "-F", "|", "-h", wildcardToken, "-U", "postgres", "-d", "postgres", "-c"}}},
 	"redis-cli": {prefixes: [][]string{{"INFO"}, {"CONFIG", "GET", "maxclients"}}},
 
 	"chronyc":     {prefixes: [][]string{{"tracking"}, {"sources"}}},
