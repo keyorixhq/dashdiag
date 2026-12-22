@@ -18,6 +18,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -184,27 +185,6 @@ func promisedBundle(variant string, class string) bool {
 	return false
 }
 
-// scanMembers scans the bytes and the names of every archive member, plus the
-// whole archive.
-func scanTarball(sc *canaryoracle.Scanner, surface string, tgz []byte) []canaryoracle.Hit {
-	hits := sc.Scan(surface+"/raw", tgz)
-	zr, err := gzip.NewReader(bytes.NewReader(tgz))
-	if err != nil {
-		return hits
-	}
-	tr := tar.NewReader(zr)
-	for {
-		h, err := tr.Next()
-		if err != nil {
-			break
-		}
-		hits = append(hits, sc.Scan(surface+"/name", []byte(h.Name+"\x00"+h.Linkname+"\x00"+h.Uname+h.Gname))...)
-		body, _ := io.ReadAll(tr)
-		hits = append(hits, sc.Scan(surface+"/member", body)...)
-	}
-	return hits
-}
-
 // canaryOutput is one rendered output and its scan view.
 type canaryOutput struct {
 	Name     string
@@ -261,7 +241,7 @@ var shareFormatNames = []string{"text", "md", "html", "blob"}
 // shareOutputs renders the share surfaces (also the MCP dsd_share body, which
 // is renderShareArtifact with default options).
 func shareOutputs(t *testing.T, src *shareSource, prefix string) []canaryOutput {
-	var outs []canaryOutput
+	outs := make([]canaryOutput, 0, len(shareFormatNames))
 	for _, f := range shareFormatNames {
 		outs = append(outs, canaryOutput{prefix + "share-" + f, renderShareViews(t, f, src, share.RedactOptions{}), promisedShare})
 	}
@@ -282,7 +262,7 @@ func saveBundleBytes(t *testing.T, b *source.Bundle) []byte {
 }
 
 func plantedBundleOutputs(t *testing.T, tab []canaryEntry) []canaryOutput {
-	var outs []canaryOutput
+	outs := make([]canaryOutput, 0, 3)
 	for _, variant := range []string{"none", "sanitize", "sanitize+identifiers"} {
 		b, err := source.LoadTarball(goldenBundlePath())
 		if err != nil {
@@ -325,8 +305,11 @@ func canarySeed() uint64 {
 }
 
 func TestRedactionCanary(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("a bundle captured on linux replays faithfully only on linux")
+	}
 	tab := buildCanaryTable(canarySeed(), nil)
-	var outs []canaryOutput
+	outs := make([]canaryOutput, 0, 3*len(shareFormatNames)+3)
 
 	syn := syntheticShareSource(t, tab)
 	outs = append(outs, shareOutputs(t, syn, "synthetic/")...)

@@ -8,7 +8,7 @@ import (
 // leakyFooter is the planted defect for the red proof: a renderer that prints
 // the raw hostname in a footer after redaction ran.
 func leakyFooter(t *testing.T, src *shareSource, tab []canaryEntry) []canaryOutput {
-	var outs []canaryOutput
+	outs := make([]canaryOutput, 0, len(shareFormatNames))
 	for _, f := range shareFormatNames {
 		out, _, err := renderShareArtifact(f, src, shareRedactDefault())
 		if err != nil {
