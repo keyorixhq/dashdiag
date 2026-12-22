@@ -100,7 +100,7 @@ func printHardwareCPUSection(info *models.HardwareInfo) {
 	if info.CPU.Model != "" || info.CPU.Threads > 0 {
 		fmt.Println(render.StyleBold.Render("CPU"))
 		if info.CPU.Model != "" {
-			fmt.Printf("  %-14s %s\n", "Model:", info.CPU.Model)
+			fmt.Printf("  %-14s %s\n", "Model:", output.SanitizeControl(info.CPU.Model))
 		} else {
 			fmt.Printf("  %-14s %s\n", "Model:", render.StyleDim.Render("unknown"))
 		}

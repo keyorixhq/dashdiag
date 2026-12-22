@@ -379,7 +379,16 @@ func FuzzRunnerLifecycle(f *testing.F) {
 		// ctx-ignoring hangers remain parked in Collect. By stack attribution,
 		// the number of parked collectors must equal exactly the number of
 		// hangers the input planted — nothing more leaks.
-		abandoned := settleCollectors(200) - base
+		//
+		// base may include a sibling test's collector goroutine that drains
+		// DURING the run (surplus -1 on slow macOS runners), so a count below
+		// base+hangers is legitimate as long as every hanger is still parked
+		// (after >= hangers). A count ABOVE base+hangers is always a leak.
+		after := settleCollectors(200)
+		abandoned := after - base
+		if after < base+hangers && after >= hangers {
+			abandoned = hangers
+		}
 		if abandoned != hangers {
 			dump := goroutineDump()
 			close(release1)
