@@ -118,7 +118,7 @@ func collectPostgresMetrics(ctx context.Context, dir string, info *models.Postgr
 	// user (no sudo -u postgres, #1224): a read-only, agentless snapshot must not
 	// change identity. Root usually fails peer auth here and degrades to "couldn't
 	// look", with a hint to run dsd as the postgres user.
-	out, err := runCmd(ctx, "psql", "-X", "-q", "-t", "-A", "-F", "|", "-h", dir, "-U", "postgres", "-d", "postgres", "-c", sql)
+	out, err := runCmd(ctx, "psql", "-X", "-w", "-q", "-t", "-A", "-F", "|", "-h", dir, "-U", "postgres", "-d", "postgres", "-c", sql)
 	if err != nil {
 		info.StatusReason = "connection/replication metrics unavailable (run dsd as the postgres OS user for peer auth)"
 		return

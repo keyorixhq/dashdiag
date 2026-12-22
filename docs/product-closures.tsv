@@ -65,3 +65,5 @@ GH-1205-QR	./internal/output	TestPrintQRCode_AllControlURL	6a31497	PrintQRCode s
 GH-1205-YAML	./internal/yamlsafe	TestUnmarshal_RejectsNonScalarKeys	6a31497	yamlsafe rejects non-scalar mapping keys in linear time instead of reaching the library's quadratic duplicate check
 DRP1-CLOCK	./internal/collectors	TestCollectLinux_ReplayMissingClockStateIsNotRecorded	6510c81	a replay bundle missing clock/state reports not_recorded instead of reading the replaying machine's live clock
 DRP1-SAMPLEGAP	./internal/collectors	TestTwoSampleCollectorsPromptOnReplay	6510c81	the I/O and swap collectors do not wait the live sample gap on replay
+GH-1323	./internal/collectors	TestSSHDConfigWalk_FanOutBudget	16ebe50f	sshd_config Include walk has a visited set and total-file budget; overflow marks the SSH audit unreadable
+GH-1322	./internal/analysis	TestCarrierFlapping	16ebe50f	CarrierFlapping ignores Wi-Fi interfaces so suspend/resume and roaming are not reported as a flapping link
