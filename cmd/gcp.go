@@ -65,6 +65,7 @@ func runGCP(cmd *cobra.Command, _ []string) error {
 		if err != nil {
 			return err
 		}
+		recordWorstInsight(view.insights)
 		path, err := writeGuestReportHTML(view)
 		if err != nil {
 			return fmt.Errorf("writing report: %w", err)
@@ -90,6 +91,8 @@ func runGCP(cmd *cobra.Command, _ []string) error {
 		return result.Err
 	}
 
+	recordGCPExit(info)
+
 	if mode == output.ModeJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
@@ -98,6 +101,12 @@ func runGCP(cmd *cobra.Command, _ []string) error {
 
 	printGCPReport(os.Stdout, info, elapsed, mode)
 	return nil
+}
+
+// recordGCPExit records the exit code from the same insights the report prints
+// (analysis.GCPInsights): WARN or an unverified check -> 1, CRIT -> 2.
+func recordGCPExit(info *models.GCPInfo) {
+	recordWorstInsight(analysis.GCPInsights(*info))
 }
 
 // gcpConcerns counts the actionable GCE issues for the standalone verdict, from the

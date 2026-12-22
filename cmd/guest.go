@@ -73,6 +73,9 @@ func runGuest(cmd *cobra.Command, _ []string) error {
 		return nil
 	}
 
+	// Exit code follows the verdict from the insights the view prints.
+	recordWorstInsight(view.insights)
+
 	if reportHTML, _ := cmd.Flags().GetBool("report-html"); reportHTML {
 		path, err := writeGuestReportHTML(view)
 		if err != nil {

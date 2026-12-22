@@ -1,0 +1,2 @@
+### Changed
+- The exit code of `dsd aws`, `azure`, `gcp`, `oci`, `vmware`, `guest`, `cis` and `timeline` now follows the verdict like the other subcommands: `1` for a WARN or a check that could not be performed, `2` for a CRIT, otherwise `0`. Scripts that relied on these commands always exiting `0` now see `1` or `2` in those cases. A needs-root check skipped by a non-root run is shown but does not change the code. `dsd replay` keeps exit `0`. See `COMPATIBILITY.md` §4.

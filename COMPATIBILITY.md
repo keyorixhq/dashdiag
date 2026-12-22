@@ -289,6 +289,16 @@ is `unverified`, with no finding of its own:
 A fully verified run prints the same strings and exits with the same codes as
 before. `--json` output of every subcommand is unchanged.
 
+**The exit code follows the verdict for `aws`, `azure`, `gcp`, `oci`, `vmware`,
+`guest`, `cis` and `timeline` too (BUG-022 list).** They record the code with the
+same helper as the other subcommands: a WARN or a check that could not be
+performed is `1`, a CRIT is `2`, otherwise `0`. Scripts that relied on these
+commands always exiting `0` now see `1` or `2` when a check warns, is critical or
+could not be performed. A needs-root check skipped by a non-root run is shown but
+does not change the code. `dsd cis` has no CRIT level: a failed or unverified
+control is `1`. `dsd replay` keeps exit `0`: it re-displays a recorded run and
+does not produce a verdict of its own.
+
 ### 5. The `--blob` / `decode` round-trip
 
 `dsd health --blob` emits a gzip+base64 report block; `dsd decode` reads it back.
