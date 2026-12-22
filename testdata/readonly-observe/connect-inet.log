@@ -1,0 +1,2 @@
+3000 execve("/usr/local/bin/dsd", ["dsd", "health"], 0x7ffc /* 4 vars */) = 0
+3000 connect(5<socket:[2]>, {sa_family=AF_INET, sin_port=htons(443), sin_addr=inet_addr("93.184.216.34")}, 16) = -1 ENETUNREACH (Network is unreachable)

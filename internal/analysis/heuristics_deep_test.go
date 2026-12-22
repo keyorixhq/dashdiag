@@ -436,3 +436,13 @@ func TestCheckK8sWorkloadsAndEvents_UnreadableQueriesAreUnverified(t *testing.T)
 		t.Errorf("clean read produced insights: %+v", clean)
 	}
 }
+
+// A pod list that failed while the node list answered must be shown as not
+// verified, not as zero pods.
+func TestCheckK8sWorkloadsAndEvents_PodsUnreadableIsUnverified(t *testing.T) {
+	t.Parallel()
+	got := checkK8sWorkloadsAndEvents(models.K8sInfo{APIReachable: true, PodsUnreadable: true})
+	if len(got) != 1 || !got[0].Unverified || got[0].Level != "INFO" {
+		t.Fatalf("want one Unverified INFO, got %+v", got)
+	}
+}
