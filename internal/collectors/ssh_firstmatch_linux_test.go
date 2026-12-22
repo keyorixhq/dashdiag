@@ -4,6 +4,7 @@ package collectors
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -138,5 +139,47 @@ func TestParseSSHConfig_IncludeLoopTerminates(t *testing.T) {
 	parseSSHConfig(context.Background(), info)
 	if info.SSHPasswordAuth {
 		t.Error("SSHPasswordAuth = true, want false")
+	}
+}
+
+// TestParseSSHConfig_IncludeFanOutBudget (#1323): a glob matching more files
+// than sshdMaxIncludeFiles must stop the walk and mark the config unreadable
+// (incomplete audit) instead of reading every file.
+func TestParseSSHConfig_IncludeFanOutBudget(t *testing.T) {
+	files := map[string]string{"/etc/ssh/sshd_config": "Include /etc/ssh/big.d/*.conf\n"}
+	matches := make([]string, 0, sshdMaxIncludeFiles+100)
+	for i := 0; i < sshdMaxIncludeFiles+100; i++ {
+		p := fmt.Sprintf("/etc/ssh/big.d/%04d.conf", i)
+		files[p] = "AllowUsers u\n"
+		matches = append(matches, p)
+	}
+	withFixtureSource(t, seedSSHFallback(files, map[string][]string{"/etc/ssh/big.d/*.conf": matches}))
+	info := &models.SecurityInfo{}
+	parseSSHConfig(context.Background(), info)
+	if !info.SSHConfigUnreadable {
+		t.Error("SSHConfigUnreadable = false, want true: the walk hit the file budget and is incomplete")
+	}
+	if len(info.SSHAllowUsers) > sshdMaxIncludeFiles {
+		t.Errorf("read %d files, budget is %d", len(info.SSHAllowUsers), sshdMaxIncludeFiles)
+	}
+}
+
+// TestParseSSHConfig_IncludeVisitedOnce (#1323): a file reached through two
+// overlapping globs is walked once, and a normal layout is not flagged.
+func TestParseSSHConfig_IncludeVisitedOnce(t *testing.T) {
+	withFixtureSource(t, seedSSHFallback(map[string]string{
+		"/etc/ssh/sshd_config": "Include /etc/ssh/a.d/*.conf\nInclude /etc/ssh/b.d/*.conf\n",
+		"/etc/ssh/shared.conf": "AllowUsers bob\n",
+	}, map[string][]string{
+		"/etc/ssh/a.d/*.conf": {"/etc/ssh/shared.conf"},
+		"/etc/ssh/b.d/*.conf": {"/etc/ssh/shared.conf"},
+	}))
+	info := &models.SecurityInfo{}
+	parseSSHConfig(context.Background(), info)
+	if want := []string{"bob"}; !reflect.DeepEqual(info.SSHAllowUsers, want) {
+		t.Errorf("SSHAllowUsers = %v, want %v (shared file walked once)", info.SSHAllowUsers, want)
+	}
+	if info.SSHConfigUnreadable {
+		t.Error("SSHConfigUnreadable = true for a small, complete layout")
 	}
 }
