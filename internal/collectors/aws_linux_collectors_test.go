@@ -149,9 +149,12 @@ func TestEnaRead(t *testing.T) {
 		b.PutCmd("ethtool", []string{"-S", "eth0"},
 			"NIC statistics:\n     bw_in_allowance_exceeded: 5\n     pps_allowance_exceeded: 0\n", 0)
 	})
-	got := enaRead(context.Background())
+	got, failed := enaRead(context.Background())
 	if len(got) != 1 || got["eth0"]["bw_in"] != 5 {
 		t.Errorf("enaRead() = %v, want eth0.bw_in=5", got)
+	}
+	if failed {
+		t.Error("enaRead() failed = true, want false when every interface was read")
 	}
 }
 
@@ -165,9 +168,12 @@ func TestEnaRead_EthtoolFails(t *testing.T) {
 		b.PutDir("/sys/class/net", []string{"eth0"})
 		b.PutCmdNotFound("ethtool", []string{"-S", "eth0"})
 	})
-	got := enaRead(context.Background())
+	got, failed := enaRead(context.Background())
 	if len(got) != 0 {
 		t.Errorf("enaRead() = %v, want empty map when ethtool fails", got)
+	}
+	if !failed {
+		t.Error("enaRead() failed = false, want true when ethtool -S cannot be run")
 	}
 }
 

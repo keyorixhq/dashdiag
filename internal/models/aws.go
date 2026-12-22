@@ -29,6 +29,10 @@ type AWSInfo struct {
 	// That interface's Active delta is now skipped rather than fabricated, and
 	// the failure is disclosed here (mirrors EBSDeltaReadFailed below).
 	ENADeltaReadFailed bool `json:"ena_delta_read_failed,omitempty"`
+	// ENAReadFailed is true when `ethtool -S` could not be run for at least one
+	// ENA interface in the first sample (tool absent, timeout, error), so an empty
+	// ENA list does not mean the allowance counters are clean.
+	ENAReadFailed bool `json:"ena_read_failed,omitempty"`
 
 	// --- EBS volume performance throttle (per EBS NVMe device) ---
 	EBS              []EBSStats `json:"ebs,omitempty"`
