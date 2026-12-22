@@ -230,8 +230,8 @@ func bundleRequests(t *testing.T, tgz string) (argvs [][]string, paths []string)
 		if strings.HasPrefix(filepath.Base(name), "._") {
 			continue
 		}
-		switch {
-		case name == "commands/index.json":
+		switch name {
+		case "commands/index.json":
 			var idx []struct {
 				Argv []string `json:"argv"`
 			}
@@ -242,7 +242,7 @@ func bundleRequests(t *testing.T, tgz string) (argvs [][]string, paths []string)
 			for _, e := range idx {
 				argvs = append(argvs, e.Argv)
 			}
-		case name == "links.json" || name == "dirs.json" || name == "stats.json" || name == "statfs.json" || name == "globs.json":
+		case "links.json", "dirs.json", "stats.json", "statfs.json", "globs.json":
 			var m map[string]json.RawMessage
 			b, _ := io.ReadAll(io.LimitReader(tr, 8<<20))
 			if json.Unmarshal(b, &m) == nil {
