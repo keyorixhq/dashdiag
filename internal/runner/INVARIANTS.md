@@ -71,5 +71,8 @@ standing guards, each with a red/green proof.
     `\n` and `\t` are kept, and an error keeps its `errors.Is` chain. If the value cannot be
     walked (nested deeper than the limit) `Data` is dropped and `Err` is set, so it reaches
     analysis as an unverified check, never as raw data. Guards: `sanitize_test.go`
-    here and `source/textsafety_tree_test.go`. Unexported fields and the raw bytes under
-    `source` (bundle evidence) are out of scope by design.
+    here and `source/textsafety_tree_test.go`, plus `ingest_guard_test.go`, which fills
+    every string of every type in `internal/models` with hostile text and runs it through
+    `sanitizeResult`, and fails if a model type gains an unexported field or a byte-slice
+    field (text the walk cannot reach) or is missing from `modelRegistry`. The raw bytes
+    under `source` (bundle evidence) are out of scope by design.
