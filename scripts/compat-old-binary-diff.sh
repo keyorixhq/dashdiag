@@ -35,7 +35,7 @@ command -v jq >/dev/null || { echo "jq is required" >&2; exit 2; }
 
 REPO="$(git rev-parse --show-toplevel)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/compat-diff.XXXXXX")"
-# shellcheck disable=SC2329  # run through the EXIT trap below
+# shellcheck disable=SC2317,SC2329  # run through the EXIT trap below
 cleanup() {
   for w in "$WORK"/wt-*; do [ -d "$w" ] && git -C "$REPO" worktree remove --force "$w" >/dev/null 2>&1; done
   rm -rf "$WORK"
