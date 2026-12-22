@@ -454,3 +454,14 @@ func TestReadCappedReader_ReadError(t *testing.T) {
 		t.Error("expected an error from a reader that always fails")
 	}
 }
+
+// The cgroup v2 insights are named "Cgroup" but come from the CPUDeep collector;
+// the snapshot must record CPUDeep at their level, or drift detection never sees it.
+func TestBuildSnapshot_CgroupInsightAttachesToCPUDeep(t *testing.T) {
+	results := []runner.Result{{Name: "CPUDeep", Data: models.HealthDeepInfo{}}}
+	insights := []models.Insight{{Check: "Cgroup", Level: "CRIT", Message: "app.slice CPU throttled 40%"}}
+	snap := BuildSnapshot(results, insights)
+	if len(snap.Checks) != 1 || snap.Checks[0].Name != "CPUDeep" || snap.Checks[0].Status != "CRIT" {
+		t.Errorf("snapshot = %+v, want CPUDeep CRIT", snap.Checks)
+	}
+}

@@ -35,10 +35,7 @@ func PrometheusMetrics(results []runner.Result, insights []models.Insight) strin
 		// "CPU Load"), since the per-check series below is keyed by collector name.
 		// Without this a DNS-only CRIT left dsd_check_status{check="network"} at 0
 		// while dsd_health_status was 2 — the per-check metric hid the cause.
-		base := ins.Check
-		if i := strings.IndexByte(base, '/'); i >= 0 {
-			base = base[:i]
-		}
+		base := models.CheckBase(ins.Check)
 		if v > worstByCheck[base] {
 			worstByCheck[base] = v
 		}

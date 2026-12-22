@@ -207,7 +207,7 @@ func worstReason(subs []models.SubCheck) string {
 func insightOwner(check string, names []string) string {
 	best := ""
 	for _, n := range names {
-		if n == check {
+		if n == check || models.CheckOwnerAlias(check) == n {
 			return n
 		}
 		if (strings.HasPrefix(check, n+"/") || strings.HasPrefix(check, n+" ")) && len(n) > len(best) {

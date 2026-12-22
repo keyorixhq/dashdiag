@@ -348,11 +348,7 @@ func BuildSnapshot(results []runner.Result, insights []models.Insight) *Snapshot
 			// not the first matched — otherwise a CRIT hidden behind an earlier
 			// INFO/WARN (or a qualified-Check CRIT that never matched) under-recorded
 			// the check in the baseline and hid the degradation from drift detection.
-			base := ins.Check
-			if i := strings.IndexByte(base, '/'); i >= 0 {
-				base = base[:i]
-			}
-			if base != r.Name {
+			if models.CheckBase(ins.Check) != r.Name {
 				continue
 			}
 			hasInsight = true
