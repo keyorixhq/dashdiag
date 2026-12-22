@@ -1,0 +1,2 @@
+### Testing
+- Release-compatibility replay: committed capture bundles are listed in `testdata/compat/MANIFEST.tsv` with the release they were created at, replayed on HEAD and compared with the recorded verdict, exit code and per-check statuses; a difference needs an entry in `testdata/compat/DOCUMENTED-CHANGES.tsv`. A bundle-shape pin and a forward-compatibility test (unknown fields, commands and files) cover the parser, and `scripts/compat-old-binary-diff.sh` compares old release binaries with the current one. See `docs/fuzzing/release-replay.md`.

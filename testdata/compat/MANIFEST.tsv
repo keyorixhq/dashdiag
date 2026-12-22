@@ -1,0 +1,3 @@
+path	sha256	first_commit	first_release	content_commit	content_release	expected_verdict	expected_exit	basis	historical_content
+fixtures/replay-fidelity/debian13-vmware-unsynced.tar.gz	7a47236086121ff8e408d912816a1e7096ffcbd5b2df21808fdc777df261429b	5852d36e	1.11.0	782bffea	2.0.0	CRIT	2	golden-derived (Clock=CRIT in golden.json at content_commit); old binary not runnable offline: unknown	9ad091f7564978a3@5852d36e
+fixtures/replay-fidelity/debian13-vmware-nonroot.tar.gz	5aeebb800047c139f1364076c2e2c22eda15f70ef5a828ec2580921c8c138c41	5852d36e	1.11.0	782bffea	2.0.0	CRIT	2	golden-derived (Clock=CRIT in golden.json at content_commit); old binary not runnable offline: unknown	8706fa2833ae200e@5852d36e

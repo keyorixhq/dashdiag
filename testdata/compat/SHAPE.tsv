@@ -1,0 +1,2 @@
+fixtures/replay-fidelity/debian13-vmware-unsynced.tar.gz	format=raw-v1	goos=linux	distro=	init=	files=817	globs=25	dirs=338	direrrs=0	cmds=44	links=449	stats=73	statfs=2
+fixtures/replay-fidelity/debian13-vmware-nonroot.tar.gz	format=raw-v1	goos=linux	distro=	init=	files=474	globs=23	dirs=183	direrrs=0	cmds=37	links=82	stats=70	statfs=2
