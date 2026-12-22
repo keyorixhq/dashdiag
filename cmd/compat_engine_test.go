@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"sort"
@@ -63,7 +64,7 @@ func compatDiffs(row compatRow, golden map[string]string, obs compatObs) []compa
 	for k := range obs.Checks {
 		names[k] = true
 	}
-	var keys []string
+	keys := make([]string, 0, len(names))
 	for k := range names {
 		keys = append(keys, k)
 	}
@@ -141,7 +142,7 @@ func compatInjectUnknownBytes(src []byte) ([]byte, error) {
 	}
 	for {
 		h, err := tr.Next()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {

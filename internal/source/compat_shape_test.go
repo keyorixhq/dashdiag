@@ -22,6 +22,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -64,8 +65,9 @@ func compatShape(b *Bundle) string {
 func TestCompatBundleShape(t *testing.T) {
 	shapePath := filepath.Join(compatRoot(), "testdata", "compat", "SHAPE.tsv")
 	got := map[string]string{}
-	var order []string
-	for _, p := range compatManifestPaths(t) {
+	paths := compatManifestPaths(t)
+	order := make([]string, 0, len(paths))
+	for _, p := range paths {
 		b, err := LoadTarball(filepath.Join(compatRoot(), p))
 		if err != nil {
 			t.Fatalf("load %s: %v", p, err)
@@ -132,7 +134,7 @@ func compatInjectUnknown(t *testing.T, src string) []byte {
 	}
 	for {
 		h, err := tr.Next()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {

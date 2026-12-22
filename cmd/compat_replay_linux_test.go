@@ -37,8 +37,9 @@ func compatReadFile(t *testing.T, rel ...string) string {
 
 func compatManifestRows(t *testing.T) []compatRow {
 	t.Helper()
-	var rows []compatRow
-	for _, f := range compatParseTSV(compatReadFile(t, "testdata", "compat", "MANIFEST.tsv")) {
+	manifest := compatParseTSV(compatReadFile(t, "testdata", "compat", "MANIFEST.tsv"))
+	rows := make([]compatRow, 0, len(manifest))
+	for _, f := range manifest {
 		if len(f) < 8 {
 			t.Fatalf("MANIFEST.tsv row has %d columns, want >= 8: %q", len(f), f)
 		}
@@ -52,8 +53,9 @@ func compatManifestRows(t *testing.T) []compatRow {
 
 func compatDocs(t *testing.T) []compatDoc {
 	t.Helper()
-	var docs []compatDoc
-	for _, f := range compatParseTSV(compatReadFile(t, "testdata", "compat", "DOCUMENTED-CHANGES.tsv")) {
+	changes := compatParseTSV(compatReadFile(t, "testdata", "compat", "DOCUMENTED-CHANGES.tsv"))
+	docs := make([]compatDoc, 0, len(changes))
+	for _, f := range changes {
 		if len(f) != 5 || strings.TrimSpace(f[4]) == "" {
 			t.Fatalf("DOCUMENTED-CHANGES.tsv row needs 5 columns with a changelog line: %q", f)
 		}
