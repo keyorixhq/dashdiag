@@ -76,7 +76,7 @@ if [ "$SELFTEST" = 1 ]; then
     local out rc=0
     out="$(NET="${1:-0}" LOOPBACK="${2:-0}" judge "$log" /run/tmp/dsdobs "/run/tmp/dsdobs" "$W/allow.txt")" || rc=$?
     if [ "$rc" != "$want" ] || { [ -n "$pat" ] && ! grep -q -- "$pat" <<<"$out"; }; then
-      echo "SELFTEST FAIL: $name (rc=$rc want=$want pattern='$pat')"; echo "$out" | sed 's/^/    /'; fail=1
+      echo "SELFTEST FAIL: $name (rc=$rc want=$want pattern='$pat')"; printf '    %s\n' "${out//$'\n'/$'\n'    }"; fail=1
     else echo "SELFTEST ok: $name"; fi
   }
   expect clean-run 0 "violations=0" "$FIX/clean.log"
@@ -105,12 +105,12 @@ if [ "$SELFTEST" = 1 ]; then
       rc=0; out="$(judge "$W/live.log" "$W/allowed" "$W" "$W/allow.txt")" || rc=$?
       if [ "$rc" = 1 ] && grep -q "write-open-outside-tmp $W/outside/escape" <<<"$out" && ! grep -q "allowed/ok" <<<"$out"; then
         echo "SELFTEST ok: live planted writer flagged"
-      else echo "SELFTEST FAIL: live planted writer (rc=$rc)"; echo "$out" | sed 's/^/    /'; fail=1; fi
+      else echo "SELFTEST FAIL: live planted writer (rc=$rc)"; printf '    %s\n' "${out//$'\n'/$'\n'    }"; fail=1; fi
     fi
   else
     echo "SELFTEST skip: strace unavailable, live planted-writer proof not run"
   fi
-  [ "$fail" = 0 ] && echo "SELFTEST PASS" || { echo "SELFTEST FAILED"; exit 1; }
+  if [ "$fail" = 0 ]; then echo "SELFTEST PASS"; else echo "SELFTEST FAILED"; exit 1; fi
   exit 0
 fi
 
