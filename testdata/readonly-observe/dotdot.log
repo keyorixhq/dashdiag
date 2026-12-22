@@ -1,0 +1,2 @@
+3000 execve("/usr/local/bin/dsd", ["dsd", "health"], 0x7ffc /* 4 vars */) = 0
+3000 openat(AT_FDCWD</run/tmp/dsdobs>, "/run/tmp/dsdobs/tmp/../../../../etc/escape", O_WRONLY|O_CREAT|O_CLOEXEC, 0644) = -1 EACCES (Permission denied)

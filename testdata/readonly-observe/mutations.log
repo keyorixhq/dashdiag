@@ -1,0 +1,6 @@
+3000 execve("/usr/local/bin/dsd", ["dsd", "health"], 0x7ffc /* 4 vars */) = 0
+3000 unlink("/etc/passwd") = -1 EACCES (Permission denied)
+3000 rename("/run/tmp/dsdobs/home/a", "/etc/hosts") = -1 EACCES (Permission denied)
+3000 mkdirat(AT_FDCWD</run/tmp/dsdobs>, "../elsewhere", 0755) = 0
+3000 symlinkat("/etc/shadow", AT_FDCWD</run/tmp/dsdobs>, "/usr/lnk") = -1 EACCES (Permission denied)
+3000 truncate("/var/log/syslog", 0) = -1 EACCES (Permission denied)
