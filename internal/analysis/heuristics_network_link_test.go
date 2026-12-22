@@ -23,6 +23,7 @@ func TestCarrierFlapping(t *testing.T) {
 		{"old one-off event on long uptime", phys(6), 90 * 86400, false},
 		{"sustained flapping on long uptime", phys(400), 90 * 86400, true},
 		{"virtual interface ignored", models.InterfaceInfo{Name: "tun0", CarrierKnown: true, CarrierChanges: 50}, 3600, false},
+		{"wifi interface ignored", models.InterfaceInfo{Name: "wlan0", Physical: true, CarrierKnown: true, CarrierChanges: 400, WiFi: &models.WiFiInfo{}}, 3600, false},
 		{"unknown counter ignored", models.InterfaceInfo{Name: "eth0", Physical: true, CarrierChanges: 50}, 3600, false},
 	}
 	for _, c := range cases {

@@ -1097,7 +1097,7 @@ func printNetLinkFindings(info *models.NetworkInfo, mode output.OutputMode) {
 	for _, iface := range info.Interfaces {
 		name := output.SanitizeControl(iface.Name)
 		if analysis.CarrierFlapping(iface, info.UptimeSec) {
-			lines = append(lines, fmt.Sprintf("  %s  %-12s link flapped %d times since boot — check cable, SFP/transceiver or switch port", netMark("warn", mode), name, iface.CarrierChanges))
+			lines = append(lines, fmt.Sprintf("  %s  %-12s link flapped %d times since boot — check cable, SFP/transceiver or switch port (suspend/resume also bumps this counter)", netMark("warn", mode), name, iface.CarrierChanges))
 		}
 		if analysis.TxDropsHigh(iface.TxDrops, iface.TxPackets) {
 			lines = append(lines, fmt.Sprintf("  %s  %-12s %d dropped TX packets — qdisc/queue overflow or driver/link problem", netMark("warn", mode), name, iface.TxDrops))

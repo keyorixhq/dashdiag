@@ -82,6 +82,9 @@ func parseDarwinSSHConfig(info *models.SecurityInfo) {
 			}
 		}
 	}
+	if w.unreadable {
+		info.SSHConfigUnreadable = true
+	}
 	if !w.readAny {
 		// Same rule as the linux parser: with no readable config the OpenSSH
 		// defaults set above are assumptions, not an audit. Mark unreadable so
