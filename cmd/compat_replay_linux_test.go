@@ -86,6 +86,15 @@ func compatGolden(t *testing.T, bundlePath string) map[string]string {
 	return g
 }
 
+// compatDropQuiet removes the checks at OK or INFO from a per-check level map.
+func compatDropQuiet(m map[string]string) {
+	for k, v := range m {
+		if v == "OK" || v == "INFO" {
+			delete(m, k)
+		}
+	}
+}
+
 func TestCompatReplayMatchesManifest(t *testing.T) {
 	docs := compatDocs(t)
 	changelog := compatChangelogText(t)
@@ -116,7 +125,14 @@ func TestCompatReplayMatchesManifest(t *testing.T) {
 			if jo.Verdict != level {
 				t.Fatalf("JSON verdict %q disagrees with render.Verdict %q", jo.Verdict, level)
 			}
-			unlisted, stale := compatUnexplained(row.Path, compatDiffs(row, compatGolden(t, row.Path), obs), docs)
+			golden := compatGolden(t, row.Path)
+			if os.Geteuid() != 0 {
+				// What a non-root run cannot read moves a check between OK and INFO,
+				// so below root only the checks that raise a verdict are compared.
+				compatDropQuiet(golden)
+				compatDropQuiet(obs.Checks)
+			}
+			unlisted, stale := compatUnexplained(row.Path, compatDiffs(row, golden, obs), docs)
 			for _, d := range unlisted {
 				t.Errorf("%s: undocumented difference vs manifest/golden: %s (add a DOCUMENTED-CHANGES.tsv entry with the changelog line, or fix the regression)", row.Path, d)
 			}

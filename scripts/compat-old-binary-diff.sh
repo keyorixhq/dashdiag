@@ -35,6 +35,7 @@ command -v jq >/dev/null || { echo "jq is required" >&2; exit 2; }
 
 REPO="$(git rev-parse --show-toplevel)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/compat-diff.XXXXXX")"
+# shellcheck disable=SC2329  # run through the EXIT trap below
 cleanup() {
   for w in "$WORK"/wt-*; do [ -d "$w" ] && git -C "$REPO" worktree remove --force "$w" >/dev/null 2>&1; done
   rm -rf "$WORK"
@@ -46,7 +47,7 @@ MASK='del(.timestamp, .version, .demo) | walk(if type=="object" then with_entrie
 build() { # rev outbin
   local rev="$1" out="$2" wt="$WORK/wt-${1//\//_}"
   git -C "$REPO" worktree add --detach "$wt" "$rev" >/dev/null 2>&1 || { echo "SKIP $rev: cannot create worktree"; return 1; }
-  ( cd "$wt" && GOWORK=off GOTOOLCHAIN=local GOPROXY=off GOFLAGS= go build -o "$out" ./cmd/dsd ) >"$WORK/build.log" 2>&1 \
+  ( cd "$wt" && GOWORK=off GOTOOLCHAIN=local GOPROXY=off GOFLAGS='' go build -o "$out" ./cmd/dsd ) >"$WORK/build.log" 2>&1 \
     || { echo "SKIP $rev: offline build failed ($(grep -m1 -E 'module lookup disabled|no required module|cannot find|missing' "$WORK/build.log" || head -1 "$WORK/build.log"))"; return 1; }
 }
 
@@ -54,7 +55,7 @@ run_json() { "$1" replay --json "$BUNDLE" 2>/dev/null; }
 
 if [ -z "$NEW_BIN" ]; then
   NEW_BIN="$WORK/dsd-new"
-  ( cd "$REPO" && GOWORK=off GOTOOLCHAIN=local GOPROXY=off GOFLAGS= go build -o "$NEW_BIN" ./cmd/dsd ) >"$WORK/build.log" 2>&1 \
+  ( cd "$REPO" && GOWORK=off GOTOOLCHAIN=local GOPROXY=off GOFLAGS='' go build -o "$NEW_BIN" ./cmd/dsd ) >"$WORK/build.log" 2>&1 \
     || { echo "SKIP all: cannot build the current tree offline"; exit 0; }
 fi
 
