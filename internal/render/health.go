@@ -92,7 +92,7 @@ func insightForResult(name string, insights []models.Insight) *models.Insight {
 	var worst *models.Insight
 	for i := range insights {
 		check := insights[i].Check
-		if check != name && !strings.HasPrefix(check, prefix) && !strings.HasPrefix(check, slash) {
+		if check != name && !strings.HasPrefix(check, prefix) && !strings.HasPrefix(check, slash) && models.CheckOwnerAlias(check) != name {
 			continue
 		}
 		if worst == nil || order[insights[i].Level] > order[worst.Level] {

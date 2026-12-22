@@ -221,7 +221,7 @@ func buildOutput(results []runner.Result, insights []models.Insight) JSONOutput 
 			// formats report the same worst level, so a collector has one status
 			// in every format.
 			for _, ins := range insights {
-				if ins.Check != r.Name && !strings.HasPrefix(ins.Check, r.Name+" ") && !strings.HasPrefix(ins.Check, r.Name+"/") {
+				if ins.Check != r.Name && !strings.HasPrefix(ins.Check, r.Name+" ") && !strings.HasPrefix(ins.Check, r.Name+"/") && models.CheckOwnerAlias(ins.Check) != r.Name {
 					continue
 				}
 				if severityOrder(ins.Level) > severityOrder(c.Status) || (c.Status == "OK" && ins.Level == "INFO") {
