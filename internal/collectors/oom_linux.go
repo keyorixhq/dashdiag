@@ -34,11 +34,13 @@ func (c *OOMCollector) Collect(ctx context.Context) (interface{}, error) {
 	// --since "24 hours ago" scopes to recent events.
 	// -k limits to kernel messages (same as dmesg but with timestamps).
 	usedDmesg := false
-	out, err := runCmd(ctx, "journalctl", "-k", "--since", "24 hours ago",
+	out, kind, err := runCmdWhy(ctx, "journalctl", "-k", "--since", "24 hours ago",
 		"--no-pager", "-o", "short-iso", "--grep", "Out of memory|Killed process")
 	if err != nil {
 		// journalctl not available — try dmesg fallback (util-linux: ISO timestamps).
-		out, err = runCmd(ctx, "dmesg", "--time-format", "iso")
+		var k2 string
+		out, k2, err = runCmdWhy(ctx, "dmesg", "--time-format", "iso")
+		kind = worseFailureKind(kind, k2)
 		if err != nil {
 			// busybox dmesg (Alpine and other non-systemd hosts) doesn't support
 			// --time-format, so the call above errors even though `dmesg` itself works
@@ -46,7 +48,8 @@ func (c *OOMCollector) Collect(ctx context.Context) (interface{}, error) {
 			// conservatively by filterOOMRecent below. Without this, OOM detection was
 			// DEAD on Alpine even as root (found on an Alpine 3.22 EC2 box): the section
 			// read "not verified" though dmesg was fully readable.
-			out, err = runCmd(ctx, "dmesg")
+			out, k2, err = runCmdWhy(ctx, "dmesg")
+			kind = worseFailureKind(kind, k2)
 		}
 		if err != nil {
 			// Neither journalctl nor dmesg is readable (e.g. non-systemd host with
@@ -54,6 +57,7 @@ func (c *OOMCollector) Collect(ctx context.Context) (interface{}, error) {
 			// Keep the section but flag it unverified, so the verdict says "not
 			// checked" rather than a silent verified "0 OOM kills" (false-OK).
 			info.StatusReason = "kernel log unreadable (journalctl -k and dmesg both failed)"
+			info.StatusKind = kind
 			return info, nil //nolint:nilerr // unreadable kernel log is carried in StatusReason, not the error
 		}
 		usedDmesg = true

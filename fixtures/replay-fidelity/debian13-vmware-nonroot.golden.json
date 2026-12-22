@@ -20,5 +20,6 @@
   "Sessions": "OK",
   "Swap": "OK",
   "Sysctl": "OK",
+  "VLAN": "ERROR",
   "VMware": "WARN"
 }

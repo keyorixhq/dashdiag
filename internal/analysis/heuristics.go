@@ -1344,6 +1344,22 @@ func needsRootInsight(level, check, message string, hints []string) models.Insig
 	return ins
 }
 
+// unreadableByKind is needsRootInsight when the read failed for a permission
+// reason (kind ReasonUnreadable, or unspecified), and a plain Unverified with the
+// recorded reason otherwise: a timeout or a missing/failing tool is not fixed by
+// running as root, so it must not be shown as "needs root" and left unfloored.
+func unreadableByKind(kind, level, check, message string, hints []string) models.Insight {
+	switch kind {
+	case models.ReasonTimeout:
+		return unverifiedInsight(models.ReasonTimeout, level, check, message, hints)
+	case models.ReasonCollectorError:
+		return unverifiedInsight(models.ReasonCollectorError, level, check, message, hints)
+	case models.ReasonParse:
+		return unverifiedInsight(models.ReasonParse, level, check, message, hints)
+	}
+	return needsRootInsight(level, check, message, hints)
+}
+
 // looksLikeSafeToken reports whether s is safe to splice, unescaped, into a
 // "to inspect: <command>"/"to fix: <command>" hint string that this package
 // builds throughout heuristics_*.go and correlate.go — text explicitly meant

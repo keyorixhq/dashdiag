@@ -80,10 +80,14 @@ type LogsInfo struct {
 	// then stays 0. ErrorCountUnverified is the derived signal the verdict reads: the
 	// scan failed AND no /var/log fallback covered it, so a flooded error log would
 	// otherwise read as a clean "0 errors".
-	ErrorScanFailed      bool       `json:"error_scan_failed,omitempty"`
-	ErrorCountUnverified bool       `json:"error_count_unverified,omitempty"`
-	TopErrors            []string   `json:"top_errors,omitempty"`   // deduplicated top error messages (legacy)
-	TopCritical          []TopError `json:"top_critical,omitempty"` // structured top errors with source + age
+	ErrorScanFailed      bool `json:"error_scan_failed,omitempty"`
+	ErrorCountUnverified bool `json:"error_count_unverified,omitempty"`
+	// ErrorScanKind is why the error query failed, as a coverage reason:
+	// "unreadable" (a permission failure), "timeout" or "collector_error".
+	// Empty means unspecified and is treated as a permission failure.
+	ErrorScanKind string     `json:"error_scan_kind,omitempty"`
+	TopErrors     []string   `json:"top_errors,omitempty"`   // deduplicated top error messages (legacy)
+	TopCritical   []TopError `json:"top_critical,omitempty"` // structured top errors with source + age
 
 	// Crash files on disk (Spec 3 addition)
 	CrashFiles    []CrashFile `json:"crash_files,omitempty"` // core dumps, crash reports

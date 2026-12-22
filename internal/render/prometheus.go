@@ -35,10 +35,7 @@ func PrometheusMetrics(results []runner.Result, insights []models.Insight) strin
 		// "CPU Load"), since the per-check series below is keyed by collector name.
 		// Without this a DNS-only CRIT left dsd_check_status{check="network"} at 0
 		// while dsd_health_status was 2 — the per-check metric hid the cause.
-		base := ins.Check
-		if i := strings.IndexByte(base, '/'); i >= 0 {
-			base = base[:i]
-		}
+		base := models.CheckBase(ins.Check)
 		if v > worstByCheck[base] {
 			worstByCheck[base] = v
 		}
@@ -95,7 +92,9 @@ func PrometheusMetrics(results []runner.Result, insights []models.Insight) strin
 	fmt.Fprintf(&b, "dsd_checks_coverage{coverage=\"not_applicable\"} %d\n", cov.NotApplicable)
 	b.WriteString("# HELP dsd_checks_not_checked Number of things not looked at, by reason.\n")
 	b.WriteString("# TYPE dsd_checks_not_checked gauge\n")
-	for _, reason := range models.CoverageReasons[:5] {
+	// Every not_checked reason, including not_recorded and unverified; the two
+	// not_checked-free reasons (not_present, not_supported_platform) stay out.
+	for _, reason := range models.CoverageReasons[:7] {
 		fmt.Fprintf(&b, "dsd_checks_not_checked{reason=%q} %d\n", reason, cov.Reasons[reason])
 	}
 

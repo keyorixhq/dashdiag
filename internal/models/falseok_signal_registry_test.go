@@ -41,6 +41,7 @@ var guardedUnverifiedSignals = map[string]string{
 	"K8sInfo.APIReachable":                     "cmd/falseok_verdict_test.go (k8s renderer) + analysis/pve_apireachable_test.go",
 	"TLSUncheckable.NeedsRoot":                 "cmd/tls_glob_test.go TestUnreadableDirResults_NonRootNeedsRoot (non-root denied scan dir lands in uncheckable[] with needs_root and a non-ok status; never 'no certificates')",
 	"K8sInfo.EventsUnreadable":                 "analysis/heuristics_deep_test.go TestCheckK8sWorkloadsAndEvents_UnreadableQueriesAreUnverified (forbidden events list → Unverified INFO, independent of APIReachable)",
+	"K8sInfo.PodsUnreadable":                   "analysis/heuristics_deep_test.go TestCheckK8sWorkloadsAndEvents_PodsUnreadableIsUnverified (forbidden pod list → Unverified INFO, not '0 pods / all healthy')",
 	"K8sInfo.PVCsUnreadable":                   "analysis/heuristics_deep_test.go TestCheckK8sWorkloadsAndEvents_UnreadableQueriesAreUnverified (forbidden PVC list → Unverified INFO, not '0 unbound')",
 	"K8sInfo.WorkloadsUnreadable":              "analysis/heuristics_deep_test.go TestCheckK8sWorkloadsAndEvents_UnreadableQueriesAreUnverified (forbidden deploy/statefulset list → Unverified INFO, not '0 down')",
 	"CronInfo.FailureScanOK":                   "cmd/falseok_verdict_test.go (cron) + analysis/cron_logs_unverified_test.go",
@@ -134,9 +135,10 @@ var guardedUnverifiedSignals = map[string]string{
 
 	// Cloud / virt / other — heuristic folds the unmeasured state to INFO/WARN.
 	"AWSInfo.EBSNeedsRoot":              "analysis/heuristics_aws_test.go (non-root EBS read → INFO)",
+	"AWSInfo.ENAReadFailed":             "analysis/heuristics_aws_test.go TestCheckAWS_ENAReadFailedIsUnverified (ethtool -S failure -> one Unverified INFO, no 'ENA allowances clean')",
 	"AWSInfo.EBSReadFailed":             "analysis/heuristics_aws_test.go (sibling of EBSNeedsRoot)",
 	"AWSInfo.EBSDeltaReadFailed":        "analysis/heuristics_gapfill7_test.go TestCheckAWS_EBSDeltaReadFailed (internal-collectors-02-01: a failed second-sample read must not silently compute a false zero 'not currently throttled' delta)",
-	"AWSInfo.ENADeltaReadFailed":        "collector-layer disclosure (internal-collectors-02-01, ENA half): a per-interface second-read failure now leaves that interface's ENAStats.Active nil (collectors/aws_linux.go enaComputeDelta) rather than a fabricated all-zero map — analysis/heuristics_aws.go awsENAInsights ALREADY treats nil Active as 'no delta available' and safely falls back to the Total since-boot INFO framing (never a false 'not currently throttled' WARN-suppression), so this signal needed no analysis-layer change; see collectors/aws_linux_test.go TestEnaComputeDelta_InterfaceMissingFromSecond/_CounterMissingFromSecond for the collector-layer guard.",
+	"AWSInfo.ENADeltaReadFailed":        "collector-layer disclosure (internal-collectors-02-01, ENA half): a per-interface second-read failure now leaves that interface's ENAStats.Active nil (collectors/aws_linux.go enaComputeDelta) rather than a fabricated all-zero map — analysis/heuristics_aws.go awsENAInsights ALREADY treats nil Active as 'no delta available' and safely falls back to the Total since-boot INFO framing (never a false 'not currently throttled' WARN-suppression), and the analysis layer now also emits an Unverified INFO for it (analysis/heuristics_aws_test.go TestCheckAWS_ENADeltaReadFailedIsUnverified); see collectors/aws_linux_test.go TestEnaComputeDelta_InterfaceMissingFromSecond/_CounterMissingFromSecond for the collector-layer guard.",
 	"KVMInfo.VMsUnreadable":             "collectors/kvm_pve_test.go + analysis/heuristics_round4_test.go",
 	"GPUDevice.Unreadable":              "analysis (gpu all-zero/unreadable → not OK); see memory gpu-allzero-falseok-deferred",
 	"NFSMount.ServerReachable":          "analysis (NFS reachability heuristic, net deep)",

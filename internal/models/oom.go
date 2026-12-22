@@ -22,4 +22,8 @@ type OOMInfo struct {
 	EventsCountUnverified bool   `json:"events_count_unverified,omitempty"`
 	Status                string `json:"status,omitempty"`
 	StatusReason          string `json:"status_reason,omitempty"`
+	// StatusKind is why the kernel log could not be read, as a coverage reason:
+	// "unreadable" (a permission failure), "timeout" or "collector_error".
+	// Empty means unspecified and is treated as a permission failure.
+	StatusKind string `json:"status_kind,omitempty"`
 }

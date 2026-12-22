@@ -146,6 +146,11 @@ func classifyResult(r runner.Result, pc *ownedInsights) models.CheckCoverage {
 		cc.Coverage, cc.Reason = models.CoverageNotApplicable, r.Absent
 	case r.Err != nil:
 		cc.Coverage, cc.Reason = models.CoverageNotChecked, errReason(r.Err)
+		if r.NotRecorded && cc.Reason == models.ReasonCollectorError {
+			// Same relabel as the analysis layer: an error caused by a replay
+			// recording gap is not a host finding.
+			cc.Reason = models.ReasonNotRecorded
+		}
 	case r.Data != nil && runner.IsAvailable(r.Data):
 		cc.NotCheckedSubchecks = pc.unverified
 	case len(pc.unverified) > 0:
@@ -202,7 +207,7 @@ func worstReason(subs []models.SubCheck) string {
 func insightOwner(check string, names []string) string {
 	best := ""
 	for _, n := range names {
-		if n == check {
+		if n == check || models.CheckOwnerAlias(check) == n {
 			return n
 		}
 		if (strings.HasPrefix(check, n+"/") || strings.HasPrefix(check, n+" ")) && len(n) > len(best) {
