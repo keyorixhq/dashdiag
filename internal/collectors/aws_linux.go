@@ -65,7 +65,8 @@ func (c *AWSCollector) Collect(ctx context.Context) (interface{}, error) {
 	info := &models.AWSInfo{IsEC2: true}
 
 	// --- driver/kernel telemetry: first snapshot ---
-	ena1 := enaRead(ctx)
+	ena1, ena1Failed := enaRead(ctx)
+	info.ENAReadFailed = ena1Failed
 	ebs1, ebsMeta := ebsRead(ctx)
 	info.EBSReadAttempted = ebsMeta.attempted
 	info.EBSNeedsRoot = ebsMeta.needsRoot
@@ -79,7 +80,7 @@ func (c *AWSCollector) Collect(ctx context.Context) (interface{}, error) {
 	var ebsDelta map[string]ebsRaw
 	if (enaAnyNonzero(ena1) || ebsAnyNonzero(ebs1)) && !isReplaySource() {
 		if sleepCtx(ctx, time.Second) {
-			ena2 := enaRead(ctx)
+			ena2, _ := enaRead(ctx)
 			ebs2, ebsMeta2 := ebsRead(ctx)
 			enaDelta, info.ENADeltaReadFailed = enaComputeDelta(ena1, ena2)
 			// internal-collectors-02-01: a failed second read returns a
@@ -213,18 +214,21 @@ var enaAllowanceKeys = map[string]string{
 
 // enaRead returns, per ENA interface, the current allowance-exceeded counters
 // (canonical-short-name -> value). Interfaces whose driver is not awsDrvENA are skipped.
-func enaRead(ctx context.Context) map[string]map[string]uint64 {
-	out := map[string]map[string]uint64{}
+// failed is true when `ethtool -S` could not be run for at least one ENA interface
+// (tool absent, timeout, error), so an empty result is not evidence of "no events".
+func enaRead(ctx context.Context) (out map[string]map[string]uint64, failed bool) {
+	out = map[string]map[string]uint64{}
 	for _, iface := range enaInterfaces() {
 		stats, err := guarded(validIfaceName, "interface name", iface, func() (string, error) { return runCmd(ctx, "ethtool", "-S", iface) })
 		if err != nil {
+			failed = true
 			continue
 		}
 		if counters := parseENAStats(stats); len(counters) > 0 {
 			out[iface] = counters
 		}
 	}
-	return out
+	return out, failed
 }
 
 // enaInterfaces lists non-loopback interfaces whose kernel driver is awsDrvENA.

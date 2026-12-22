@@ -64,7 +64,7 @@ var unknownVsPassRegistry = map[string]collectorVerdict{
 	"AuditCollector":          sentinel("auditd_linux.go: RulesUnreadable/AuditLogSizeUnreadable/EventsUnreadable"),
 	"AlertmanagerCollector":   sentinel("ConfigReloadRead; gate returns nil when absent"),
 	"ApacheCollector":         sentinel("ConfigTested via shared webConfigTest"),
-	"AWSCollector":            sentinel("EBSNeedsRoot/EBSReadFailed/EBSDeltaReadFailed/ENADeltaReadFailed/IMDSChecked/TimeSyncChecked"),
+	"AWSCollector":            sentinel("EBSNeedsRoot/EBSReadFailed/EBSDeltaReadFailed/ENADeltaReadFailed/ENAReadFailed/IMDSChecked/TimeSyncChecked"),
 	"AuthCollector":           sentinel("linux: Checked. darwin: Checked unset on SIP-restricted `log show`."),
 	"AzureCollector":          sentinel("TimeSyncChecked/DisksChecked/NVMeIOTimeoutChecked"),
 	"BINDCollector":           sentinel("PortsChecked/QueryTested/PortsOwnershipUnverified"),
