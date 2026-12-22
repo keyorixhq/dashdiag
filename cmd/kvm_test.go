@@ -1,6 +1,8 @@
 package cmd
 
 import (
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -14,6 +16,9 @@ import (
 // construction path). No t.Parallel() — captureStdout swaps the shared
 // os.Stdout.
 func TestRunKVM(t *testing.T) {
+	if _, err := os.Stat("/usr/bin/pvedaemon"); err == nil || exec.Command("virsh", "version").Run() == nil {
+		t.Skip("host has libvirt or is a Proxmox node (PVE fallback lists VMs); the not-detected premise does not hold")
+	}
 	plainCmd := newBareCloudCmd()
 	_ = plainCmd.Flags().Set("plain", "true")
 	plainOut := captureStdout(t, func() {
