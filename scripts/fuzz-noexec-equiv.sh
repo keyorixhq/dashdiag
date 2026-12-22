@@ -346,6 +346,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"sync"
 
 	"github.com/keyorixhq/dashdiag/internal/models"
 	"github.com/keyorixhq/dashdiag/internal/runner"
@@ -353,10 +354,16 @@ import (
 )
 
 // RED PROOF PLANT (scratch copy only): two planted verdict defects.
-//   1. fail-open: once the bundle lacks any input (a recording gap), every
-//      non-OK insight is dropped, so a WARN/CRIT check reads OK;
+//   1. fail-open: once a bundle has MORE recording gaps than the first bundle
+//      replayed in the process (every fuzz target replays its baseline first),
+//      every non-OK insight is dropped, so a WARN/CRIT check reads OK;
 //   2. verdict flip: for roughly half of all bundle contents a CRIT insight is
 //      added, so a verdict-neutral change of the recorded bytes flips the verdict.
+var (
+	redproofOnce     sync.Once
+	redproofBaseGaps int
+)
+
 func redproofPlant(b *source.Bundle, results []runner.Result, insights []models.Insight) ([]runner.Result, []models.Insight) {
 	gaps := 0
 	for _, r := range results {
@@ -364,7 +371,8 @@ func redproofPlant(b *source.Bundle, results []runner.Result, insights []models.
 			gaps++
 		}
 	}
-	if gaps > 0 {
+	redproofOnce.Do(func() { redproofBaseGaps = gaps })
+	if gaps > redproofBaseGaps {
 		kept := insights[:0:0]
 		for _, in := range insights {
 			if in.Level == "INFO" || in.Level == "OK" {
