@@ -1022,7 +1022,7 @@ func checkJournalActivity(logs models.LogsInfo) []models.Insight {
 	} else if logs.ErrorCountUnverified {
 		// The journal error scan failed and no /var/log fallback covered it, so the
 		// 0-error count is not trustworthy — don't read it as a clean log.
-		out = append(out, needsRootInsight("INFO", "Logs",
+		out = append(out, unreadableByKind(logs.ErrorScanKind, "INFO", "Logs",
 			"could not read journal error counts — recent errors are unverified",
 			[]string{
 				"to inspect: journalctl -p err --since '1 hour ago' --no-pager  (run as root?)",
@@ -1179,7 +1179,7 @@ func checkOOM(oom models.OOMInfo) []models.Insight {
 	// The kernel log was unreadable, so EventsLast24h==0 means "couldn't check",
 	// not "no OOM kills" — surface it rather than passing as a silent clean.
 	if oom.StatusReason != "" {
-		return []models.Insight{needsRootInsight("INFO", "OOM",
+		return []models.Insight{unreadableByKind(oom.StatusKind, "INFO", "OOM",
 			"OOM check not verified — "+oom.StatusReason,
 			[]string{
 				"to inspect: journalctl -k | grep -i 'out of memory'   (run as root)",
