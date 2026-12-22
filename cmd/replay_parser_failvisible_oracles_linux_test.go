@@ -42,7 +42,7 @@ func TestPFVNoSilentZero(t *testing.T) {
 	for _, s := range pfvSeams() {
 		got := pfvNoSilentZero(s, pfvShapes)
 		want := pfvKnownOpen["O2"][s.name]
-		if !reflect.DeepEqual(got, want) && !(len(got) == 0 && len(want) == 0) {
+		if !pfvSameShapes(got, want) {
 			t.Errorf("seam %s: silent-zero shapes = %v, known-open = %v", s.name, got, want)
 		}
 	}
@@ -61,10 +61,18 @@ func TestPFVFormatVariants(t *testing.T) {
 	for _, s := range pfvSeams() {
 		got := pfvVariantViolations(s, s.golden, pfvTransforms())
 		want := pfvKnownOpen["O4"][s.name]
-		if !reflect.DeepEqual(got, want) && !(len(got) == 0 && len(want) == 0) {
+		if !pfvSameShapes(got, want) {
 			t.Errorf("seam %s: variant violations = %v, known-open = %v", s.name, got, want)
 		}
 	}
+}
+
+// pfvSameShapes treats nil and empty slices as equal.
+func pfvSameShapes(got, want []string) bool {
+	if len(got) == 0 && len(want) == 0 {
+		return true
+	}
+	return reflect.DeepEqual(got, want)
 }
 
 func first(s []string) string {
