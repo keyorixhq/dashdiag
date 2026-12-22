@@ -41,6 +41,7 @@ VERDICT_TARGETS=(
   FuzzCaptureReplayMutationRobustness
 )
 
+ORIG_ARGS=("$@")
 CELLS=0
 RED_PROOF=0
 KEEP=0
@@ -77,7 +78,7 @@ fi
 
 # Lowest CPU priority: this may run on a shared lab host.
 if [[ -z "${DD_NOEXEC_NICED:-}" ]] && command -v nice > /dev/null 2>&1; then
-  exec nice -n 19 env DD_NOEXEC_NICED=1 bash "$0" "$@"
+  exec nice -n 19 env DD_NOEXEC_NICED=1 bash "$0" "${ORIG_ARGS[@]}"
 fi
 
 # The script sets the switch itself; a value inherited from the caller must not leak in.
