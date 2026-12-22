@@ -4,6 +4,9 @@ package collectors
 
 import (
 	"context"
+	"errors"
+	"io/fs"
+	"syscall"
 	"testing"
 	"time"
 
@@ -38,6 +41,20 @@ func TestIsVLANPresent(t *testing.T) {
 			t.Error("IsVLANPresent() = false, want true")
 		}
 	})
+	t.Run("stat fails other than not-exist", func(t *testing.T) {
+		prev := SetSource(vlanStatSource{Replay: source.NewReplay(source.NewBundle()), err: syscall.EIO})
+		t.Cleanup(func() { SetSource(prev) })
+		if !IsVLANPresent() {
+			t.Error("IsVLANPresent() = false after an I/O error on stat, want true so the check reports it")
+		}
+	})
+	t.Run("stat not-exist", func(t *testing.T) {
+		prev := SetSource(vlanStatSource{Replay: source.NewReplay(source.NewBundle()), err: fs.ErrNotExist})
+		t.Cleanup(func() { SetSource(prev) })
+		if IsVLANPresent() {
+			t.Error("IsVLANPresent() = true for a missing config, want false")
+		}
+	})
 	t.Run("absent", func(t *testing.T) {
 		withFixtureSource(t, func(_ *source.Bundle) {})
 		if IsVLANPresent() {
@@ -50,7 +67,8 @@ func TestIsVLANPresent(t *testing.T) {
 // gate: the config file simply doesn't exist -> nil,nil (section absent, no
 // phantom "VLAN OK" row).
 func TestVLANCollector_Collect_ConfigAbsent(t *testing.T) {
-	withFixtureSource(t, func(_ *source.Bundle) {})
+	prev := SetSource(vlanReadSource{Replay: source.NewReplay(source.NewBundle()), err: fs.ErrNotExist})
+	t.Cleanup(func() { SetSource(prev) })
 	c := NewVLANCollector()
 	raw, err := c.Collect(context.Background())
 	if err != nil {
@@ -140,3 +158,44 @@ func TestVLANCollector_Collect_SkipsHeaderAndMalformedLines(t *testing.T) {
 
 // NOTE: parseVLANConfig already has a dedicated parser test
 // (TestParseVLANConfig) in medium_low_linux_test.go — not duplicated here.
+
+// vlanReadSource fails every file read with err, wrapped as a *fs.PathError.
+type vlanReadSource struct {
+	*source.Replay
+	err error
+}
+
+func (v vlanReadSource) ReadFile(path string) ([]byte, error) {
+	return nil, &fs.PathError{Op: "open", Path: path, Err: v.err}
+}
+
+// A config file that exists but cannot be read means the VLAN check could not be
+// performed; it must come back as an error (shown as unverified), not as "none".
+func TestVLANCollector_Collect_UnreadableConfigIsAnError(t *testing.T) {
+	for name, cause := range map[string]error{
+		"permission": fs.ErrPermission,
+		"io":         errors.New("input/output error"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			prev := SetSource(vlanReadSource{Replay: source.NewReplay(source.NewBundle()), err: cause})
+			t.Cleanup(func() { SetSource(prev) })
+			raw, err := NewVLANCollector().Collect(context.Background())
+			if err == nil {
+				t.Fatalf("Collect() = %+v, nil; want an error for an unreadable config", raw)
+			}
+			if !errors.Is(err, cause) {
+				t.Errorf("error %v does not wrap %v", err, cause)
+			}
+		})
+	}
+}
+
+// vlanStatSource fails every stat with err, wrapped as a *fs.PathError.
+type vlanStatSource struct {
+	*source.Replay
+	err error
+}
+
+func (v vlanStatSource) Stat(path string) (source.FileMeta, error) {
+	return source.FileMeta{}, &fs.PathError{Op: "stat", Path: path, Err: v.err}
+}
