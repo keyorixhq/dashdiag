@@ -188,14 +188,6 @@ func RenderYAML(results []runner.Result, insights []models.Insight) ([]byte, err
 func buildOutput(results []runner.Result, insights []models.Insight) JSONOutput {
 	hostname := platform.Hostname() // honors the replay identity override
 
-	insightMap := make(map[string]models.Insight, len(insights))
-	for _, ins := range insights {
-		prev, ok := insightMap[ins.Check]
-		if !ok || severityOrder(ins.Level) > severityOrder(prev.Level) {
-			insightMap[ins.Check] = ins
-		}
-	}
-
 	cov := Coverage(results, insights)
 	covByName := make(map[string]models.CheckCoverage, len(cov.Checks))
 	for _, cc := range cov.Checks {
@@ -223,13 +215,16 @@ func buildOutput(results []runner.Result, insights []models.Insight) JSONOutput 
 		if r.Err != nil {
 			c.Status = "ERROR"
 			c.Error = r.Err.Error()
-		} else if ins, ok := insightMap[r.Name]; ok && ins.Level != "OK" {
-			c.Status = ins.Level
 		} else {
-			prefix := r.Name + " "
-			slash := r.Name + "/"
-			for chk, ins := range insightMap {
-				if (strings.HasPrefix(chk, prefix) || strings.HasPrefix(chk, slash)) && severityOrder(ins.Level) > severityOrder(c.Status) {
+			// The worst level over the collector's own insights and its
+			// subsystems' ("Name /x", "Name/x"), INFO above OK: the snapshot
+			// formats report the same worst level, so a collector has one status
+			// in every format.
+			for _, ins := range insights {
+				if ins.Check != r.Name && !strings.HasPrefix(ins.Check, r.Name+" ") && !strings.HasPrefix(ins.Check, r.Name+"/") {
+					continue
+				}
+				if severityOrder(ins.Level) > severityOrder(c.Status) || (c.Status == "OK" && ins.Level == "INFO") {
 					c.Status = ins.Level
 				}
 			}

@@ -224,6 +224,10 @@ func (liveCachedKmsgSource) Cached(_ string, produce func() ([]byte, error)) ([]
 }
 
 func TestKmsgRecords_LiveClosureUnavailable(t *testing.T) {
+	if f, err := os.Open("/dev/kmsg"); err == nil {
+		_ = f.Close()
+		t.Skip("/dev/kmsg is readable on this host; the unavailable premise does not hold")
+	}
 	prev := SetSource(liveCachedKmsgSource{Replay: source.NewReplay(source.NewBundle())})
 	t.Cleanup(func() { SetSource(prev) })
 	got, err := kmsgRecords(context.Background())
@@ -306,6 +310,10 @@ func TestReadKmsgLive_CtxDoneStopsBeforeReading(t *testing.T) {
 // in the test environment — no real kernel ring buffer is read) to confirm the
 // failure now sets an explicit sentinel instead of vanishing silently.
 func TestParseKmsg_UnreadableSetsSentinel(t *testing.T) {
+	if f, err := os.Open("/dev/kmsg"); err == nil {
+		_ = f.Close()
+		t.Skip("/dev/kmsg is readable on this host; the unavailable premise does not hold")
+	}
 	prev := SetSource(liveCachedKmsgSource{Replay: source.NewReplay(source.NewBundle())})
 	t.Cleanup(func() { SetSource(prev) })
 
