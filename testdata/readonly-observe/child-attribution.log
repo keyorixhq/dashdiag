@@ -1,0 +1,4 @@
+3000 execve("/usr/local/bin/dsd", ["dsd", "health"], 0x7ffc /* 4 vars */) = 0
+3001 execve("/usr/bin/ip", ["ip", "-s", "link"], 0x7ffc /* 4 vars */) = 0
+3001 openat(AT_FDCWD</run/tmp/dsdobs>, "/run/lock/ip.lock", O_RDONLY|O_CREAT, 0600) = -1 EACCES (Permission denied)
+3001 connect(6<socket:[9]>, {sa_family=AF_INET, sin_port=htons(22), sin_addr=inet_addr("0.0.0.0")}, 16) = 0

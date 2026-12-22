@@ -5,12 +5,16 @@ package collectors
 import (
 	"bufio"
 	"context"
+	"errors"
+	"fmt"
+	"io/fs"
 	"net"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/keyorixhq/dashdiag/internal/models"
+	"github.com/keyorixhq/dashdiag/internal/source"
 )
 
 type VLANCollector struct{}
@@ -25,7 +29,12 @@ func (c *VLANCollector) Collect(_ context.Context) (interface{}, error) {
 	// /proc/net/vlan/config lists all VLAN interfaces
 	data, err := readFile("/proc/net/vlan/config")
 	if err != nil {
-		return nil, nil //nolint:nilerr // 8021q not loaded / no VLANs: gate off, no phantom row
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil //nolint:nilerr // 8021q not loaded / no VLANs: gate off, no phantom row
+		}
+		// Present but unreadable (permission, I/O error, replay gap): the VLAN
+		// check could not be performed, which must not read as "no VLANs".
+		return nil, fmt.Errorf("read /proc/net/vlan/config: %w", err)
 	}
 
 	scanner := bufio.NewScanner(strings.NewReader(string(data)))
@@ -60,9 +69,16 @@ func (c *VLANCollector) Collect(_ context.Context) (interface{}, error) {
 	return info, nil
 }
 
-// IsVLANPresent returns true when VLAN interfaces exist.
+// IsVLANPresent returns true when the VLAN config file may exist. Only a missing
+// file (or a path the capture never recorded) means "no VLANs"; a stat that fails
+// for another reason leaves the check on, so Collect reports that it could not read
+// the config instead of the section silently disappearing.
 func IsVLANPresent() bool {
-	return fileExists("/proc/net/vlan/config")
+	_, err := statFile("/proc/net/vlan/config")
+	if err == nil {
+		return true
+	}
+	return !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, source.ErrNotRecorded)
 }
 
 func parseVLANConfig(content string) []models.VLANInterface {

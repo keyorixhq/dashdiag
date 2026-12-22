@@ -1,0 +1,2 @@
+### Testing
+- Added an unverified-honesty oracle: every collector is run over a recorded bundle with each applicable failure of each input it reads (permission denied, not found, I/O error, error part-way, timeout, empty, shortened, garbage, tool absent), and the text, JSON, YAML, Markdown, HTML, share, Prometheus and Nagios outputs, the exit code and the baseline diff are checked so that a check that could not run is never shown as clean. The assertions and how to run the short and long modes are in `docs/fuzzing/unverified-honesty.md`.
