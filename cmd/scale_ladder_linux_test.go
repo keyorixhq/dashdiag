@@ -322,7 +322,7 @@ func TestScaleLadder(t *testing.T) {
 	build, names, restore := scaleEnv(bundles[1])
 	defer restore()
 
-	var all []ladderVerdict
+	all := make([]ladderVerdict, 0, len(names))
 	for _, name := range names {
 		name := name
 		v := runLadder(name, func() ladderCollector { return build()[name] }, bundles, rungs)

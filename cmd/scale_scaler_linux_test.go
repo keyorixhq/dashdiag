@@ -239,18 +239,18 @@ func scaleTree(base map[string][]byte, n int) map[string][]byte {
 		path, _ := e["path"].(string)
 		blob, _ := e["blob"].(string)
 		var rewrite func([]byte) []byte
-		switch {
-		case path == "/proc/mounts":
+		switch path {
+		case "/proc/mounts":
 			rewrite = func(d []byte) []byte { return scaleLines(d, n, rowMount) }
-		case path == "/proc/diskstats":
+		case "/proc/diskstats":
 			rewrite = func(d []byte) []byte { return scaleLines(d, n, rowDisk) }
-		case path == "/proc/modules":
+		case "/proc/modules":
 			rewrite = func(d []byte) []byte { return scaleLines(d, n, rowModule) }
-		case path == "/proc/net/tcp" || path == "/proc/net/tcp6":
+		case "/proc/net/tcp", "/proc/net/tcp6":
 			rewrite = func(d []byte) []byte { return scaleLines(d, n, rowTCP) }
-		case path == cacheKeyPrefixSentinel+"gopsutil/net/connections/tcp":
+		case cacheKeyPrefixSentinel + "gopsutil/net/connections/tcp":
 			rewrite = func(d []byte) []byte { return scaleJSONArray(d, n, shiftConn) }
-		case path == cacheKeyPrefixSentinel+"gopsutil/net/interfaces":
+		case cacheKeyPrefixSentinel + "gopsutil/net/interfaces":
 			rewrite = func(d []byte) []byte { return scaleJSONArray(d, n, shiftIface) }
 		}
 		if rewrite != nil && blob != "" {

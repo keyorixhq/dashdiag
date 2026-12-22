@@ -133,7 +133,7 @@ func resultKey(r runner.Result) string {
 }
 
 func unverifiedCount(res map[string]runner.Result) int {
-	var rs []runner.Result
+	rs := make([]runner.Result, 0, len(res))
 	for _, r := range res {
 		rs = append(rs, r)
 	}
@@ -224,7 +224,7 @@ func (h *deadlineHarness) checkDeadline(run runFn, cmd string, owners []string, 
 			continue
 		}
 		if isOwner[n] {
-			if !(r.Err != nil && errors.Is(r.Err, context.DeadlineExceeded) && r.Data == nil) {
+			if r.Err == nil || !errors.Is(r.Err, context.DeadlineExceeded) || r.Data != nil {
 				bad = append(bad, n+": stalled collector not reported as timed out (err="+errStr(r.Err)+")")
 			}
 			continue
