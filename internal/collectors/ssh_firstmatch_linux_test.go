@@ -143,12 +143,12 @@ func TestParseSSHConfig_IncludeLoopTerminates(t *testing.T) {
 }
 
 // TestParseSSHConfig_IncludeFanOutBudget (#1323): a glob matching more files
-// than sshdMaxConfigFiles must stop the walk and mark the config unreadable
+// than sshdMaxIncludeFiles must stop the walk and mark the config unreadable
 // (incomplete audit) instead of reading every file.
 func TestParseSSHConfig_IncludeFanOutBudget(t *testing.T) {
 	files := map[string]string{"/etc/ssh/sshd_config": "Include /etc/ssh/big.d/*.conf\n"}
-	matches := make([]string, 0, sshdMaxConfigFiles+100)
-	for i := 0; i < sshdMaxConfigFiles+100; i++ {
+	matches := make([]string, 0, sshdMaxIncludeFiles+100)
+	for i := 0; i < sshdMaxIncludeFiles+100; i++ {
 		p := fmt.Sprintf("/etc/ssh/big.d/%04d.conf", i)
 		files[p] = "AllowUsers u\n"
 		matches = append(matches, p)
@@ -159,8 +159,8 @@ func TestParseSSHConfig_IncludeFanOutBudget(t *testing.T) {
 	if !info.SSHConfigUnreadable {
 		t.Error("SSHConfigUnreadable = false, want true: the walk hit the file budget and is incomplete")
 	}
-	if len(info.SSHAllowUsers) > sshdMaxConfigFiles {
-		t.Errorf("read %d files, budget is %d", len(info.SSHAllowUsers), sshdMaxConfigFiles)
+	if len(info.SSHAllowUsers) > sshdMaxIncludeFiles {
+		t.Errorf("read %d files, budget is %d", len(info.SSHAllowUsers), sshdMaxIncludeFiles)
 	}
 }
 

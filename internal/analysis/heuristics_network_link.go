@@ -39,7 +39,7 @@ func checkLinkAndLoss(net models.NetworkInfo) []models.Insight {
 		}
 		if CarrierFlapping(iface, net.UptimeSec) {
 			out = append(out, insight("WARN", catNetwork,
-				fmt.Sprintf("%s link flapped %d times since boot — check cable, SFP/transceiver or switch port", iface.Name, iface.CarrierChanges),
+				fmt.Sprintf("%s link flapped %d times since boot — check cable, SFP/transceiver or switch port (suspend/resume also bumps this counter)", iface.Name, iface.CarrierChanges),
 				[]string{
 					"to inspect: cat /sys/class/net/" + safe + "/carrier_changes",
 					"to inspect: ethtool " + safe,
@@ -59,8 +59,10 @@ func checkLinkAndLoss(net models.NetworkInfo) []models.Insight {
 }
 
 // CarrierFlapping is shared with dsd net so the two verdicts cannot drift.
+// Wi-Fi interfaces are excluded: suspend/resume and roaming between access
+// points legitimately bump carrier_changes, so the counter is not a link-fault signal there.
 func CarrierFlapping(iface models.InterfaceInfo, uptimeSec float64) bool {
-	if !iface.Physical || !iface.CarrierKnown || iface.CarrierChanges < carrierFlapMin {
+	if iface.WiFi != nil || !iface.Physical || !iface.CarrierKnown || iface.CarrierChanges < carrierFlapMin {
 		return false
 	}
 	days := uptimeSec / 86400
