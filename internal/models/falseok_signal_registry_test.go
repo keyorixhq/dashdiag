@@ -41,6 +41,7 @@ var guardedUnverifiedSignals = map[string]string{
 	"K8sInfo.APIReachable":                     "cmd/falseok_verdict_test.go (k8s renderer) + analysis/pve_apireachable_test.go",
 	"TLSUncheckable.NeedsRoot":                 "cmd/tls_glob_test.go TestUnreadableDirResults_NonRootNeedsRoot (non-root denied scan dir lands in uncheckable[] with needs_root and a non-ok status; never 'no certificates')",
 	"K8sInfo.EventsUnreadable":                 "analysis/heuristics_deep_test.go TestCheckK8sWorkloadsAndEvents_UnreadableQueriesAreUnverified (forbidden events list → Unverified INFO, independent of APIReachable)",
+	"K8sInfo.PodsUnreadable":                   "analysis/heuristics_deep_test.go TestCheckK8sWorkloadsAndEvents_PodsUnreadableIsUnverified (forbidden pod list → Unverified INFO, not '0 pods / all healthy')",
 	"K8sInfo.PVCsUnreadable":                   "analysis/heuristics_deep_test.go TestCheckK8sWorkloadsAndEvents_UnreadableQueriesAreUnverified (forbidden PVC list → Unverified INFO, not '0 unbound')",
 	"K8sInfo.WorkloadsUnreadable":              "analysis/heuristics_deep_test.go TestCheckK8sWorkloadsAndEvents_UnreadableQueriesAreUnverified (forbidden deploy/statefulset list → Unverified INFO, not '0 down')",
 	"CronInfo.FailureScanOK":                   "cmd/falseok_verdict_test.go (cron) + analysis/cron_logs_unverified_test.go",

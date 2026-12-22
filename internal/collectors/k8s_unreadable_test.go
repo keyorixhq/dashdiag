@@ -50,3 +50,40 @@ func TestCollectK8s_EmptySuccessfulQueriesAreClean(t *testing.T) {
 		t.Fatalf("clean empty result set a sentinel: %+v", info)
 	}
 }
+
+// A failed pod list (forbidden, timeout, unparseable reply) must set PodsUnreadable
+// instead of leaving zero pods that read as a healthy cluster.
+func TestCollectK8s_PodListFailureSetsSentinel(t *testing.T) {
+	for name, tc := range map[string]struct {
+		out  string
+		code int
+	}{
+		"forbidden":     {"", 1},
+		"unparseable":   {"not json", 0},
+		"truncated":     {`{"items": [`, 0},
+		"empty exit ok": {"", 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			withK8sBundle(t, func(b *source.Bundle) {
+				b.PutCmd("kubectl", []string{"get", "pods", "-A", "-o", "json"}, tc.out, tc.code)
+			})
+			info := &models.K8sInfo{}
+			collectK8sPods(context.Background(), "kubectl", info)
+			if !info.PodsUnreadable || info.APIReachable {
+				t.Fatalf("PodsUnreadable=%v APIReachable=%v, want true/false", info.PodsUnreadable, info.APIReachable)
+			}
+		})
+	}
+}
+
+// Positive control: a readable list, even an empty one, is not a sentinel.
+func TestCollectK8s_PodListEmptyIsClean(t *testing.T) {
+	withK8sBundle(t, func(b *source.Bundle) {
+		b.PutCmd("kubectl", []string{"get", "pods", "-A", "-o", "json"}, `{"items": []}`, 0)
+	})
+	info := &models.K8sInfo{}
+	collectK8sPods(context.Background(), "kubectl", info)
+	if info.PodsUnreadable || !info.APIReachable {
+		t.Fatalf("PodsUnreadable=%v APIReachable=%v, want false/true", info.PodsUnreadable, info.APIReachable)
+	}
+}

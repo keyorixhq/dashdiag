@@ -175,7 +175,7 @@ var unknownVsPassRegistry = map[string]collectorVerdict{
 	"RAIDCollector":            sentinel("ReadFailed, fs.ErrNotExist distinguished from a real failure (internal-models-11-01) — already registered in the models falseok registry"),
 	"RootFSCollector":          sentinel("/proc/mounts read failure returns a real error (cmd-09-04, explicit comment) -> checks[].status=ERROR"),
 	"SRIOVCollector":           exempt("glob(\"/sys/bus/pci/devices/*/sriov_numvfs\") error discarded — same sysfs-class reasoning as BondingCollector/HBACollector/NUMACollector"),
-	"VLANCollector":            exempt("/proc/net/vlan/config read failure treated as \"8021q not loaded\" — module-not-loaded (ENOENT) is the realistic failure mode for this /proc path, not EACCES"),
+	"VLANCollector":            sentinel("/proc/net/vlan/config read failure other than ENOENT returns a real error -> checks[].status=ERROR/unverified; only a missing file (8021q not loaded) leaves the section absent"),
 }
 
 func TestUnknownVsPassRegistryComplete(t *testing.T) {
