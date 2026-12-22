@@ -1,0 +1,4 @@
+3000 execve("/usr/local/bin/dsd", ["dsd", "health"], 0x7ffc /* 4 vars */) = 0
+3001 openat(AT_FDCWD</run/tmp/dsdobs>, "/etc/dsd-planted", O_WRONLY|O_CREAT|O_CLOEXEC, 0644 <unfinished ...>
+3000 openat(AT_FDCWD</run/tmp/dsdobs>, "/proc/stat", O_RDONLY|O_CLOEXEC) = 5</proc/stat>
+3001 <... openat resumed>) = 6</etc/dsd-planted>

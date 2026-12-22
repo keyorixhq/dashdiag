@@ -1,0 +1,5 @@
+3000 execve("/usr/local/bin/dsd", ["dsd", "replay", "b.tgz"], 0x7ffc /* 4 vars */) = 0
+3000 mkdirat(AT_FDCWD</run/tmp/dsdobs>, "tmp/dsd-raw-1", 0700) = 0
+3000 openat(7</run/tmp/dsdobs/tmp/dsd-raw-1>, "manifest.json", O_WRONLY|O_CREAT|O_TRUNC|O_NOFOLLOW|O_CLOEXEC, 0600) = 8</run/tmp/dsdobs/tmp/dsd-raw-1/manifest.json>
+3000 unlinkat(AT_FDCWD</run/tmp/dsdobs>, "/run/tmp/dsdobs/tmp/dsd-raw-1/manifest.json", 0) = 0
+3000 openat(AT_FDCWD</run/tmp/dsdobs>, "/proc/meminfo", O_RDONLY|O_CLOEXEC) = 5</proc/meminfo>
