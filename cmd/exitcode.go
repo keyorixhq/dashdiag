@@ -71,7 +71,9 @@ func recordExitCode(code int) {
 // C1: an Unverified insight (the check could not be determined — permission
 // denied, a collector error, a read that failed) floors the exit code at
 // WARN(1) even when its Level is a downgraded INFO, which never raises the
-// exit code on its own. Kept in lockstep with
+// exit code on its own. The exception is a needs-root insight on a non-root
+// run: it is shown ("re-run with sudo") but does not floor the exit code (see
+// docs/validation-v2.5.0.md, decision 3). Kept in lockstep with
 // internal/render/health.go's exitCodeFromInsights — see that function's doc
 // comment for the full reasoning (why the floor stops at WARN, not higher).
 func recordWorstInsight(insights []models.Insight) {
@@ -82,7 +84,7 @@ func recordWorstInsight(insights []models.Insight) {
 		case "WARN":
 			recordExitCode(1)
 		}
-		if ins.Unverified {
+		if ins.Unverified && !ins.NeedsRoot {
 			recordExitCode(1)
 		}
 	}
