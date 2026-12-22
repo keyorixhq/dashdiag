@@ -206,6 +206,7 @@ func podAge(creationTimestamp string) string {
 func collectK8sPods(ctx context.Context, bin string, info *models.K8sInfo) {
 	data, err := k8sRunJSON(ctx, bin, k8sCmdGet, "pods", "-A", "-o", "json")
 	if err != nil {
+		info.PodsUnreadable = true
 		return
 	}
 	var result struct {
@@ -257,6 +258,7 @@ func collectK8sPods(ctx context.Context, bin string, info *models.K8sInfo) {
 		} `json:"items"`
 	}
 	if err := json.Unmarshal(data, &result); err != nil {
+		info.PodsUnreadable = true
 		return
 	}
 	info.APIReachable = true // pods listed (covers restricted-RBAC keys that can't get nodes)

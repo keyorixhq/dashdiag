@@ -59,6 +59,16 @@ var enaAllowances = []enaAllowance{
 
 func awsENAInsights(a models.AWSInfo) []models.Insight {
 	var out []models.Insight
+	if a.ENAReadFailed {
+		out = append(out, unverifiedInsight(models.ReasonUnreadable, "INFO", "AWS",
+			"could not read ENA network allowance counters (ethtool -S failed on an ENA interface) — packet shaping/drops NOT verified",
+			[]string{"to inspect: ethtool -S <interface> | grep allowance_exceeded"}))
+	}
+	if a.ENADeltaReadFailed {
+		out = append(out, unverifiedInsight(models.ReasonUnreadable, "INFO", "AWS",
+			"ENA allowance counters read once but the follow-up sample failed — whether packets are being shaped RIGHT NOW is NOT verified (since-boot totals below are still accurate)",
+			[]string{"to inspect: ethtool -S <interface> | grep allowance_exceeded"}))
+	}
 	for _, e := range a.ENA {
 		// e.Iface is spliced unescaped into a copy-pasteable "to inspect:"
 		// ethtool hint below; validate once per interface rather than at each
@@ -81,9 +91,15 @@ func awsENAInsights(a models.AWSInfo) []models.Insight {
 						e.Iface, al.label, active, al.effect),
 					hints))
 			case total > 0:
+				// "none during this check" is only true when a second sample
+				// measured it; without one (Active nil) say only the total.
+				during := ""
+				if e.Active != nil {
+					during = " (none during this check)"
+				}
 				out = append(out, insight("INFO", "AWS",
-					fmt.Sprintf("%s: ENA %s allowance has been exceeded %d time(s) since boot (none during this check) — %s when it fires",
-						e.Iface, al.label, total, al.effect),
+					fmt.Sprintf("%s: ENA %s allowance has been exceeded %d time(s) since boot%s — %s when it fires",
+						e.Iface, al.label, total, during, al.effect),
 					hints))
 			}
 		}
@@ -234,7 +250,7 @@ func awsRecognitionLine(a models.AWSInfo) string {
 		itype = "instance"
 	}
 	parts := []string{}
-	if len(a.ENA) > 0 {
+	if len(a.ENA) > 0 && !a.ENAReadFailed {
 		parts = append(parts, "ENA allowances clean")
 	}
 	switch {

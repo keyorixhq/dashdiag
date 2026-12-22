@@ -96,6 +96,51 @@ func TestCheckAWS_ENAActiveVsHistorical(t *testing.T) {
 	}
 }
 
+func TestCheckAWS_ENAReadFailedIsUnverified(t *testing.T) {
+	a := models.AWSInfo{
+		IsEC2:         true,
+		ENAReadFailed: true,
+		ENA:           []models.ENAStats{{Iface: "ens5", Total: map[string]uint64{"pps": 0}}},
+	}
+	got := checkAWS(a)
+	n := 0
+	for _, i := range got {
+		if i.Unverified && strings.Contains(i.Message, "ENA network allowance counters") {
+			n++
+			if i.UnverifiedReason != models.ReasonUnreadable {
+				t.Errorf("reason = %q, want %q", i.UnverifiedReason, models.ReasonUnreadable)
+			}
+		}
+		if strings.Contains(i.Message, "ENA allowances clean") {
+			t.Errorf("must not claim ENA clean when the read failed: %q", i.Message)
+		}
+	}
+	if n != 1 {
+		t.Fatalf("want exactly one unverified ENA insight, got %d in %+v", n, got)
+	}
+}
+
+func TestCheckAWS_ENADeltaReadFailedIsUnverified(t *testing.T) {
+	a := models.AWSInfo{
+		IsEC2:              true,
+		ENADeltaReadFailed: true,
+		ENA:                []models.ENAStats{{Iface: "ens5", Total: map[string]uint64{"pps": 7}}},
+	}
+	got := checkAWS(a)
+	if !hasAWSInsight(got, "INFO", "follow-up sample failed", "NOT verified") {
+		t.Errorf("failed delta should be an unverified INFO, got %+v", got)
+	}
+	// Without a second sample the total line must not say nothing happened now.
+	for _, i := range got {
+		if strings.Contains(i.Message, "since boot") && strings.Contains(i.Message, "none during this check") {
+			t.Errorf("total line claims a measured quiet window without a delta: %q", i.Message)
+		}
+	}
+	if !hasAWSInsight(got, "INFO", "packets-per-second", "since boot") {
+		t.Errorf("since-boot total should still be reported, got %+v", got)
+	}
+}
+
 func TestCheckAWS_EBSActiveThrottle(t *testing.T) {
 	a := models.AWSInfo{
 		IsEC2: true,
