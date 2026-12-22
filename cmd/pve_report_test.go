@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"os"
 	"strings"
 	"testing"
 
@@ -467,6 +468,9 @@ func TestCountPVEIssuesExtras(t *testing.T) {
 // short-circuit "not a PVE node" path without error — the same real-I/O
 // precedent as cpu_report_test.go / hardware_test.go.
 func TestRunPVE(t *testing.T) {
+	if _, err := os.Stat("/usr/bin/pvedaemon"); err == nil {
+		t.Skip("host is a Proxmox node; the not-a-PVE-node premise does not hold")
+	}
 	plainCmd := newBareCloudCmd()
 	plainCmd.SetContext(context.Background())
 	_ = plainCmd.Flags().Set("plain", "true")
