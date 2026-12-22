@@ -30,14 +30,14 @@ has no git tags; same-day releases are ambiguous).
 
 | Change | Commit | Date | Release |
 |--------|--------|------|---------|
-| `raw-v1`, manifest, files, commands, globs, dirs | 04bfc8a2 | 2026-06-14 | 0.10.0 |
-| `links.json` (readlink) | 777ae8a2 | 2026-06-15 | 0.14.0 |
-| `stats.json` | 723bb340 | 2026-06-16 | 0.14.0 or later (see changelog) |
-| `statfs.json` | 086d5ad1 | 2026-06-16 | same |
-| manifest `goos` (cross-platform guard) | 4ad6f250 | 2026-06-19 | 1.x |
-| manifest `distro_id`, `init_system` | 1791bfab | 2026-06-29 | 1.12.0-1.14.0 |
+| `raw-v1`, manifest, files, commands, globs, dirs | 04bfc8a2 | 2026-06-14 | 0.10.0 (commit title) |
+| `links.json` (readlink) | 777ae8a2 | 2026-06-15 | 0.10.1 to 0.14.0 (same-day) |
+| `stats.json` | 723bb340 | 2026-06-16 | 1.0.1 to 1.0.4 (same-day) |
+| `statfs.json` | 086d5ad1 | 2026-06-16 | 1.0.1 to 1.0.4 (same-day) |
+| manifest `goos` (cross-platform guard) | 4ad6f250 | 2026-06-19 | 1.4.1 to 1.5.1 (same-day) |
+| manifest `distro_id`, `init_system` | 1791bfab | 2026-06-29 | 1.12.0 to 1.14.0 (same-day) |
 | `direrrs.json` | 56b48e11 | 2026-10-27 | 2.5.0 |
-| replay serves service-state probes from the bundle (#1324) | c697160d | 2026-12 | Unreleased |
+| replay serves service-state probes from the bundle (#1324) | c697160d | 2026-12-21 | Unreleased (after 2.9.0) |
 
 Nothing has been removed from the format. `PlatformFamily()` infers the
 family from `os` when `goos` is absent.
