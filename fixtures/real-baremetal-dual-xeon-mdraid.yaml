@@ -1,0 +1,593 @@
+# fixture captured from a real bare-metal host (Ubuntu 24.04.5 LTS, dual-socket
+# Xeon E5-2640 v3, 2 NUMA nodes, mdadm software RAID1 root on two SATA SSDs,
+# no smartctl installed) under heavy sustained CPU load (~90%+, a long-running
+# fuzzing campaign). Identifiers redacted (dsd capture --identifiers) before
+# committing, since the source host has a public IP.
+# replay with: dsd mock <this-file>
+
+host: redacted-host
+os: Ubuntu 24.04.5 LTS
+version: dev
+rows:
+    - name: CPU Load
+      level: WARN
+      inline: ""
+      message: 90% CPU (user+sys) — load avg 91.10 across 32 CPUs
+      hints:
+        - 'to inspect: uptime'
+        - 'to inspect: ps aux --sort=-%cpu | head -10'
+        - 'to inspect: top -b -n1 | head -25'
+    - name: CPU Thermal
+      level: ""
+      inline: 60°C
+      message: ""
+      hints: []
+    - name: Memory
+      level: WARN
+      inline: ""
+      message: kernel slab cache is 57% of total RAM (146823 MB)
+      hints:
+        - 'to inspect: cat /proc/slabinfo | sort -k3 -rn | head -20'
+        - 'to inspect: slabtop -o | head -20'
+    - name: Swap
+      level: ""
+      inline: 0 MB used
+      message: ""
+      hints: []
+    - name: Disk
+      level: ""
+      inline: / 12%  /boot 53%
+      message: ""
+      hints: []
+      raw: |-
+        {
+                "filesystems": [
+                  {
+                    "mount": "/",
+                    "device": "/dev/md1",
+                    "fs_type": "ext4",
+                    "total_gb": 1001.561112576,
+                    "used_gb": 68.295139328,
+                    "free_gb": 933.265973248,
+                    "used_pct": 11.906121760388466,
+                    "inodes_used_pct": 4.198607594285242,
+                    "read_only": false,
+                    "status": "",
+                    "status_reason": "",
+                    "device_size_gb": 1018.703446016
+                  },
+                  {
+                    "mount": "/boot",
+                    "device": "/dev/md0",
+                    "fs_type": "ext4",
+                    "total_gb": 0.491472896,
+                    "used_gb": 0.22827622399999997,
+                    "free_gb": 0.263196672,
+                    "used_pct": 52.75193039332936,
+                    "inodes_used_pct": 0.4725796568627483,
+                    "read_only": false,
+                    "status": "",
+                    "status_reason": "",
+                    "device_size_gb": 0.535822336
+                  }
+                ],
+                "drives": [
+                  {
+                    "name": "sda",
+                    "size_gb": 1024.209543168,
+                    "type": "SSD",
+                    "model": "WDC PC SA530 SDA",
+                    "mounts": [
+                      "in use by md0, md1"
+                    ],
+                    "smart": {
+                      "device": "/dev/sda",
+                      "healthy": false,
+                      "percent_used": 0,
+                      "available_spare": 0,
+                      "temperature_c": 0,
+                      "media_errors": 0,
+                      "error": "smartctl not installed"
+                    }
+                  },
+                  {
+                    "name": "sdb",
+                    "size_gb": 1024.209543168,
+                    "type": "SSD",
+                    "model": "WDC PC SA530 SDA",
+                    "mounts": [
+                      "in use by md0, md1"
+                    ],
+                    "smart": {
+                      "device": "/dev/sdb",
+                      "healthy": false,
+                      "percent_used": 0,
+                      "available_spare": 0,
+                      "temperature_c": 0,
+                      "media_errors": 0,
+                      "error": "smartctl not installed"
+                    }
+                  }
+                ],
+                "status": "",
+                "status_reason": ""
+              }
+    - name: IO
+      level: WARN
+      inline: ""
+      message: disk sda await latency 1.1 ms
+      hints:
+        - 'to inspect: iostat -x 1 5'
+        - 'to inspect: iotop -ao'
+      raw: |-
+        {
+                "devices": [
+                  {
+                    "name": "sda",
+                    "is_ssd": true,
+                    "drive_type": "ssd",
+                    "util_pct": 11.6,
+                    "await_ms": 1.0771513353115727,
+                    "read_mbps": 3.846144,
+                    "write_mbps": 10.481664,
+                    "queue_depth": 0,
+                    "status": "",
+                    "status_reason": ""
+                  },
+                  {
+                    "name": "sdb",
+                    "is_ssd": true,
+                    "drive_type": "ssd",
+                    "util_pct": 11.8,
+                    "await_ms": 1.043343653250774,
+                    "read_mbps": 2.752512,
+                    "write_mbps": 10.481664,
+                    "queue_depth": 0,
+                    "status": "",
+                    "status_reason": ""
+                  }
+                ],
+                "status": "",
+                "status_reason": ""
+              }
+    - name: LVM
+      level: ""
+      inline: ""
+      message: ""
+      hints: []
+      raw: '{}'
+    - name: RAID
+      level: ""
+      inline: ""
+      message: ""
+      hints: []
+    - name: Network
+      level: CRIT
+      inline: ""
+      message: 7348 TIME_WAIT sockets — high connection churn or missing tcp_tw_reuse
+      hints:
+        - 'to inspect: ss -tan | grep TIME-WAIT | wc -l'
+        - 'to inspect: ss -tan state time-wait | head -10'
+        - 'to fix: sysctl -w net.ipv4.tcp_tw_reuse=1'
+    - name: Systemd
+      level: CRIT
+      inline: ""
+      message: unit mdmonitor-oneshot.service has failed
+      hints:
+        - 'to inspect: systemctl status mdmonitor-oneshot.service'
+        - 'to inspect: journalctl -u mdmonitor-oneshot.service -n 50'
+    - name: Processes
+      level: ""
+      inline: 512 running
+      message: ""
+      hints: []
+    - name: FDLimits
+      level: ""
+      inline: 5k open  1209 deleted
+      message: ""
+      hints: []
+    - name: Entropy
+      level: ""
+      inline: 256/256 bits
+      message: ""
+      hints: []
+    - name: Clock
+      level: ""
+      inline: ±0 ms  adjtimex
+      message: ""
+      hints: []
+    - name: Logs
+      level: INFO
+      inline: ""
+      message: journald SyncIntervalSec is high (default 5min) — final log lines from a crashing process may be lost
+      hints:
+        - 'to fix: echo ''SyncIntervalSec=30s'' >> /etc/systemd/journald.conf'
+        - 'to fix: systemctl restart systemd-journald'
+        - 'note:   lower sync interval increases disk I/O but ensures crash logs are preserved'
+    - name: Sysctl
+      level: WARN
+      inline: ""
+      message: 'vm.dirty_ratio=20 is high for database (recommended: ≤ 10 to reduce write latency spikes)'
+      hints:
+        - 'to inspect: sysctl vm.dirty_ratio'
+        - 'to fix: sysctl -w vm.dirty_ratio=10'
+        - 'to fix: sysctl -w vm.dirty_background_ratio=3'
+        - 'to persist: echo ''vm.dirty_ratio=10'' >> /etc/sysctl.d/99-dsd.conf'
+    - name: KernelSec
+      level: WARN
+      inline: ""
+      message: 4 AppArmor profile(s) in complain mode — not enforcing
+      hints:
+        - 'to inspect: aa-status --complaining'
+        - 'to enforce a profile after review: aa-enforce /etc/apparmor.d/<profile>'
+    - name: Hardening
+      level: WARN
+      inline: ""
+      message: 5 failed login attempts in the last hour
+      hints:
+        - 'to inspect: journalctl _COMM=sshd | grep -E ''Failed|penalty'' | tail -20'
+    - name: Packages
+      level: WARN
+      inline: ""
+      message: 2 security update(s) require Ubuntu Pro (ESM) — not visible without subscription
+      hints:
+        - 'to inspect: pro security-status'
+        - 'to fix:     ubuntu.com/pro (free for up to 5 machines)'
+    - name: Kernel
+      level: WARN
+      inline: ""
+      message: a kernel / core-library update has been installed but not yet applied — reboot to apply (you may still be running the pre-update, possibly-vulnerable kernel)
+      hints:
+        - 'note: until you reboot you are running the OLD kernel — any kernel CVE the update fixed is still exposed'
+        - 'to inspect: rpm -q --last kernel-uek-core kernel-core (RHEL) / zypper needs-rebooting (SUSE) / cat /run/reboot-required.pkgs (Debian/Ubuntu)'
+        - 'to fix: reboot  (schedule a maintenance window)'
+    - name: ServiceRestart
+      level: WARN
+      inline: ""
+      message: 9 process(es) are using libraries that were updated on disk (dbus-daemon, systemd-logind, bash, unattended-upgr, agetty, python3, systemd, (sd-pam), pg-janitor-loop) — until restarted they run the OLD code
+      hints:
+        - 'note: after a glibc/openssl security update, unrestarted services stay vulnerable until restarted'
+        - 'to inspect: needs-restarting -s   (dnf-utils), or: lsof +c0 -d DEL 2>/dev/null | grep ''\.so'''
+        - 'to fix: systemctl restart <unit> for each, or reboot'
+    - name: Subscription
+      level: INFO
+      inline: ""
+      message: Ubuntu Pro not attached — ESM security patches and Livepatch unavailable
+      hints:
+        - 'to attach: pro attach <token>  (free for up to 5 personal machines)'
+        - 'to get token: ubuntu.com/pro'
+        - 'to inspect: pro status'
+    - name: IPMI
+      level: WARN
+      inline: ""
+      message: ipmitool available but sdr read failed — check IPMI access
+      hints:
+        - 'to inspect: ipmitool sdr'
+        - 'to inspect: ipmitool sel list | tail -20'
+        - 'note: check BMC access — kernel module ipmi_devintf and /dev/ipmi0 permissions'
+    - name: OOM
+      level: ""
+      inline: 0 events
+      message: ""
+      hints: []
+    - name: Pressure
+      level: WARN
+      inline: ""
+      message: CPU pressure 69.0% avg60 — tasks waiting for CPU time
+      hints:
+        - 'to inspect: cat /proc/pressure/cpu'
+        - 'to inspect: uptime'
+        - 'to inspect: ps aux --sort=-%cpu | head -10'
+    - name: Firewall
+      level: WARN
+      inline: ""
+      message: nftables is installed but no rules are active — host is unprotected
+      hints:
+        - 'to inspect: iptables -L -n'
+        - 'to inspect: nft list ruleset'
+        - 'note: consider enabling ufw, firewalld, or writing iptables/nft rules'
+    - name: Auth
+      level: INFO
+      inline: ""
+      message: '1378 failed SSH login attempts in 24h — all rejected: password authentication is disabled (key-only), so these cannot succeed'
+      hints:
+        - 'no action needed; to silence the log noise: consider fail2ban or sshguard'
+    - name: CloudInit
+      level: ""
+      inline: done  (scaleway)
+      message: ""
+      hints: []
+    - name: NUMA
+      level: ""
+      inline: 2 nodes
+      message: ""
+      hints: []
+    - name: HugePages
+      level: ""
+      inline: THP madvise
+      message: ""
+      hints: []
+    - name: CPUFreq
+      level: ""
+      inline: performance  2799/3400 MHz
+      message: ""
+      hints: []
+    - name: CPUDeep
+      level: WARN
+      inline: ""
+      message: 'all CPU cores near saturation (max: 100%, min: 98%)'
+      hints:
+        - 'to inspect: mpstat -P ALL 1 3'
+    - name: DBus
+      level: ""
+      inline: ""
+      message: ""
+      hints: []
+    - name: Fstab
+      level: ""
+      inline: ""
+      message: ""
+      hints: []
+    - name: KernelRetention
+      level: ""
+      inline: ""
+      message: ""
+      hints: []
+    - name: Networkd
+      level: ""
+      inline: ""
+      message: ""
+      hints: []
+    - name: PostBoot
+      level: INFO
+      inline: ""
+      message: no prior boot on record — this is the first boot since the system began persisting boot logs (not a clean-shutdown confirmation, just no history)
+      hints: []
+    - name: Postgres
+      level: INFO
+      inline: ""
+      message: PostgreSQL is up and accepting connections; connection/replication metrics were not read
+      hints:
+        - 'note: run dsd as the postgres OS user (sudo -u postgres dsd health) for connection-saturation and replica-lag checks'
+        - 'to inspect: sudo -u postgres psql -c ''SELECT count(*), current_setting(''''max_connections'''') FROM pg_stat_activity'''
+    - name: Sessions
+      level: ""
+      inline: 1 session (ubuntu)
+      message: ""
+      hints: []
+insights:
+    - check: Network
+      level: CRIT
+      message: 7348 TIME_WAIT sockets — high connection churn or missing tcp_tw_reuse
+      hints:
+        - 'to inspect: ss -tan | grep TIME-WAIT | wc -l'
+        - 'to inspect: ss -tan state time-wait | head -10'
+        - 'to fix: sysctl -w net.ipv4.tcp_tw_reuse=1'
+    - check: Systemd
+      level: CRIT
+      message: unit mdmonitor-oneshot.service has failed
+      hints:
+        - 'to inspect: systemctl status mdmonitor-oneshot.service'
+        - 'to inspect: journalctl -u mdmonitor-oneshot.service -n 50'
+    - check: Systemd
+      level: CRIT
+      message: unit mdmonitor.service has failed
+      hints:
+        - 'to inspect: systemctl status mdmonitor.service'
+        - 'to inspect: journalctl -u mdmonitor.service -n 50'
+    - check: CPU Load
+      level: WARN
+      message: 90% CPU (user+sys) — load avg 91.10 across 32 CPUs
+      hints:
+        - 'to inspect: uptime'
+        - 'to inspect: ps aux --sort=-%cpu | head -10'
+        - 'to inspect: top -b -n1 | head -25'
+    - check: CPU Load/RunQueue
+      level: WARN
+      message: 96 runnable tasks on 32 CPUs — more tasks ready to run than cores available
+      hints:
+        - 'to inspect: vmstat 1 5  (the ''r'' column is the run queue length)'
+        - 'to inspect: top -H -b -n1 | head -20  (per-thread, find the busy threads)'
+        - 'context: ~278121 context switches/s during sampling'
+        - 'note: persistent run-queue saturation = under-provisioned CPU or a runaway thread spawner'
+    - check: CPUDeep
+      level: WARN
+      message: 'all CPU cores near saturation (max: 100%, min: 98%)'
+      hints:
+        - 'to inspect: mpstat -P ALL 1 3'
+    - check: Firewall
+      level: WARN
+      message: nftables is installed but no rules are active — host is unprotected
+      hints:
+        - 'to inspect: iptables -L -n'
+        - 'to inspect: nft list ruleset'
+        - 'note: consider enabling ufw, firewalld, or writing iptables/nft rules'
+    - check: Hardening
+      level: WARN
+      message: 5 failed login attempts in the last hour
+      hints:
+        - 'to inspect: journalctl _COMM=sshd | grep -E ''Failed|penalty'' | tail -20'
+    - check: Hardening
+      level: WARN
+      message: 'NOPASSWD sudo for: ubuntu'
+      hints:
+        - 'to inspect: sudo -l'
+        - 'to inspect: cat /etc/sudoers'
+    - check: Hardening
+      level: WARN
+      message: 'SSH weak MAC(s) enabled (sshd -T (effective config)): umac-64-etm@openssh.com, umac-64@openssh.com, hmac-sha1'
+      hints:
+        - 'to fix: set MACs hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com,umac-128-etm@openssh.com in /etc/ssh/sshd_config'
+        - 'note: hmac-sha1 uses SHA-1 which is cryptographically broken'
+        - 'to verify: sshd -T | grep ''^macs'''
+    - check: Hardening
+      level: WARN
+      message: 'password never expires for human account(s): ubuntu, fzrun'
+      hints:
+        - 'to inspect: sudo chage -l <username>'
+        - 'to fix:     chage -M 90 <username>  (expire after 90 days)'
+        - 'to fix all: awk -F: ''($3>=1000 && $3<65534){print $1}'' /etc/passwd | xargs -I{} chage -M 90 {}'
+        - 'note: CIS benchmark recommends maximum password age ≤ 365 days'
+    - check: IO
+      level: WARN
+      message: disk sda await latency 1.1 ms
+      hints:
+        - 'to inspect: iostat -x 1 5'
+        - 'to inspect: iotop -ao'
+    - check: IO
+      level: WARN
+      message: disk sdb await latency 1.0 ms
+      hints:
+        - 'to inspect: iostat -x 1 5'
+        - 'to inspect: iotop -ao'
+    - check: IPMI
+      level: WARN
+      message: ipmitool available but sdr read failed — check IPMI access
+      hints:
+        - 'to inspect: ipmitool sdr'
+        - 'to inspect: ipmitool sel list | tail -20'
+        - 'note: check BMC access — kernel module ipmi_devintf and /dev/ipmi0 permissions'
+    - check: Kernel
+      level: WARN
+      message: a kernel / core-library update has been installed but not yet applied — reboot to apply (you may still be running the pre-update, possibly-vulnerable kernel)
+      hints:
+        - 'note: until you reboot you are running the OLD kernel — any kernel CVE the update fixed is still exposed'
+        - 'to inspect: rpm -q --last kernel-uek-core kernel-core (RHEL) / zypper needs-rebooting (SUSE) / cat /run/reboot-required.pkgs (Debian/Ubuntu)'
+        - 'to fix: reboot  (schedule a maintenance window)'
+    - check: KernelSec
+      level: WARN
+      message: 4 AppArmor profile(s) in complain mode — not enforcing
+      hints:
+        - 'to inspect: aa-status --complaining'
+        - 'to enforce a profile after review: aa-enforce /etc/apparmor.d/<profile>'
+    - check: Memory/Slab
+      level: WARN
+      message: kernel slab cache is 57% of total RAM (146823 MB)
+      hints:
+        - 'to inspect: cat /proc/slabinfo | sort -k3 -rn | head -20'
+        - 'to inspect: slabtop -o | head -20'
+    - check: Packages
+      level: WARN
+      message: 2 security update(s) require Ubuntu Pro (ESM) — not visible without subscription
+      hints:
+        - 'to inspect: pro security-status'
+        - 'to fix:     ubuntu.com/pro (free for up to 5 machines)'
+    - check: Pressure
+      level: WARN
+      message: CPU pressure 69.0% avg60 — tasks waiting for CPU time
+      hints:
+        - 'to inspect: cat /proc/pressure/cpu'
+        - 'to inspect: uptime'
+        - 'to inspect: ps aux --sort=-%cpu | head -10'
+    - check: ServiceRestart
+      level: WARN
+      message: 9 process(es) are using libraries that were updated on disk (dbus-daemon, systemd-logind, bash, unattended-upgr, agetty, python3, systemd, (sd-pam), pg-janitor-loop) — until restarted they run the OLD code
+      hints:
+        - 'note: after a glibc/openssl security update, unrestarted services stay vulnerable until restarted'
+        - 'to inspect: needs-restarting -s   (dnf-utils), or: lsof +c0 -d DEL 2>/dev/null | grep ''\.so'''
+        - 'to fix: systemctl restart <unit> for each, or reboot'
+    - check: Sysctl
+      level: WARN
+      message: 'vm.dirty_ratio=20 is high for database (recommended: ≤ 10 to reduce write latency spikes)'
+      hints:
+        - 'to inspect: sysctl vm.dirty_ratio'
+        - 'to fix: sysctl -w vm.dirty_ratio=10'
+        - 'to fix: sysctl -w vm.dirty_background_ratio=3'
+        - 'to persist: echo ''vm.dirty_ratio=10'' >> /etc/sysctl.d/99-dsd.conf'
+    - check: Sysctl
+      level: WARN
+      message: 'vm.swappiness=60 is high for database workload (recommended: ≤ 10)'
+      hints:
+        - 'to inspect: sysctl vm.swappiness'
+        - 'to fix: sysctl -w vm.swappiness=10'
+        - 'to persist: echo ''vm.swappiness=10'' >> /etc/sysctl.d/99-dsd.conf'
+    - check: Systemd
+      level: WARN
+      message: 'slow boot unit: cloud-init-network.service took 15.1s'
+      hints:
+        - 'to inspect: systemctl status cloud-init-network.service'
+        - 'to inspect: journalctl -u cloud-init-network.service -b'
+        - 'to analyse:  systemd-analyze blame'
+        - 'to plot:     systemd-analyze plot > boot.svg'
+    - check: Systemd
+      level: WARN
+      message: 'slow boot unit: fwupd.service took 10.4s'
+      hints:
+        - 'to inspect: systemctl status fwupd.service'
+        - 'to inspect: journalctl -u fwupd.service -b'
+        - 'to analyse:  systemd-analyze blame'
+        - 'to plot:     systemd-analyze plot > boot.svg'
+    - check: Systemd
+      level: WARN
+      message: 'slow boot unit: rsyslog.service took 10.1s'
+      hints:
+        - 'to inspect: systemctl status rsyslog.service'
+        - 'to inspect: journalctl -u rsyslog.service -b'
+        - 'to analyse:  systemd-analyze blame'
+        - 'to plot:     systemd-analyze plot > boot.svg'
+    - check: Auth
+      level: INFO
+      message: '1378 failed SSH login attempts in 24h — all rejected: password authentication is disabled (key-only), so these cannot succeed'
+      hints:
+        - 'no action needed; to silence the log noise: consider fail2ban or sshguard'
+    - check: Auth
+      level: INFO
+      message: '207 root login attempt(s) — all rejected: root password login is disabled'
+      hints:
+        - 'to verify: sshd -T | grep -E ''permitrootlogin|passwordauthentication'''
+    - check: Hardening
+      level: INFO
+      message: SSH AgentForwarding enabled — if this server is compromised, agent keys on your laptop can be stolen
+      hints:
+        - 'to fix: set AllowAgentForwarding no in /etc/ssh/sshd_config'
+        - 'note: use ssh -A explicitly when you need forwarding, rather than leaving it on globally'
+    - check: Hardening
+      level: INFO
+      message: SSH LoginGraceTime is 120s — recommend ≤60s to limit unauthenticated connection window
+      hints:
+        - 'to fix: set LoginGraceTime 60 in /etc/ssh/sshd_config'
+        - 'to fix: systemctl restart sshd'
+    - check: Hardening
+      level: INFO
+      message: SSH X11Forwarding enabled — unnecessary on servers, increases attack surface
+      hints:
+        - 'to fix: set X11Forwarding no in /etc/ssh/sshd_config'
+        - 'note: only needed if users require GUI applications over SSH'
+    - check: Hardening
+      level: INFO
+      message: SSH idle timeout not set — sessions stay open indefinitely (set ClientAliveInterval)
+      hints:
+        - 'to fix: set ClientAliveInterval 300 in /etc/ssh/sshd_config'
+        - 'to fix: set ClientAliveCountMax 3 in /etc/ssh/sshd_config'
+        - 'note: this disconnects idle sessions after 300s × 3 = 15 minutes'
+    - check: Logs
+      level: INFO
+      message: journald SyncIntervalSec is high (default 5min) — final log lines from a crashing process may be lost
+      hints:
+        - 'to fix: echo ''SyncIntervalSec=30s'' >> /etc/systemd/journald.conf'
+        - 'to fix: systemctl restart systemd-journald'
+        - 'note:   lower sync interval increases disk I/O but ensures crash logs are preserved'
+    - check: Network
+      level: INFO
+      message: 1360 SYN retransmissions since boot (~14.9/hr) — cumulative, low ongoing rate
+      hints:
+        - 'to inspect: cat /proc/net/netstat | grep TCPSynRetrans'
+    - check: Network
+      level: INFO
+      message: gateway/internet connectivity and DNS resolution checks were skipped (DSD_OFFLINE set) — not measured
+    - check: PostBoot
+      level: INFO
+      message: no prior boot on record — this is the first boot since the system began persisting boot logs (not a clean-shutdown confirmation, just no history)
+    - check: Postgres
+      level: INFO
+      message: PostgreSQL is up and accepting connections; connection/replication metrics were not read
+      hints:
+        - 'note: run dsd as the postgres OS user (sudo -u postgres dsd health) for connection-saturation and replica-lag checks'
+        - 'to inspect: sudo -u postgres psql -c ''SELECT count(*), current_setting(''''max_connections'''') FROM pg_stat_activity'''
+    - check: Subscription
+      level: INFO
+      message: Ubuntu Pro not attached — ESM security patches and Livepatch unavailable
+      hints:
+        - 'to attach: pro attach <token>  (free for up to 5 personal machines)'
+        - 'to get token: ubuntu.com/pro'
+        - 'to inspect: pro status'
