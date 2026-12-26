@@ -3,7 +3,6 @@ package render
 import (
 	"encoding/json"
 	"sort"
-	"strings"
 	"time"
 
 	"go.yaml.in/yaml/v4"
@@ -194,6 +193,15 @@ func buildOutput(results []runner.Result, insights []models.Insight) JSONOutput 
 		covByName[cc.Name] = cc
 	}
 
+	resultNames := make([]string, 0, len(results))
+	for _, r := range results {
+		resultNames = append(resultNames, r.Name)
+	}
+	insightOwners := make([]string, len(insights))
+	for i, ins := range insights {
+		insightOwners[i] = insightOwner(ins.Check, resultNames)
+	}
+
 	checks := make([]JSONCheck, 0, len(results))
 	for _, r := range results {
 		// Keep the JSON/YAML contract consistent with live health and --report
@@ -219,9 +227,11 @@ func buildOutput(results []runner.Result, insights []models.Insight) JSONOutput 
 			// The worst level over the collector's own insights and its
 			// subsystems' ("Name /x", "Name/x"), INFO above OK: the snapshot
 			// formats report the same worst level, so a collector has one status
-			// in every format.
-			for _, ins := range insights {
-				if ins.Check != r.Name && !strings.HasPrefix(ins.Check, r.Name+" ") && !strings.HasPrefix(ins.Check, r.Name+"/") && models.CheckOwnerAlias(ins.Check) != r.Name {
+			// in every format. An insight belongs to one collector only (the
+			// exact name, else the longest name that qualifies it), so the
+			// disclosure of "DNS resolver" does not change the status of "DNS".
+			for i, ins := range insights {
+				if insightOwners[i] != r.Name {
 					continue
 				}
 				if severityOrder(ins.Level) > severityOrder(c.Status) || (c.Status == "OK" && ins.Level == "INFO") {

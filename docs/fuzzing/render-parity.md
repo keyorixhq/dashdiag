@@ -55,6 +55,11 @@ Intentional differences:
   rewritten form of the model name.
 - Subsystem-qualified insights (`Network/DNS`) attach to their base collector
   in the snapshot-based formats and Prometheus.
+- A collector whose name continues another's after a space (`DNS` and
+  `DNS resolver`) owns its insights, the disclosure of an errored run included:
+  JSON attaches an insight to the exact name, else the longest name that
+  qualifies it, so it never changes the status of the shorter collector
+  (`TestRenderParityCollectorNamedByLongerName`).
 - Markdown and share text escape or strip control characters; the oracle
   compares against the sanitized model text.
 - JSON hostname comes from the platform identity, the snapshot formats from the
