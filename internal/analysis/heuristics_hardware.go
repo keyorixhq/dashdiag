@@ -369,12 +369,12 @@ func checkGPUDevice(dev models.GPUDevice, prefix string, steamOS bool) []models.
 	} else if dev.TempC >= GPUTempEdgeCritC {
 		out = append(out, insight("CRIT", corrCatGPU,
 			fmt.Sprintf("%s temperature %d°C — thermal throttling likely", prefix, dev.TempC),
-			[]string{"to inspect: nvidia-smi", "to inspect: check cooling and airflow"},
+			[]string{"to inspect: " + GPUTempInspect(dev), "to inspect: check cooling and airflow"},
 		))
 	} else if dev.TempC >= GPUTempEdgeWarnC {
 		out = append(out, insight("WARN", corrCatGPU,
 			fmt.Sprintf("%s temperature %d°C — elevated", prefix, dev.TempC),
-			[]string{"to inspect: nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader"},
+			[]string{"to inspect: " + GPUTempInspect(dev)},
 		))
 	}
 	// A queued ECC mode change is not in effect yet: the GPU runs in its old mode

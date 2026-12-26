@@ -80,6 +80,20 @@ func GPUVRAMAdvice(d models.GPUDevice) (inspect, fix string) {
 	return inspect, "close GPU-heavy apps or lower texture/resolution settings"
 }
 
+// GPUTempInspect returns the command that shows a GPU's temperatures, by
+// vendor: nvidia-smi exists only on NVIDIA hosts, amd-smi (ROCm) only on AMD.
+// Intel, and AMD without ROCm, still have the hwmon files the collector read.
+func GPUTempInspect(d models.GPUDevice) string {
+	switch d.Vendor {
+	case "nvidia":
+		return "nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader"
+	case "amd":
+		return "amd-smi metric --temperature   (older ROCm: rocm-smi --showtemp; no ROCm: sensors)"
+	default:
+		return "cat /sys/class/drm/card*/device/hwmon/hwmon*/temp1_input   (or: sensors)"
+	}
+}
+
 // Message markers the GPU correlation rule matches (correlate.go
 // gpuLoadSignals); checkGPUDevice builds its messages from the same constants.
 const (
