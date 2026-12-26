@@ -83,14 +83,46 @@ func TestCmdHealthConsistency_GPU(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			info := &models.GPUInfo{Devices: []models.GPUDevice{tc.dev}}
-			crits, warns := gpuConcerns(info)
-			cmdConcern := crits > 0 || warns > 0
-			healthConcern := healthHasConcern(t, "GPU", info)
-			if cmdConcern != healthConcern {
-				t.Errorf("GPU verdict divergence: `dsd gpu` concern=%v but `dsd health` concern=%v (crits=%d warns=%d)",
-					cmdConcern, healthConcern, crits, warns)
-			}
+			assertGPUConsistent(t, info)
 		})
+	}
+}
+
+// TestCmdHealthConsistency_GPUNoDriver: a GPU with no driver bound is a concern
+// in both paths; a nouveau desktop is a concern in neither (DD-AMD-2 item 1).
+func TestCmdHealthConsistency_GPUNoDriver(t *testing.T) {
+	cases := []struct {
+		name string
+		info models.GPUInfo
+		want bool
+	}{
+		{"amd unbound", models.GPUInfo{NoDriver: []models.GPUDetected{{Name: "AMD GPU (74B5)", Vendor: "amd", PCIAddr: "0000:83:00.0"}}}, true},
+		{"nvidia unbound", models.GPUInfo{Status: "nvidia-no-driver", NoDriver: []models.GPUDetected{{Name: "NVIDIA GPU (2204)", Vendor: "nvidia", PCIAddr: "0000:01:00.0"}}}, true},
+		{"nvidia on pci-stub", models.GPUInfo{Status: "nvidia-no-driver", NoDriver: []models.GPUDetected{{Name: "NVIDIA GPU (2204) [pci-stub]", Vendor: "nvidia"}}}, true},
+		{"nouveau desktop", models.GPUInfo{Status: "nvidia-no-driver", NoDriver: []models.GPUDetected{{Name: "NVIDIA GPU (2484) [nouveau]", Vendor: "nvidia", PCIAddr: "0000:01:00.0"}}}, false},
+		{"nouveau beside a healthy amd card", models.GPUInfo{Status: "nvidia-no-driver",
+			Devices:  []models.GPUDevice{{Name: "RX 6800", Vendor: "amd", TempC: 50, MemTotalMB: 16384}},
+			NoDriver: []models.GPUDetected{{Name: "NVIDIA GPU (2484) [nouveau]", Vendor: "nvidia"}}}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			info := tc.info
+			if got := healthHasConcern(t, "GPU", &info); got != tc.want {
+				t.Errorf("dsd health concern=%v, want %v", got, tc.want)
+			}
+			assertGPUConsistent(t, &info)
+		})
+	}
+}
+
+func assertGPUConsistent(t *testing.T, info *models.GPUInfo) {
+	t.Helper()
+	crits, warns := gpuConcerns(info)
+	cmdConcern := crits > 0 || warns > 0
+	healthConcern := healthHasConcern(t, "GPU", info)
+	if cmdConcern != healthConcern {
+		t.Errorf("GPU verdict divergence: `dsd gpu` concern=%v but `dsd health` concern=%v (crits=%d warns=%d)",
+			cmdConcern, healthConcern, crits, warns)
 	}
 }
 

@@ -1,0 +1,2 @@
+### Changed
+- **Behaviour change, exit code:** a GPU with no driver bound (AMD or NVIDIA; nothing bound, or a stub such as pci-stub) is now a WARN finding in `dsd health --gpu` instead of INFO, matching what `dsd gpu` already showed. `dsd health --gpu` and `dsd gpu` on such a host now exit `1` instead of `0`. A NVIDIA card driven by nouveau is a working desktop: it stays INFO (exit code unchanged), and `dsd gpu` now shows it as info instead of a warning. vfio-pci passthrough devices are still not listed.

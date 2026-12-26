@@ -151,7 +151,7 @@ func TestCheckGPU(t *testing.T) {
 		// A detected GPU that exposed NO metrics (older Intel iGPU, no hwmon) must
 		// not read healthy — it's an INFO "not verified", matching `dsd gpu`.
 		{"metricless gpu is INFO not healthy", dev(models.GPUDevice{Name: "card0"}), "INFO"},
-		{"nvidia no driver is INFO", models.GPUInfo{Status: "nvidia-no-driver"}, "INFO"},
+		{"nvidia no driver is WARN", models.GPUInfo{Status: "nvidia-no-driver"}, "WARN"},
 		{"hot gpu is CRIT", dev(models.GPUDevice{Name: "card0", TempC: 92}), "CRIT"},
 		{"elevated gpu is WARN", dev(models.GPUDevice{Name: "card0", TempC: 82}), "WARN"},
 		{"junction emergency is CRIT", dev(models.GPUDevice{Name: "card0", TempJunctionC: 105}), "CRIT"},

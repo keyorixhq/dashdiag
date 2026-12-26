@@ -176,8 +176,8 @@ func TestCheckGPU_NvidiaNoDriver(t *testing.T) {
 	t.Parallel()
 	gpu := models.GPUInfo{Status: "nvidia-no-driver"}
 	out := checkGPU(gpu)
-	if !hasInsightMsg(out, "INFO", "install driver for GPU health monitoring") {
-		t.Errorf("nvidia-no-driver status must INFO, got %+v", out)
+	if !hasInsightMsg(out, "WARN", "no driver bound") {
+		t.Errorf("nvidia-no-driver status must WARN, got %+v", out)
 	}
 }
 

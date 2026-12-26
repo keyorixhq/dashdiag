@@ -212,16 +212,7 @@ func checkGPU(gpu models.GPUInfo) []models.Insight {
 
 	// NVIDIA detected but driver/nvidia-smi not available
 	if gpu.Status == "nvidia-no-driver" {
-		out = append(out, insight("INFO", corrCatGPU,
-			"NVIDIA GPU detected — install driver for GPU health monitoring",
-			[]string{
-				"to fix (Ubuntu):        ubuntu-drivers install   (or apt-get install nvidia-driver-<version>)",
-				"to fix (Debian):        apt-get install nvidia-driver",
-				"to fix (RHEL/Fedora):   dnf install akmod-nvidia  (RPM Fusion required)",
-				"to inspect: lspci | grep -i nvidia",
-				"note: reboot required after driver install",
-			},
-		))
+		out = append(out, checkNvidiaNoDriver(gpu.NoDriver)...)
 	}
 
 	out = append(out, checkAMDNoDriver(gpu.NoDriver)...)
@@ -237,9 +228,57 @@ func checkGPU(gpu models.GPUInfo) []models.Insight {
 	return out
 }
 
+// nvidiaDriverHints are the install hints shared by the NVIDIA no-driver and
+// nouveau findings.
+func nvidiaDriverHints() []string {
+	return []string{
+		"to fix (Ubuntu):        ubuntu-drivers install   (or apt-get install nvidia-driver-<version>)",
+		"to fix (Debian):        apt-get install nvidia-driver",
+		"to fix (RHEL/Fedora):   dnf install akmod-nvidia  (RPM Fusion required)",
+		"to inspect: lspci | grep -i nvidia",
+		"note: reboot required after driver install",
+	}
+}
+
+// checkNvidiaNoDriver reports NVIDIA GPUs that nvidia-smi cannot read. A GPU
+// with no driver bound (or bound to a stub) is WARN, the same as `dsd gpu`
+// shows it: the card is unusable and unmonitored. A GPU that nouveau drives
+// works (a desktop on the open driver), so it stays INFO: only the metrics are
+// missing.
+func checkNvidiaNoDriver(noDriver []models.GPUDetected) []models.Insight {
+	var unbound []string
+	nvidia, nouveau := 0, 0
+	for _, nd := range noDriver {
+		if nd.Vendor != "nvidia" {
+			continue
+		}
+		nvidia++
+		if GPUNoDriverNouveau(nd) {
+			nouveau++
+			continue
+		}
+		unbound = append(unbound, nd.PCIAddr)
+	}
+	var out []models.Insight
+	if len(unbound) > 0 || nvidia == 0 {
+		msg := "NVIDIA GPU detected with no driver bound — GPU unusable and health not monitored"
+		if len(unbound) > 0 {
+			msg = fmt.Sprintf("%d NVIDIA GPU(s) detected with no driver bound (%s) — GPU unusable and health not monitored",
+				len(unbound), strings.Join(unbound, ", "))
+		}
+		out = append(out, insight("WARN", corrCatGPU, msg, nvidiaDriverHints()))
+	}
+	if nouveau > 0 {
+		out = append(out, insight("INFO", corrCatGPU,
+			"NVIDIA GPU driven by nouveau — install the proprietary driver for GPU health monitoring",
+			nvidiaDriverHints()))
+	}
+	return out
+}
+
 // checkAMDNoDriver reports AMD GPUs found on the PCI bus with no amdgpu driver
-// bound. Same severity as the NVIDIA no-driver case: no metrics can be read, so
-// the GPU check must not read as OK, but the host itself is not degraded.
+// bound. WARN, the same as `dsd gpu` shows it: the GPU is unusable and no
+// metrics can be read (vfio-pci passthrough is never listed).
 func checkAMDNoDriver(noDriver []models.GPUDetected) []models.Insight {
 	var addrs []string
 	for _, nd := range noDriver {
@@ -250,8 +289,8 @@ func checkAMDNoDriver(noDriver []models.GPUDetected) []models.Insight {
 	if len(addrs) == 0 {
 		return nil
 	}
-	return []models.Insight{insight("INFO", corrCatGPU,
-		fmt.Sprintf("%d AMD GPU(s) detected with no amdgpu driver bound (%s) — GPU health not monitored",
+	return []models.Insight{insight("WARN", corrCatGPU,
+		fmt.Sprintf("%d AMD GPU(s) detected with no amdgpu driver bound (%s) — GPU unusable and health not monitored",
 			len(addrs), strings.Join(addrs, ", ")),
 		[]string{
 			"to inspect: lsmod | grep amdgpu   (loaded but not bound: dmesg | grep -i amdgpu)",

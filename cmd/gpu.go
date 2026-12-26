@@ -309,6 +309,9 @@ func printGPUNoDriver(noDriver []models.GPUDetected, mode output.OutputMode) {
 			fmt.Printf("  %s  amdgpu driver not bound to this GPU — temperature/power/VRAM metrics unavailable\n", asciiOr("warn", iconWarnSp, mode))
 		case nd.Vendor == "nvidia" && nvidiaModuleLoaded():
 			fmt.Printf("  %s  nvidia module loaded but no driver bound to this GPU — power/VRAM metrics unavailable\n", asciiOr("warn", iconWarnSp, mode))
+		case analysis.GPUNoDriverNouveau(nd):
+			// nouveau drives the card (a working desktop): only metrics are missing.
+			fmt.Printf("  %s  nouveau driver bound — power/VRAM metrics unavailable\n", asciiOr("info", iconInfoSp, mode))
 		default:
 			fmt.Printf("  %s  proprietary driver not loaded — power/VRAM metrics unavailable\n", asciiOr("warn", iconWarnSp, mode))
 		}
@@ -359,6 +362,8 @@ func gpuConcerns(info *models.GPUInfo) (crits, warns int) {
 	if info.Status == "nvidia-driver-mismatch" || info.Status == "nvidia-smi-failed" {
 		warns++
 	}
+	// A GPU with no driver bound is WARN in both paths; nouveau is not counted.
+	warns += analysis.GPUUnboundCount(*info)
 	for _, dev := range info.Devices {
 		// A temperature only drives a thermal verdict when it's physically plausible
 		// — a garbage hwmon read (thousands of °C) must NOT count as a CRIT (§L/§Q,
@@ -392,6 +397,7 @@ func gpuConcerns(info *models.GPUInfo) (crits, warns int) {
 func gpuSummaryLine(info *models.GPUInfo, timing string, mode output.OutputMode, v render.VerdictInfo) string {
 	crits, warns := gpuConcerns(info)
 	n := len(info.NoDriver)
+	unbound := analysis.GPUUnboundCount(*info)
 	// Every detected device exposed ZERO health metrics (e.g. an older Intel iGPU
 	// with no hwmon temperature — verified live on a MacBookAir4,2 / HD 3000). We
 	// measured nothing, so we must not claim "healthy. Checks passed".
@@ -405,10 +411,15 @@ func gpuSummaryLine(info *models.GPUInfo, timing string, mode output.OutputMode,
 	switch {
 	case crits > 0:
 		return render.StyleCrit.Render(fmt.Sprintf("%s %d GPU issue(s) found%s", asciiOr("fail", iconFail, mode), crits, timing))
-	case warns > 0:
+	case warns > unbound:
 		return render.StyleWarn.Render(fmt.Sprintf("%s GPU elevated%s", asciiOr("warn", iconWarnSp, mode), timing))
+	case unbound > 0 && len(info.Devices) == 0:
+		return render.StyleWarn.Render(fmt.Sprintf("%s %d GPU(s) detected, no driver loaded%s", asciiOr("warn", iconWarnSp, mode), unbound, timing))
+	case unbound > 0:
+		return render.StyleWarn.Render(fmt.Sprintf("%s active GPU healthy — %d GPU(s) without driver%s", asciiOr("warn", iconWarnSp, mode), unbound, timing))
 	case n > 0 && len(info.Devices) == 0:
-		return render.StyleWarn.Render(fmt.Sprintf("%s %d GPU(s) detected, no driver loaded%s", asciiOr("warn", iconWarnSp, mode), n, timing))
+		// Only nouveau-driven GPUs: working, just not measured.
+		return render.StyleInfo.Render(fmt.Sprintf("%s %d GPU(s) on the nouveau driver — no health metrics (install the proprietary driver)%s", asciiOr("info", iconInfoSp, mode), n, timing))
 	case !v.Clean():
 		// A collector error or Unverified insight: never worded as healthy below.
 		return subcommandSummary(v, "GPU", asciiOr("ok", iconOK, mode)+" ", asciiOr("warn", iconWarnSp, mode), timing)
@@ -419,7 +430,7 @@ func gpuSummaryLine(info *models.GPUInfo, timing string, mode output.OutputMode,
 		// readable one(s) mask the unmeasured device with a plain "Checks passed".
 		return render.StyleInfo.Render(fmt.Sprintf("%s GPU(s) healthy, but %d exposed no health metrics (not verified)%s", asciiOr("info", iconInfoSp, mode), metriclessCount, timing))
 	case n > 0:
-		return render.StyleWarn.Render(fmt.Sprintf("%s active GPU healthy — %d GPU(s) without driver%s", asciiOr("ok", iconOK, mode), n, timing))
+		return render.StyleInfo.Render(fmt.Sprintf("%s active GPU healthy — %d GPU(s) on the nouveau driver, not measured%s", asciiOr("info", iconInfoSp, mode), n, timing))
 	default:
 		return subcommandSummary(v, "GPU", asciiOr("ok", iconOK, mode)+" ", asciiOr("warn", iconWarnSp, mode), timing)
 	}
