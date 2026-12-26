@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/keyorixhq/dashdiag/internal/models"
+	"github.com/keyorixhq/dashdiag/internal/source"
 )
 
 const (
@@ -82,6 +83,9 @@ func (c *GPUCollector) Collect(ctx context.Context) (interface{}, error) {
 	} else {
 		classifyNvidiaFailure(smiCtx, info, nvidiaPresent)
 	}
+	// After the NVIDIA classification, so its "%d NVIDIA GPU(s)" reason counts
+	// only NVIDIA entries.
+	info.NoDriver = append(info.NoDriver, detectAMDPCIWithoutDriver()...)
 
 	// Mesa version is system-wide — detect once and apply to AMD/Intel devices.
 	mesa := detectMesaVersion(ctx)
@@ -750,6 +754,76 @@ func detectNvidiaPCIWithoutDriver() []models.GPUDetected {
 		})
 	}
 	return found
+}
+
+// detectAMDPCIWithoutDriver lists AMD GPUs on the PCI bus that no GPU driver
+// claimed: no driver bound at all (amdgpu not installed or not loaded, or loaded
+// and refused the device), or bound to something other than amdgpu/radeon.
+// Without it such a host has no AMD DRM card, so the GPU check read as "no GPU"
+// and health as OK. GPU classes only: display (0x03xx) and processing
+// accelerator (0x1200, Instinct MI200/MI300); the card's audio function, bridges,
+// USB, the crypto coprocessor and NPUs carry other classes. vfio-pci-bound
+// devices are passthrough by design and not reported.
+//
+// Probe reads: bundles captured before this scan never recorded the PCI listing
+// or the AMD functions' class files. A miss there means "not scanned", not a
+// recording gap of the GPU check, so it reports nothing, as those bundles did.
+func detectAMDPCIWithoutDriver() []models.GPUDetected {
+	src := curSource()
+	devs, err := source.GlobProbe(src, "/sys/bus/pci/devices/*")
+	if err != nil {
+		return nil
+	}
+	var found []models.GPUDetected
+	for _, d := range capDirEntries(devs) {
+		if !strings.EqualFold(probeSysfsStr(src, d+"/vendor"), "0x1002") {
+			continue
+		}
+		if !isAMDGPUClass(probeSysfsStr(src, d+"/class")) {
+			continue
+		}
+		driverName, name := "", "AMD GPU"
+		for _, line := range strings.Split(probeSysfsStr(src, d+gpuUeventFile), "\n") {
+			switch {
+			case strings.HasPrefix(line, "DRIVER="):
+				driverName = strings.TrimSpace(strings.TrimPrefix(line, "DRIVER="))
+			case strings.HasPrefix(line, gpuPCIIDPrefix):
+				if parts := strings.SplitN(strings.TrimPrefix(line, gpuPCIIDPrefix), ":", 2); len(parts) == 2 {
+					name = "AMD GPU (" + strings.TrimSpace(parts[1]) + ")"
+				}
+			}
+		}
+		switch driverName {
+		case gpuDriverAMD, "radeon", "vfio-pci":
+			continue
+		case "":
+		default:
+			name += " [" + driverName + "]"
+		}
+		found = append(found, models.GPUDetected{
+			Name:    name,
+			Vendor:  "amd",
+			PCIAddr: filepath.Base(d),
+		})
+	}
+	return found
+}
+
+// isAMDGPUClass reports whether a PCI class code ("0x120000") is a GPU class:
+// display controller 0x03xxxx or processing accelerator 0x1200xx.
+func isAMDGPUClass(class string) bool {
+	c := strings.ToLower(strings.TrimPrefix(strings.ToLower(class), "0x"))
+	return len(c) == 6 && (strings.HasPrefix(c, "03") || strings.HasPrefix(c, "1200"))
+}
+
+// probeSysfsStr reads a small sysfs attribute through source.ReadFileProbe,
+// trimmed; "" on any error. Used where a replayed bundle may predate the read.
+func probeSysfsStr(src source.Source, path string) string {
+	b, err := source.ReadFileProbe(src, path)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(capFileBytes(b)))
 }
 
 // applyNvidiaECC records each NVIDIA GPU's current and pending ECC mode. Best

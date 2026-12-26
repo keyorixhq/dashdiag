@@ -89,3 +89,11 @@ func (i RabbitMQInfo) IsAvailable() bool       { return i.Detected }
 func (i RedisInfo) IsAvailable() bool          { return i.Detected }
 func (i SteamOSInfo) IsAvailable() bool        { return i.Detected }
 func (i TraefikInfo) IsAvailable() bool        { return i.Detected }
+
+// GPUInfo is applicable when the GPU check found anything to report on: a GPU
+// with a driver, one without, or an NVIDIA stack failure. Otherwise `dsd health
+// --gpu` reports GPU as not applicable (not_present) instead of a bare OK for a
+// check that had nothing to look at.
+func (i GPUInfo) IsAvailable() bool {
+	return len(i.Devices) > 0 || len(i.NoDriver) > 0 || i.Status != ""
+}

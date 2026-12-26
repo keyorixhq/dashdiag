@@ -33,3 +33,14 @@ func TestNvidiaNoDriverHint(t *testing.T) {
 		t.Error("an unloaded module must not claim a failed bind")
 	}
 }
+
+func TestAMDNoDriverHint(t *testing.T) {
+	loaded := strings.Join(amdNoDriverHint(true), "\n")
+	if !strings.Contains(loaded, "did not bind") || !strings.Contains(loaded, "dmesg | grep -i amdgpu") {
+		t.Errorf("module loaded: want the did-not-bind hint, got:\n%s", loaded)
+	}
+	missing := strings.Join(amdNoDriverHint(false), "\n")
+	if !strings.Contains(missing, "modprobe amdgpu") || !strings.Contains(missing, "amdgpu-dkms") {
+		t.Errorf("module not loaded: want load and install hints, got:\n%s", missing)
+	}
+}

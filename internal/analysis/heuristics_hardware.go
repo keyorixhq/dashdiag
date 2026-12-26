@@ -185,8 +185,8 @@ func hostIsOstree() bool {
 }
 
 func checkGPU(gpu models.GPUInfo) []models.Insight {
-	if len(gpu.Devices) == 0 && gpu.Status == "" {
-		return nil // no GPU or driver not loaded — skip silently
+	if len(gpu.Devices) == 0 && gpu.Status == "" && len(gpu.NoDriver) == 0 {
+		return nil // no GPU found — nothing to judge
 	}
 	var out []models.Insight
 
@@ -224,6 +224,8 @@ func checkGPU(gpu models.GPUInfo) []models.Insight {
 		))
 	}
 
+	out = append(out, checkAMDNoDriver(gpu.NoDriver)...)
+
 	steamOS := isSteamOSHost()
 	for _, dev := range gpu.Devices {
 		prefix := dev.Name
@@ -233,6 +235,30 @@ func checkGPU(gpu models.GPUInfo) []models.Insight {
 		out = append(out, checkGPUDevice(dev, prefix, steamOS)...)
 	}
 	return out
+}
+
+// checkAMDNoDriver reports AMD GPUs found on the PCI bus with no amdgpu driver
+// bound. Same severity as the NVIDIA no-driver case: no metrics can be read, so
+// the GPU check must not read as OK, but the host itself is not degraded.
+func checkAMDNoDriver(noDriver []models.GPUDetected) []models.Insight {
+	var addrs []string
+	for _, nd := range noDriver {
+		if nd.Vendor == "amd" {
+			addrs = append(addrs, nd.PCIAddr)
+		}
+	}
+	if len(addrs) == 0 {
+		return nil
+	}
+	return []models.Insight{insight("INFO", corrCatGPU,
+		fmt.Sprintf("%d AMD GPU(s) detected with no amdgpu driver bound (%s) — GPU health not monitored",
+			len(addrs), strings.Join(addrs, ", ")),
+		[]string{
+			"to inspect: lsmod | grep amdgpu   (loaded but not bound: dmesg | grep -i amdgpu)",
+			"to fix: modprobe amdgpu   (module missing: install amdgpu-dkms from AMD's ROCm repository, or your kernel's extra-modules package)",
+			"to inspect: lspci -nnk -d 1002:",
+		},
+	)}
 }
 
 // GPUDeviceHasMetrics reports whether any readable health metric was obtained for

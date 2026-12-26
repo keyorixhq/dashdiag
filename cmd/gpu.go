@@ -304,9 +304,12 @@ func printGPUNoDriver(noDriver []models.GPUDetected, mode output.OutputMode) {
 			pci = " @ " + nd.PCIAddr
 		}
 		fmt.Printf("GPU — %s%s\n", nd.Name, pci)
-		if nd.Vendor == "nvidia" && nvidiaModuleLoaded() {
+		switch {
+		case nd.Vendor == "amd":
+			fmt.Printf("  %s  amdgpu driver not bound to this GPU — temperature/power/VRAM metrics unavailable\n", asciiOr("warn", iconWarnSp, mode))
+		case nd.Vendor == "nvidia" && nvidiaModuleLoaded():
 			fmt.Printf("  %s  nvidia module loaded but no driver bound to this GPU — power/VRAM metrics unavailable\n", asciiOr("warn", iconWarnSp, mode))
-		} else {
+		default:
 			fmt.Printf("  %s  proprietary driver not loaded — power/VRAM metrics unavailable\n", asciiOr("warn", iconWarnSp, mode))
 		}
 		switch nd.Vendor {
@@ -327,7 +330,9 @@ func printGPUNoDriver(noDriver []models.GPUDetected, mode output.OutputMode) {
 				}
 			}
 		case "amd":
-			fmt.Printf("  → install: modprobe amdgpu  or check kernel parameters\n")
+			for _, l := range amdNoDriverHint(amdgpuModuleLoaded()) {
+				fmt.Println(l)
+			}
 		}
 	}
 }
