@@ -12,7 +12,7 @@ type GPUDevice struct {
 	Index      int          `json:"index"`
 	Name       string       `json:"name"`
 	Vendor     string       `json:"vendor,omitempty"` // "nvidia", "amd", "intel"
-	TempC      int          `json:"temp_c"`
+	TempC      int          `json:"temp_c,omitempty"` // edge °C; omitted when not measured (no edge sensor, e.g. AMD Instinct)
 	UtilPct    int          `json:"util_pct"`
 	MemUsedMB  int          `json:"mem_used_mb"`
 	MemTotalMB int          `json:"mem_total_mb"`

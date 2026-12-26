@@ -337,6 +337,13 @@ consider promoting it.
 
 The single designated platform API surface is **`dsd health --json`**.
 
+**GPU device JSON (DD-AMD-2, behaviour change).** In `dsd gpu --json` and the
+`gpu` check's `raw`, a device's `temp_c` (edge temperature) is now omitted when it
+was not measured, for every vendor, instead of reading `0`. AMD Instinct parts
+have no edge sensor (only `temp_junction_c` and `temp_mem_c`), and a `0` there
+read as a real 0 °C. A consumer should treat a missing `temp_c` as "no edge
+reading". `schema/dsd-output.json` is unchanged: it leaves `raw` unconstrained.
+
 ### Hidden / experimental flags
 
 Flags hidden from `--help` (currently including `--share` and `--qr`, which are
