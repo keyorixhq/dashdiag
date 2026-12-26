@@ -848,11 +848,6 @@ func detectAMDPCIWithoutDriver() []models.GPUDetected {
 
 // isAMDGPUClass reports whether a PCI class code ("0x120000") is a GPU class:
 // display controller 0x03xxxx or processing accelerator 0x1200xx.
-func isAMDGPUClass(class string) bool {
-	c := strings.ToLower(strings.TrimPrefix(strings.ToLower(class), "0x"))
-	return len(c) == 6 && (strings.HasPrefix(c, "03") || strings.HasPrefix(c, "1200"))
-}
-
 // probeSysfsStr reads a small sysfs attribute through source.ReadFileProbe,
 // trimmed; "" on any error. Used where a replayed bundle may predate the read.
 func probeSysfsStr(src source.Source, path string) string {
