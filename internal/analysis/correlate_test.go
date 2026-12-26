@@ -381,7 +381,7 @@ func TestGPUSustainedLoadFiresWithVRAM(t *testing.T) {
 	// The index stores worst-level per key, so GPU index = WARN.
 	// The rule fires when GPU WARN + Thermal WARN together.
 	insights := []models.Insight{
-		ins("INFO", "GPU", "RTX 3070 sustained compute — util 85%, 100W"),
+		ins("INFO", "GPU", "RTX 3070 sustained compute load — util 85%, 100W"),
 		ins("WARN", "GPU", "VRAM usage at 85% (6970/8192 MB)"),
 		ins("WARN", "CPU Thermal", "CPU 82°C elevated"),
 	}
@@ -400,7 +400,7 @@ func TestGPUSustainedLoadFiresWithVRAM(t *testing.T) {
 func TestGPUSustainedLoadDoesNotFireAlone(t *testing.T) {
 	// GPU load with everything else OK — not a problem worth surfacing
 	insights := []models.Insight{
-		ins("INFO", "GPU", "RTX 3070 sustained compute — util 90%, 115W"),
+		ins("INFO", "GPU", "RTX 3070 sustained compute load — util 90%, 115W"),
 		ins("OK", "CPU Thermal", "45°C"),
 		ins("OK", "Memory", "fine"),
 	}
@@ -430,7 +430,7 @@ func TestGPUSustainedLoadFiresWithMemory(t *testing.T) {
 	// GPU under sustained load AND system Memory elevated (no thermal, no VRAM) —
 	// exercises the memoryElevated-only branch (checks/summary append for "Memory").
 	insights := []models.Insight{
-		ins("INFO", "GPU", "RTX 3070 sustained compute — util 92%, 110W"),
+		ins("INFO", "GPU", "RTX 3070 sustained compute load — util 92%, 110W"),
 		ins("WARN", "Memory", "memory usage at 88%"),
 	}
 	corrs := Correlate(insights)

@@ -151,14 +151,14 @@ func TestCheckGPU(t *testing.T) {
 		// A detected GPU that exposed NO metrics (older Intel iGPU, no hwmon) must
 		// not read healthy — it's an INFO "not verified", matching `dsd gpu`.
 		{"metricless gpu is INFO not healthy", dev(models.GPUDevice{Name: "card0"}), "INFO"},
-		{"nvidia no driver is INFO", models.GPUInfo{Status: "nvidia-no-driver"}, "INFO"},
+		{"nvidia no driver is WARN", models.GPUInfo{Status: "nvidia-no-driver"}, "WARN"},
 		{"hot gpu is CRIT", dev(models.GPUDevice{Name: "card0", TempC: 92}), "CRIT"},
 		{"elevated gpu is WARN", dev(models.GPUDevice{Name: "card0", TempC: 82}), "WARN"},
 		{"junction emergency is CRIT", dev(models.GPUDevice{Name: "card0", TempJunctionC: 105}), "CRIT"},
 		{"tdp throttling is WARN", dev(models.GPUDevice{Name: "card0", Throttling: true, TDPCurrentW: 15, TDPLimitW: 15}), "WARN"},
-		// VRAM pressure: a discrete GPU at 95% is a real WARN; an APU at 95% is
+		// VRAM pressure: a discrete GPU at 92% is a real WARN; an APU at 95% is
 		// normal (small shared-RAM carveout fills by design) and must stay silent.
-		{"discrete GPU high VRAM is WARN", dev(models.GPUDevice{Name: "card0", TempC: 50, VRAMUsedPct: 95}), "WARN"},
+		{"discrete GPU high VRAM is WARN", dev(models.GPUDevice{Name: "card0", TempC: 50, VRAMUsedPct: 92}), "WARN"},
 		{"APU high VRAM is silent", dev(models.GPUDevice{Name: "card0", TempC: 50, VRAMUsedPct: 95, IsAPU: true}), ""},
 		{"discrete GPU high MemUsedPct is WARN", dev(models.GPUDevice{Name: "card0", TempC: 50, MemUsedPct: 90}), "WARN"},
 		{"APU high MemUsedPct is silent", dev(models.GPUDevice{Name: "card0", TempC: 50, MemUsedPct: 90, IsAPU: true}), ""},

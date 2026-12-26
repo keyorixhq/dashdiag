@@ -150,21 +150,21 @@ func printGPUTemps(dev models.GPUDevice, mode output.OutputMode) {
 	}
 	fmt.Println("\n  Temperature")
 	if dev.TempJunctionC == 0 && dev.TempMemC == 0 {
-		fmt.Printf("    %s %d°C\n", tempIcon(dev.TempC, 80, 90, mode), dev.TempC)
+		fmt.Printf("    %s %d°C\n", tempIcon(dev.TempC, analysis.GPUTempEdgeWarnC, analysis.GPUTempEdgeCritC, mode), dev.TempC)
 		return
 	}
 	if dev.TempC > 0 {
-		fmt.Printf("    %s Edge:      %d°C\n", tempIcon(dev.TempC, 80, 90, mode), dev.TempC)
+		fmt.Printf("    %s Edge:      %d°C\n", tempIcon(dev.TempC, analysis.GPUTempEdgeWarnC, analysis.GPUTempEdgeCritC, mode), dev.TempC)
 	}
 	if dev.TempJunctionC > 0 {
 		note := ""
-		if dev.TempJunctionC >= 90 {
-			note = "  (approaching thermal limit — 90°C threshold)"
+		if dev.TempJunctionC >= analysis.GPUTempJunctionWarnC {
+			note = fmt.Sprintf("  (approaching thermal limit — %d°C threshold)", analysis.GPUTempJunctionWarnC)
 		}
-		fmt.Printf("    %s Junction:  %d°C%s\n", tempIcon(dev.TempJunctionC, 90, 100, mode), dev.TempJunctionC, note)
+		fmt.Printf("    %s Junction:  %d°C%s\n", tempIcon(dev.TempJunctionC, analysis.GPUTempJunctionWarnC, analysis.GPUTempJunctionCritC, mode), dev.TempJunctionC, note)
 	}
 	if dev.TempMemC > 0 {
-		fmt.Printf("    %s Memory:    %d°C\n", tempIcon(dev.TempMemC, 95, 105, mode), dev.TempMemC)
+		fmt.Printf("    %s Memory:    %d°C\n", tempIcon(dev.TempMemC, analysis.GPUTempMemWarnC, analysis.GPUTempMemCritC, mode), dev.TempMemC)
 	}
 }
 
@@ -183,7 +183,10 @@ func printGPUPerformance(dev models.GPUDevice, mode output.OutputMode) {
 	if dev.TDPLimitW > 0 {
 		icon := asciiOr("ok", iconOK, mode)
 		tail := ""
-		if dev.Throttling {
+		switch {
+		case analysis.GPUPowerCapNormal(dev):
+			tail = " ← at the hardware maximum"
+		case dev.Throttling:
 			icon = asciiOr("warn", iconWarnSp, mode)
 			tail = " ← throttling"
 		}
@@ -203,12 +206,10 @@ func printGPUPerformance(dev models.GPUDevice, mode output.OutputMode) {
 			vramIcon(dev.MemUsedPct, mode), dev.MemUsedMB, dev.MemTotalMB, dev.MemUsedPct))
 	}
 
+	// High utilization alone is a busy GPU, not a warning (gpuConcerns and
+	// checkGPUDevice agree: BUG-089).
 	if dev.UtilPct > 0 {
-		icon := asciiOr("ok", iconOK, mode)
-		if dev.UtilPct >= 95 {
-			icon = asciiOr("warn", iconWarnSp, mode)
-		}
-		lines = append(lines, fmt.Sprintf("    %s Utilization: %d%%", icon, dev.UtilPct))
+		lines = append(lines, fmt.Sprintf("    %s Utilization: %d%%", asciiOr("ok", iconOK, mode), dev.UtilPct))
 	}
 
 	if dev.PowerDPMLevel != "" {
@@ -258,16 +259,32 @@ func gpuHints(info *models.GPUInfo, steamOS bool, mode output.OutputMode) []stri
 			hints = append(hints,
 				fmt.Sprintf("%s Junction temperature %d°C is implausible — sensor faulted/virtual, thermal health unverified", asciiOr("warn", iconWarnSp, mode), dev.TempJunctionC),
 				"   → reading ignored to avoid a false thermal alarm; check the hwmon sensor")
-		} else if dev.TempJunctionC >= 100 {
+		} else if dev.TempJunctionC >= analysis.GPUTempJunctionCritC {
 			hints = append(hints,
-				fmt.Sprintf("%s Junction temperature %d°C — emergency thermal threshold (100°C)", asciiOr("fail", iconFail, mode), dev.TempJunctionC),
+				fmt.Sprintf("%s Junction temperature %d°C — emergency thermal threshold (%d°C)", asciiOr("fail", iconFail, mode), dev.TempJunctionC, analysis.GPUTempJunctionCritC),
 				"   → Shut down and inspect cooling immediately")
-		} else if dev.TempJunctionC >= 90 {
+		} else if dev.TempJunctionC >= analysis.GPUTempJunctionWarnC {
 			hints = append(hints,
-				fmt.Sprintf("%s Junction temperature %d°C — approaching 90°C threshold", asciiOr("warn", iconWarnSp, mode), dev.TempJunctionC),
+				fmt.Sprintf("%s Junction temperature %d°C — approaching %d°C threshold", asciiOr("warn", iconWarnSp, mode), dev.TempJunctionC, analysis.GPUTempJunctionWarnC),
 				"   → Check thermal paste and fan curve if sustained")
 		}
-		if dev.Throttling {
+		if !analysis.GPUTempPlausible(dev.TempMemC) {
+			hints = append(hints,
+				fmt.Sprintf("%s Memory temperature %d°C is implausible — sensor faulted/virtual, thermal health unverified", asciiOr("warn", iconWarnSp, mode), dev.TempMemC),
+				"   → reading ignored to avoid a false thermal alarm; check the hwmon sensor")
+		} else if dev.TempMemC >= analysis.GPUTempMemCritC {
+			hints = append(hints,
+				fmt.Sprintf("%s Memory temperature %d°C — at or above the %d°C memory limit", asciiOr("fail", iconFail, mode), dev.TempMemC, analysis.GPUTempMemCritC),
+				"   → Check cooling now: memory errors and throttling follow")
+		} else if dev.TempMemC >= analysis.GPUTempMemWarnC {
+			hints = append(hints,
+				fmt.Sprintf("%s Memory temperature %d°C — approaching the %d°C memory limit", asciiOr("warn", iconWarnSp, mode), dev.TempMemC, analysis.GPUTempMemCritC),
+				"   → Check airflow over the card if sustained")
+		}
+		if analysis.GPUPowerCapNormal(dev) {
+			hints = append(hints,
+				fmt.Sprintf("%s GPU at its power limit (%.1fW / %.1fW), the hardware maximum — normal under full load", asciiOr("info", iconInfoSp, mode), dev.TDPCurrentW, dev.TDPLimitW))
+		} else if dev.Throttling {
 			hints = append(hints,
 				fmt.Sprintf("%s TDP throttling — GPU at power limit (%.1fW / %.1fW)", asciiOr("warn", iconWarnSp, mode), dev.TDPCurrentW, dev.TDPLimitW))
 			if steamOS {
@@ -276,13 +293,17 @@ func gpuHints(info *models.GPUInfo, steamOS bool, mode output.OutputMode) []stri
 				hints = append(hints, "   → Raise the power cap or improve cooling if more performance is needed")
 			}
 		}
-		// !IsAPU guard to match checkGPUDevice and gpuSummaryLine: an APU's small
-		// shared-RAM VRAM carveout fills to 90%+ by design, so this is a false-WARN
-		// on a Steam Deck / AMD APU at normal load (the two verdict paths exclude APUs).
-		if dev.VRAMUsedPct >= 90 && !dev.IsAPU {
+		// Same verdict and advice as checkGPUDevice (GPUVRAMLevel skips APUs).
+		if l := analysis.GPUVRAMLevel(dev); l != "" {
+			icon := asciiOr("warn", iconWarnSp, mode)
+			if l == "CRIT" {
+				icon = asciiOr("fail", iconFail, mode)
+			}
+			inspect, fix := analysis.GPUVRAMAdvice(dev)
 			hints = append(hints,
-				fmt.Sprintf("%s VRAM at %.0f%% — high memory pressure", asciiOr("warn", iconWarnSp, mode), dev.VRAMUsedPct),
-				"   → Reduce texture/resolution settings or close GPU-heavy apps")
+				fmt.Sprintf("%s VRAM at %.0f%% — high memory pressure", icon, analysis.GPUVRAMPct(dev)),
+				"   → see who holds it: "+inspect,
+				"   → "+fix)
 		}
 		if dev.PowerDPMLevel == "low" && dev.UtilPct >= 50 {
 			hints = append(hints,
@@ -309,6 +330,9 @@ func printGPUNoDriver(noDriver []models.GPUDetected, mode output.OutputMode) {
 			fmt.Printf("  %s  amdgpu driver not bound to this GPU — temperature/power/VRAM metrics unavailable\n", asciiOr("warn", iconWarnSp, mode))
 		case nd.Vendor == "nvidia" && nvidiaModuleLoaded():
 			fmt.Printf("  %s  nvidia module loaded but no driver bound to this GPU — power/VRAM metrics unavailable\n", asciiOr("warn", iconWarnSp, mode))
+		case analysis.GPUNoDriverNouveau(nd):
+			// nouveau drives the card (a working desktop): only metrics are missing.
+			fmt.Printf("  %s  nouveau driver bound — power/VRAM metrics unavailable\n", asciiOr("info", iconInfoSp, mode))
 		default:
 			fmt.Printf("  %s  proprietary driver not loaded — power/VRAM metrics unavailable\n", asciiOr("warn", iconWarnSp, mode))
 		}
@@ -359,6 +383,8 @@ func gpuConcerns(info *models.GPUInfo) (crits, warns int) {
 	if info.Status == "nvidia-driver-mismatch" || info.Status == "nvidia-smi-failed" {
 		warns++
 	}
+	// A GPU with no driver bound is WARN in both paths; nouveau is not counted.
+	warns += analysis.GPUUnboundCount(*info)
 	for _, dev := range info.Devices {
 		// A temperature only drives a thermal verdict when it's physically plausible
 		// — a garbage hwmon read (thousands of °C) must NOT count as a CRIT (§L/§Q,
@@ -366,19 +392,25 @@ func gpuConcerns(info *models.GPUInfo) (crits, warns int) {
 		// (unverified sensor) below so the summary never falsely reads healthy.
 		plausEdge := analysis.GPUTempPlausible(dev.TempC)
 		plausJunc := analysis.GPUTempPlausible(dev.TempJunctionC)
+		plausMem := analysis.GPUTempPlausible(dev.TempMemC)
 		switch {
 		// APUs carve out a small shared-RAM "VRAM" that fills to 90%+ by design;
 		// skip the memory-pressure tiers for them, matching checkGPU.
-		case dev.Unreadable || (plausEdge && dev.TempC >= 90) || (plausJunc && dev.TempJunctionC >= 100) || (dev.MemUsedPct >= 95 && !dev.IsAPU):
+		case dev.Unreadable || (plausEdge && dev.TempC >= analysis.GPUTempEdgeCritC) ||
+			(plausJunc && dev.TempJunctionC >= analysis.GPUTempJunctionCritC) ||
+			(plausMem && dev.TempMemC >= analysis.GPUTempMemCritC) || analysis.GPUVRAMLevel(dev) == "CRIT":
 			crits++
 		// NOTE: high UtilPct alone is NOT a concern — a GPU at 95–100% util is just
 		// busy (like a CPU under load). checkGPUDevice treats sustained load as an INFO
 		// correlation signal (util≥80 AND power≥80), never a WARN; counting bare util
 		// here made `dsd gpu` falsely report "GPU elevated" on a working GPU while
 		// `dsd health` stayed clean (the #275 sibling-divergence class, BUG-089).
-		case !plausEdge || !plausJunc ||
-			(plausEdge && dev.TempC >= 80) || (plausJunc && dev.TempJunctionC >= 90) || dev.Throttling ||
-			(dev.MemUsedPct >= 85 && !dev.IsAPU) || (dev.VRAMUsedPct >= 90 && !dev.IsAPU) ||
+		case !plausEdge || !plausJunc || !plausMem ||
+			(plausEdge && dev.TempC >= analysis.GPUTempEdgeWarnC) ||
+			(plausJunc && dev.TempJunctionC >= analysis.GPUTempJunctionWarnC) ||
+			(plausMem && dev.TempMemC >= analysis.GPUTempMemWarnC) ||
+			(dev.Throttling && !analysis.GPUPowerCapNormal(dev)) ||
+			analysis.GPUVRAMLevel(dev) == "WARN" ||
 			// DPM at "low" only counts under real load (UtilPct >= 50, matches
 			// checkGPUDevice) — many power profiles legitimately park an idle GPU
 			// at "low", which is correct behavior, not a concern.
@@ -392,6 +424,7 @@ func gpuConcerns(info *models.GPUInfo) (crits, warns int) {
 func gpuSummaryLine(info *models.GPUInfo, timing string, mode output.OutputMode, v render.VerdictInfo) string {
 	crits, warns := gpuConcerns(info)
 	n := len(info.NoDriver)
+	unbound := analysis.GPUUnboundCount(*info)
 	// Every detected device exposed ZERO health metrics (e.g. an older Intel iGPU
 	// with no hwmon temperature — verified live on a MacBookAir4,2 / HD 3000). We
 	// measured nothing, so we must not claim "healthy. Checks passed".
@@ -405,10 +438,15 @@ func gpuSummaryLine(info *models.GPUInfo, timing string, mode output.OutputMode,
 	switch {
 	case crits > 0:
 		return render.StyleCrit.Render(fmt.Sprintf("%s %d GPU issue(s) found%s", asciiOr("fail", iconFail, mode), crits, timing))
-	case warns > 0:
+	case warns > unbound:
 		return render.StyleWarn.Render(fmt.Sprintf("%s GPU elevated%s", asciiOr("warn", iconWarnSp, mode), timing))
+	case unbound > 0 && len(info.Devices) == 0:
+		return render.StyleWarn.Render(fmt.Sprintf("%s %d GPU(s) detected, no driver loaded%s", asciiOr("warn", iconWarnSp, mode), unbound, timing))
+	case unbound > 0:
+		return render.StyleWarn.Render(fmt.Sprintf("%s active GPU healthy — %d GPU(s) without driver%s", asciiOr("warn", iconWarnSp, mode), unbound, timing))
 	case n > 0 && len(info.Devices) == 0:
-		return render.StyleWarn.Render(fmt.Sprintf("%s %d GPU(s) detected, no driver loaded%s", asciiOr("warn", iconWarnSp, mode), n, timing))
+		// Only nouveau-driven GPUs: working, just not measured.
+		return render.StyleInfo.Render(fmt.Sprintf("%s %d GPU(s) on the nouveau driver — no health metrics (install the proprietary driver)%s", asciiOr("info", iconInfoSp, mode), n, timing))
 	case !v.Clean():
 		// A collector error or Unverified insight: never worded as healthy below.
 		return subcommandSummary(v, "GPU", asciiOr("ok", iconOK, mode)+" ", asciiOr("warn", iconWarnSp, mode), timing)
@@ -419,7 +457,7 @@ func gpuSummaryLine(info *models.GPUInfo, timing string, mode output.OutputMode,
 		// readable one(s) mask the unmeasured device with a plain "Checks passed".
 		return render.StyleInfo.Render(fmt.Sprintf("%s GPU(s) healthy, but %d exposed no health metrics (not verified)%s", asciiOr("info", iconInfoSp, mode), metriclessCount, timing))
 	case n > 0:
-		return render.StyleWarn.Render(fmt.Sprintf("%s active GPU healthy — %d GPU(s) without driver%s", asciiOr("ok", iconOK, mode), n, timing))
+		return render.StyleInfo.Render(fmt.Sprintf("%s active GPU healthy — %d GPU(s) on the nouveau driver, not measured%s", asciiOr("info", iconInfoSp, mode), n, timing))
 	default:
 		return subcommandSummary(v, "GPU", asciiOr("ok", iconOK, mode)+" ", asciiOr("warn", iconWarnSp, mode), timing)
 	}

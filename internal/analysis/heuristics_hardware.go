@@ -212,16 +212,7 @@ func checkGPU(gpu models.GPUInfo) []models.Insight {
 
 	// NVIDIA detected but driver/nvidia-smi not available
 	if gpu.Status == "nvidia-no-driver" {
-		out = append(out, insight("INFO", corrCatGPU,
-			"NVIDIA GPU detected — install driver for GPU health monitoring",
-			[]string{
-				"to fix (Ubuntu):        ubuntu-drivers install   (or apt-get install nvidia-driver-<version>)",
-				"to fix (Debian):        apt-get install nvidia-driver",
-				"to fix (RHEL/Fedora):   dnf install akmod-nvidia  (RPM Fusion required)",
-				"to inspect: lspci | grep -i nvidia",
-				"note: reboot required after driver install",
-			},
-		))
+		out = append(out, checkNvidiaNoDriver(gpu.NoDriver)...)
 	}
 
 	out = append(out, checkAMDNoDriver(gpu.NoDriver)...)
@@ -237,9 +228,57 @@ func checkGPU(gpu models.GPUInfo) []models.Insight {
 	return out
 }
 
+// nvidiaDriverHints are the install hints shared by the NVIDIA no-driver and
+// nouveau findings.
+func nvidiaDriverHints() []string {
+	return []string{
+		"to fix (Ubuntu):        ubuntu-drivers install   (or apt-get install nvidia-driver-<version>)",
+		"to fix (Debian):        apt-get install nvidia-driver",
+		"to fix (RHEL/Fedora):   dnf install akmod-nvidia  (RPM Fusion required)",
+		"to inspect: lspci | grep -i nvidia",
+		"note: reboot required after driver install",
+	}
+}
+
+// checkNvidiaNoDriver reports NVIDIA GPUs that nvidia-smi cannot read. A GPU
+// with no driver bound (or bound to a stub) is WARN, the same as `dsd gpu`
+// shows it: the card is unusable and unmonitored. A GPU that nouveau drives
+// works (a desktop on the open driver), so it stays INFO: only the metrics are
+// missing.
+func checkNvidiaNoDriver(noDriver []models.GPUDetected) []models.Insight {
+	var unbound []string
+	nvidia, nouveau := 0, 0
+	for _, nd := range noDriver {
+		if nd.Vendor != "nvidia" {
+			continue
+		}
+		nvidia++
+		if GPUNoDriverNouveau(nd) {
+			nouveau++
+			continue
+		}
+		unbound = append(unbound, nd.PCIAddr)
+	}
+	var out []models.Insight
+	if len(unbound) > 0 || nvidia == 0 {
+		msg := "NVIDIA GPU detected with no driver bound — GPU unusable and health not monitored"
+		if len(unbound) > 0 {
+			msg = fmt.Sprintf("%d NVIDIA GPU(s) detected with no driver bound (%s) — GPU unusable and health not monitored",
+				len(unbound), strings.Join(unbound, ", "))
+		}
+		out = append(out, insight("WARN", corrCatGPU, msg, nvidiaDriverHints()))
+	}
+	if nouveau > 0 {
+		out = append(out, insight("INFO", corrCatGPU,
+			"NVIDIA GPU driven by nouveau — install the proprietary driver for GPU health monitoring",
+			nvidiaDriverHints()))
+	}
+	return out
+}
+
 // checkAMDNoDriver reports AMD GPUs found on the PCI bus with no amdgpu driver
-// bound. Same severity as the NVIDIA no-driver case: no metrics can be read, so
-// the GPU check must not read as OK, but the host itself is not degraded.
+// bound. WARN, the same as `dsd gpu` shows it: the GPU is unusable and no
+// metrics can be read (vfio-pci passthrough is never listed).
 func checkAMDNoDriver(noDriver []models.GPUDetected) []models.Insight {
 	var addrs []string
 	for _, nd := range noDriver {
@@ -250,8 +289,8 @@ func checkAMDNoDriver(noDriver []models.GPUDetected) []models.Insight {
 	if len(addrs) == 0 {
 		return nil
 	}
-	return []models.Insight{insight("INFO", corrCatGPU,
-		fmt.Sprintf("%d AMD GPU(s) detected with no amdgpu driver bound (%s) — GPU health not monitored",
+	return []models.Insight{insight("WARN", corrCatGPU,
+		fmt.Sprintf("%d AMD GPU(s) detected with no amdgpu driver bound (%s) — GPU unusable and health not monitored",
 			len(addrs), strings.Join(addrs, ", ")),
 		[]string{
 			"to inspect: lsmod | grep amdgpu   (loaded but not bound: dmesg | grep -i amdgpu)",
@@ -266,7 +305,7 @@ func checkAMDNoDriver(noDriver []models.GPUDetected) []models.Insight {
 // power/clock all stay 0 — and must not be summarized as healthy. Shared by
 // checkGPUDevice (dsd health) and the `dsd gpu` summary so the two cannot drift.
 func GPUDeviceHasMetrics(d models.GPUDevice) bool {
-	return d.TempC > 0 || d.TempJunctionC > 0 || d.PowerDrawW > 0 ||
+	return d.TempC > 0 || d.TempJunctionC > 0 || d.TempMemC > 0 || d.PowerDrawW > 0 ||
 		d.UtilPct > 0 || d.MemTotalMB > 0 || d.ClockMHz > 0 || d.TDPLimitW > 0
 }
 
@@ -327,12 +366,12 @@ func checkGPUDevice(dev models.GPUDevice, prefix string, steamOS bool) []models.
 			fmt.Sprintf("%s reported an implausible temperature (%d°C) — thermal health unverified, reading rejected", prefix, dev.TempC),
 			[]string{"to inspect: cat /sys/class/drm/card*/device/hwmon/hwmon*/temp1_input", "note: out-of-range value (faulted/virtual sensor) — ignored to avoid a false thermal-throttling alarm"},
 		))
-	} else if dev.TempC >= 90 {
+	} else if dev.TempC >= GPUTempEdgeCritC {
 		out = append(out, insight("CRIT", corrCatGPU,
 			fmt.Sprintf("%s temperature %d°C — thermal throttling likely", prefix, dev.TempC),
 			[]string{"to inspect: nvidia-smi", "to inspect: check cooling and airflow"},
 		))
-	} else if dev.TempC >= 80 {
+	} else if dev.TempC >= GPUTempEdgeWarnC {
 		out = append(out, insight("WARN", corrCatGPU,
 			fmt.Sprintf("%s temperature %d°C — elevated", prefix, dev.TempC),
 			[]string{"to inspect: nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader"},
@@ -346,26 +385,17 @@ func checkGPUDevice(dev models.GPUDevice, prefix string, steamOS bool) []models.
 			[]string{"to inspect: nvidia-smi -q -d ECC", "to apply: reboot (or reset the GPU with no workloads running)"},
 		))
 	}
-	// Junction (hotspot/die) temperature — runs hotter than edge; its own thresholds.
-	// Same plausibility gate as the edge sensor.
-	if !GPUTempPlausible(dev.TempJunctionC) {
-		out = append(out, unverifiedInsight(models.ReasonParse, "WARN", corrCatGPU,
-			fmt.Sprintf("%s reported an implausible junction temperature (%d°C) — thermal health unverified, reading rejected", prefix, dev.TempJunctionC),
-			[]string{"to inspect: cat /sys/class/drm/card*/device/hwmon/hwmon*/temp2_input", "note: out-of-range value (faulted/virtual sensor) — ignored to avoid a false thermal alarm"},
+	out = append(out, gpuJunctionMemTempInsights(dev, prefix)...)
+	// TDP throttling — GPU pinned at its power cap. At a cap that is already
+	// the hardware maximum, with every temperature normal, this is a healthy
+	// card under full load: INFO, and no advice to raise a cap that cannot go
+	// higher.
+	if GPUPowerCapNormal(dev) {
+		out = append(out, insight("INFO", corrCatGPU,
+			fmt.Sprintf("%s at its power limit (%.1fW / %.1fW), which is the hardware maximum — normal under full load", prefix, dev.TDPCurrentW, dev.TDPLimitW),
+			nil,
 		))
-	} else if dev.TempJunctionC >= 100 {
-		out = append(out, insight("CRIT", corrCatGPU,
-			fmt.Sprintf("%s junction temperature %d°C — emergency thermal threshold", prefix, dev.TempJunctionC),
-			[]string{"to inspect: cat /sys/class/drm/card*/device/hwmon/hwmon*/temp2_input", "shut down and check cooling immediately"},
-		))
-	} else if dev.TempJunctionC >= 90 {
-		out = append(out, insight("WARN", corrCatGPU,
-			fmt.Sprintf("%s junction temperature %d°C — approaching thermal limit", prefix, dev.TempJunctionC),
-			[]string{"to inspect: check thermal paste and fan curve if sustained"},
-		))
-	}
-	// TDP throttling — GPU pinned at its power cap.
-	if dev.Throttling {
+	} else if dev.Throttling {
 		hint := "to inspect: raise the power cap or improve cooling if more performance is needed"
 		if steamOS {
 			hint = "to fix: on Steam Deck, increase the TDP limit in Performance settings when plugged in"
@@ -375,15 +405,15 @@ func checkGPUDevice(dev models.GPUDevice, prefix string, steamOS bool) []models.
 			[]string{hint},
 		))
 	}
-	// VRAM pressure (GB-based field, complements the MB-based check below).
-	// Skip APUs: their "VRAM" is a small shared-RAM carveout that fills to 90%+
-	// under any GPU load by design — a high % there is normal, not pressure.
-	// Genuine memory exhaustion on an APU surfaces via system-RAM checks.
-	if dev.VRAMUsedPct >= 90 && !dev.IsAPU {
-		out = append(out, insight("WARN", corrCatGPU,
-			fmt.Sprintf("%s VRAM at %.0f%% — high memory pressure", prefix, dev.VRAMUsedPct),
-			[]string{"to inspect: reduce texture/resolution settings or close GPU-heavy apps"},
-		))
+	// VRAM pressure: one finding at the higher severity (GPUVRAMLevel skips
+	// APUs), with the vendor's own tool and advice that fits the card class.
+	if l := GPUVRAMLevel(dev); l != "" {
+		msg := fmt.Sprintf("%s %s %.0f%% — high memory pressure", prefix, gpuVRAMMarker, GPUVRAMPct(dev))
+		if dev.MemTotalMB > 0 {
+			msg = fmt.Sprintf("%s %s %.0f%% (%d/%d MB) — high memory pressure", prefix, gpuVRAMMarker, GPUVRAMPct(dev), dev.MemUsedMB, dev.MemTotalMB)
+		}
+		inspect, fix := GPUVRAMAdvice(dev)
+		out = append(out, insight(l, corrCatGPU, msg, []string{"to inspect: " + inspect, "to fix: " + fix}))
 	}
 	// DPM stuck low (deep-only field) — performance capped after failed power
 	// management. Gated on UtilPct: many power profiles (laptop battery-saver,
@@ -397,19 +427,57 @@ func checkGPUDevice(dev models.GPUDevice, prefix string, steamOS bool) []models.
 			[]string{"to fix: echo auto > /sys/class/drm/card*/device/power_dpm_force_performance_level"},
 		))
 	}
-	if l := levelPct(dev.MemUsedPct, 85, 95); l != "" && !dev.IsAPU {
-		out = append(out, insight(l, corrCatGPU,
-			fmt.Sprintf("%s VRAM usage at %.0f%% (%d/%d MB)", prefix, dev.MemUsedPct, dev.MemUsedMB, dev.MemTotalMB),
-			[]string{"to inspect: nvidia-smi --query-gpu=memory.used,memory.total --format=csv"},
-		))
-	}
 	// Sustained compute load — INFO signal for correlation engine.
 	// Not a fault on its own, but provides context when combined with
 	// thermal or memory pressure signals.
 	if UtilPctPlausible(dev.UtilPct) && dev.UtilPct >= 80 && dev.PowerDrawW >= 80 {
 		out = append(out, insight("INFO", corrCatGPU,
-			fmt.Sprintf("%s sustained compute load — util %d%%, %.0fW", prefix, dev.UtilPct, dev.PowerDrawW),
+			fmt.Sprintf("%s %s — util %d%%, %.0fW", prefix, gpuLoadMarker, dev.UtilPct, dev.PowerDrawW),
 			nil,
+		))
+	}
+	return out
+}
+
+// gpuJunctionMemTempInsights scores the junction (hotspot/die) and memory
+// (HBM/GDDR) temperatures, each with its own thresholds and the plausibility
+// gate. Split from checkGPUDevice for length only.
+func gpuJunctionMemTempInsights(dev models.GPUDevice, prefix string) []models.Insight {
+	var out []models.Insight
+	// Junction (hotspot/die) temperature — runs hotter than edge; its own thresholds.
+	// Same plausibility gate as the edge sensor.
+	if !GPUTempPlausible(dev.TempJunctionC) {
+		out = append(out, unverifiedInsight(models.ReasonParse, "WARN", corrCatGPU,
+			fmt.Sprintf("%s reported an implausible junction temperature (%d°C) — thermal health unverified, reading rejected", prefix, dev.TempJunctionC),
+			[]string{"to inspect: cat /sys/class/drm/card*/device/hwmon/hwmon*/temp2_input", "note: out-of-range value (faulted/virtual sensor) — ignored to avoid a false thermal alarm"},
+		))
+	} else if dev.TempJunctionC >= GPUTempJunctionCritC {
+		out = append(out, insight("CRIT", corrCatGPU,
+			fmt.Sprintf("%s junction temperature %d°C — emergency thermal threshold", prefix, dev.TempJunctionC),
+			[]string{"to inspect: cat /sys/class/drm/card*/device/hwmon/hwmon*/temp2_input", "shut down and check cooling immediately"},
+		))
+	} else if dev.TempJunctionC >= GPUTempJunctionWarnC {
+		out = append(out, insight("WARN", corrCatGPU,
+			fmt.Sprintf("%s junction temperature %d°C — approaching thermal limit", prefix, dev.TempJunctionC),
+			[]string{"to inspect: check thermal paste and fan curve if sustained"},
+		))
+	}
+	// Memory (HBM/GDDR) temperature — rated hotter than the die; its own
+	// thresholds and the same plausibility gate.
+	if !GPUTempPlausible(dev.TempMemC) {
+		out = append(out, unverifiedInsight(models.ReasonParse, "WARN", corrCatGPU,
+			fmt.Sprintf("%s reported an implausible memory temperature (%d°C) — thermal health unverified, reading rejected", prefix, dev.TempMemC),
+			[]string{"to inspect: cat /sys/class/drm/card*/device/hwmon/hwmon*/temp3_input", "note: out-of-range value (faulted/virtual sensor) — ignored to avoid a false thermal alarm"},
+		))
+	} else if dev.TempMemC >= GPUTempMemCritC {
+		out = append(out, insight("CRIT", corrCatGPU,
+			fmt.Sprintf("%s memory temperature %d°C — at or above the %d°C memory limit", prefix, dev.TempMemC, GPUTempMemCritC),
+			[]string{"to inspect: cat /sys/class/drm/card*/device/hwmon/hwmon*/temp3_input", "check cooling now: memory errors and throttling follow"},
+		))
+	} else if dev.TempMemC >= GPUTempMemWarnC {
+		out = append(out, insight("WARN", corrCatGPU,
+			fmt.Sprintf("%s memory temperature %d°C — approaching the %d°C memory limit", prefix, dev.TempMemC, GPUTempMemCritC),
+			[]string{"to inspect: check airflow over the card if sustained"},
 		))
 	}
 	return out

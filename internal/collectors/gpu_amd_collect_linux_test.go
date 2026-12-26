@@ -57,7 +57,7 @@ func TestGPUCollector_Collect_AMDNoDriver(t *testing.T) {
 	if len(info.Devices) != 0 || info.Status != "" {
 		t.Errorf("Devices=%+v Status=%q, want none", info.Devices, info.Status)
 	}
-	if len(info.NoDriver) != 1 || info.NoDriver[0] != (models.GPUDetected{Name: "AMD GPU (74B5)", Vendor: "amd", PCIAddr: "0000:83:00.0"}) {
+	if len(info.NoDriver) != 1 || info.NoDriver[0] != (models.GPUDetected{Name: "AMD Instinct MI300X VF", Vendor: "amd", PCIAddr: "0000:83:00.0"}) {
 		t.Errorf("NoDriver = %+v, want the MI300X", info.NoDriver)
 	}
 }

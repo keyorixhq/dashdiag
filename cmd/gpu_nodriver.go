@@ -1,13 +1,24 @@
 package cmd
 
-import "os"
+import (
+	"github.com/keyorixhq/dashdiag/internal/collectors"
+	"github.com/keyorixhq/dashdiag/internal/source"
+)
+
+// kernelModuleLoaded reports /sys/module/<name> present, read through the
+// active source so `dsd capture --raw` records it and `dsd replay` answers for
+// the captured host, not the replaying one. A probe: a bundle from before this
+// read does not count the miss as a gap.
+func kernelModuleLoaded(name string) bool {
+	_, err := source.StatProbe(collectors.ActiveSource(), "/sys/module/"+name)
+	return err == nil
+}
 
 // nvidiaModuleLoaded reports whether the nvidia kernel module is loaded at all.
 // A GPU with no bound driver while the module IS loaded means the module
 // refused the device (probe failed), not that no driver is installed.
 func nvidiaModuleLoaded() bool {
-	_, err := os.Stat("/sys/module/nvidia")
-	return err == nil
+	return kernelModuleLoaded("nvidia")
 }
 
 // nvidiaNoDriverHint returns the arrow lines shown under a NVIDIA GPU that has
@@ -34,8 +45,7 @@ func nvidiaNoDriverHint(distroID string, moduleLoaded bool) []string {
 
 // amdgpuModuleLoaded reports whether the amdgpu kernel module is loaded.
 func amdgpuModuleLoaded() bool {
-	_, err := os.Stat("/sys/module/amdgpu")
-	return err == nil
+	return kernelModuleLoaded("amdgpu")
 }
 
 // amdNoDriverHint returns the arrow lines shown under an AMD GPU that has no

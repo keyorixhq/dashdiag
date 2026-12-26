@@ -70,17 +70,17 @@ func TestCheckGPUDevice_VRAMPressureSkippedOnAPU(t *testing.T) {
 	t.Parallel()
 	dev := models.GPUDevice{TempC: 50, VRAMUsedPct: 95, IsAPU: true}
 	out := checkGPUDevice(dev, "GPU0", false)
-	if hasInsightMsg(out, "WARN", "VRAM at") {
+	if hasInsightMsg(out, "WARN", "VRAM usage") || hasInsightMsg(out, "CRIT", "VRAM usage") {
 		t.Errorf("an APU's shared-RAM VRAM must not fire the VRAM-pressure WARN, got %+v", out)
 	}
 }
 
 func TestCheckGPUDevice_VRAMPressureDiscreteGPU(t *testing.T) {
 	t.Parallel()
-	dev := models.GPUDevice{TempC: 50, VRAMUsedPct: 95, IsAPU: false}
+	dev := models.GPUDevice{TempC: 50, VRAMUsedPct: 92, IsAPU: false}
 	out := checkGPUDevice(dev, "GPU0", false)
-	if !hasInsightMsg(out, "WARN", "VRAM at 95%") {
-		t.Errorf("a discrete GPU at 95%% VRAM must WARN, got %+v", out)
+	if !hasInsightMsg(out, "WARN", "VRAM usage at 92%") {
+		t.Errorf("a discrete GPU at 92%% VRAM must WARN, got %+v", out)
 	}
 }
 
@@ -176,8 +176,8 @@ func TestCheckGPU_NvidiaNoDriver(t *testing.T) {
 	t.Parallel()
 	gpu := models.GPUInfo{Status: "nvidia-no-driver"}
 	out := checkGPU(gpu)
-	if !hasInsightMsg(out, "INFO", "install driver for GPU health monitoring") {
-		t.Errorf("nvidia-no-driver status must INFO, got %+v", out)
+	if !hasInsightMsg(out, "WARN", "no driver bound") {
+		t.Errorf("nvidia-no-driver status must WARN, got %+v", out)
 	}
 }
 

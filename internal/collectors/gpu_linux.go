@@ -659,10 +659,11 @@ func amdGPUName(devPath string) string {
 	uevent := readSysfsStr(devPath + gpuUeventFile)
 	for _, line := range strings.Split(uevent, "\n") {
 		if strings.HasPrefix(line, gpuPCIIDPrefix) {
-			// Format: "PCI_ID=1002:687F" → show as "AMD GPU (687F)"
+			// Format: "PCI_ID=1002:74B5" → "AMD Instinct MI300X VF" for a
+			// known Instinct ID, else "AMD GPU (74B5)".
 			parts := strings.SplitN(strings.TrimPrefix(line, gpuPCIIDPrefix), ":", 2)
 			if len(parts) == 2 {
-				return "AMD GPU (" + parts[1] + ")"
+				return amdPCIName(parts[1])
 			}
 		}
 	}
@@ -826,7 +827,7 @@ func detectAMDPCIWithoutDriver() []models.GPUDetected {
 				driverName = strings.TrimSpace(strings.TrimPrefix(line, "DRIVER="))
 			case strings.HasPrefix(line, gpuPCIIDPrefix):
 				if parts := strings.SplitN(strings.TrimPrefix(line, gpuPCIIDPrefix), ":", 2); len(parts) == 2 {
-					name = "AMD GPU (" + strings.TrimSpace(parts[1]) + ")"
+					name = amdPCIName(parts[1])
 				}
 			}
 		}
@@ -848,11 +849,6 @@ func detectAMDPCIWithoutDriver() []models.GPUDetected {
 
 // isAMDGPUClass reports whether a PCI class code ("0x120000") is a GPU class:
 // display controller 0x03xxxx or processing accelerator 0x1200xx.
-func isAMDGPUClass(class string) bool {
-	c := strings.ToLower(strings.TrimPrefix(strings.ToLower(class), "0x"))
-	return len(c) == 6 && (strings.HasPrefix(c, "03") || strings.HasPrefix(c, "1200"))
-}
-
 // probeSysfsStr reads a small sysfs attribute through source.ReadFileProbe,
 // trimmed; "" on any error. Used where a replayed bundle may predate the read.
 func probeSysfsStr(src source.Source, path string) string {

@@ -299,6 +299,20 @@ does not change the code. `dsd cis` has no CRIT level: a failed or unverified
 control is `1`. `dsd replay` keeps exit `0`: it re-displays a recorded run and
 does not produce a verdict of its own.
 
+**GPU verdicts (DD-AMD-2, behaviour change).** `dsd health` and `dsd gpu` give the
+same GPU verdict, and the exit code follows it:
+
+| Situation | Before | Now |
+|-----------|--------|-----|
+| NVIDIA or AMD GPU on the PCI bus with no driver bound (not vfio, not nouveau) | `dsd health` INFO, exit `0` (`dsd gpu` already warned) | WARN in both, exit `1` |
+| NVIDIA GPU driven by nouveau | `dsd gpu` warn-styled line, exit `0` | INFO in both, exit `0` |
+| GPU at its power cap where the cap is the hardware maximum (`power1_cap` = `power1_cap_max`) and every temperature is below WARN | WARN "TDP throttling", exit `1` | INFO, exit `0` |
+| GPU memory (HBM/GDDR) temperature at or above 95 °C / 105 °C, or implausible | not scored | WARN / CRIT / unverified WARN, exit `1` / `2` / `1` |
+
+A power cap below the hardware maximum, a hot sensor or an unknown maximum keeps the
+WARN. VRAM pressure is now one finding (WARN from 85 %, CRIT from 95 %) instead of
+two; the verdict level is unchanged.
+
 ### 5. The `--blob` / `decode` round-trip
 
 `dsd health --blob` emits a gzip+base64 report block; `dsd decode` reads it back.
@@ -336,6 +350,13 @@ and the rest) are useful and we try not to churn them, but they are not bound by
 consider promoting it.
 
 The single designated platform API surface is **`dsd health --json`**.
+
+**GPU device JSON (DD-AMD-2, behaviour change).** In `dsd gpu --json` and the
+`gpu` check's `raw`, a device's `temp_c` (edge temperature) is now omitted when it
+was not measured, for every vendor, instead of reading `0`. AMD Instinct parts
+have no edge sensor (only `temp_junction_c` and `temp_mem_c`), and a `0` there
+read as a real 0 °C. A consumer should treat a missing `temp_c` as "no edge
+reading". `schema/dsd-output.json` is unchanged: it leaves `raw` unconstrained.
 
 ### Hidden / experimental flags
 
