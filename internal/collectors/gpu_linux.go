@@ -814,14 +814,14 @@ func detectAMDPCIWithoutDriver() []models.GPUDetected {
 	}
 	var found []models.GPUDetected
 	for _, d := range capDirEntries(devs) {
-		if !strings.EqualFold(probeSysfsStr(src, d+"/vendor"), "0x1002") {
+		if !strings.EqualFold(probeAttr(src, d+"/vendor"), "0x1002") {
 			continue
 		}
-		if !isAMDGPUClass(probeSysfsStr(src, d+"/class")) {
+		if !isGPUPCIClass(probeAttr(src, d+"/class")) {
 			continue
 		}
 		driverName, name := "", "AMD GPU"
-		for _, line := range strings.Split(probeSysfsStr(src, d+gpuUeventFile), "\n") {
+		for _, line := range strings.Split(probeAttr(src, d+gpuUeventFile), "\n") {
 			switch {
 			case strings.HasPrefix(line, "DRIVER="):
 				driverName = strings.TrimSpace(strings.TrimPrefix(line, "DRIVER="))
@@ -845,18 +845,6 @@ func detectAMDPCIWithoutDriver() []models.GPUDetected {
 		})
 	}
 	return found
-}
-
-// isAMDGPUClass reports whether a PCI class code ("0x120000") is a GPU class:
-// display controller 0x03xxxx or processing accelerator 0x1200xx.
-// probeSysfsStr reads a small sysfs attribute through source.ReadFileProbe,
-// trimmed; "" on any error. Used where a replayed bundle may predate the read.
-func probeSysfsStr(src source.Source, path string) string {
-	b, err := source.ReadFileProbe(src, path)
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(capFileBytes(b)))
 }
 
 // applyNvidiaECC records each NVIDIA GPU's current and pending ECC mode. Best
