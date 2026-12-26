@@ -45,7 +45,7 @@ func TestDetectAMDPCIWithoutDriver_OnlyUnboundGPUs(t *testing.T) {
 	})
 	got := detectAMDPCIWithoutDriver()
 	want := []models.GPUDetected{
-		{Name: "AMD GPU (74B5)", Vendor: "amd", PCIAddr: "0000:83:00.0"},
+		{Name: "AMD Instinct MI300X VF", Vendor: "amd", PCIAddr: "0000:83:00.0"},
 		{Name: "AMD GPU (73BF)", Vendor: "amd", PCIAddr: "0000:03:00.0"},
 	}
 	if len(got) != len(want) {
@@ -63,7 +63,7 @@ func TestDetectAMDPCIWithoutDriver_OtherDriverAnnotated(t *testing.T) {
 		seedPCI(b, pciFn{"0000:83:00.0", "0x1002", "0x120000", "DRIVER=pci-stub\nPCI_ID=1002:74B5\n"})
 	})
 	got := detectAMDPCIWithoutDriver()
-	if len(got) != 1 || got[0].Name != "AMD GPU (74B5) [pci-stub]" {
+	if len(got) != 1 || got[0].Name != "AMD Instinct MI300X VF [pci-stub]" {
 		t.Fatalf("got %+v, want one entry annotated [pci-stub]", got)
 	}
 }

@@ -929,3 +929,16 @@ func TestCollectIntelGPUs_GlobError(t *testing.T) {
 		t.Errorf("expected nil devices when glob returns error, got %v", got)
 	}
 }
+
+// TestAmdGPUName_InstinctFromPCIID: DD-AMD-2 item 9, a bound MI300X VF reads by
+// its product name, not "AMD GPU (74B5)".
+func TestAmdGPUName_InstinctFromPCIID(t *testing.T) {
+	withFixtureSource(t, func(b *source.Bundle) {
+		b.PutGlob("/x/hwmon/hwmon*/name", []string{"/x/hwmon/hwmon0/name"})
+		b.PutFile("/x/hwmon/hwmon0/name", []byte("amdgpu\n"))
+		b.PutFile("/x/uevent", []byte("DRIVER=amdgpu\nPCI_ID=1002:74B5\n"))
+	})
+	if n := amdGPUName("/x"); n != "AMD Instinct MI300X VF" {
+		t.Errorf("got %q", n)
+	}
+}
