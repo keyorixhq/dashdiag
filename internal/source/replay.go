@@ -31,10 +31,17 @@ func (rp *Replay) Gaps() int { return int(rp.gaps.Load()) }
 // NewReplay returns a Replay backed by b.
 func NewReplay(b *Bundle) *Replay { return &Replay{b: b} }
 
-func (rp *Replay) ReadFile(path string) ([]byte, error) {
+func (rp *Replay) ReadFile(path string) ([]byte, error) { return rp.readFile(path, true) }
+
+// readFile is ReadFile; count says whether a miss is a recording gap.
+func (rp *Replay) readFile(path string, count bool) ([]byte, error) {
 	rec, ok := rp.b.getFile(path)
 	if !ok {
-		return nil, rp.gap(fmt.Errorf("%w: ReadFile %s", ErrNotRecorded, path))
+		err := fmt.Errorf("%w: ReadFile %s", ErrNotRecorded, path)
+		if count {
+			_ = rp.gap(err)
+		}
+		return nil, err
 	}
 	if rec.notExist {
 		// Replay absence as a real os.ErrNotExist so collector code that checks
@@ -52,10 +59,17 @@ func (rp *Replay) ReadFile(path string) ([]byte, error) {
 	return append([]byte(nil), rec.data...), nil
 }
 
-func (rp *Replay) Glob(pattern string) ([]string, error) {
+func (rp *Replay) Glob(pattern string) ([]string, error) { return rp.glob(pattern, true) }
+
+// glob is Glob; count says whether a miss is a recording gap.
+func (rp *Replay) glob(pattern string, count bool) ([]string, error) {
 	m, ok := rp.b.getGlob(pattern)
 	if !ok {
-		return nil, rp.gap(fmt.Errorf("%w: Glob %s", ErrNotRecorded, pattern))
+		err := fmt.Errorf("%w: Glob %s", ErrNotRecorded, pattern)
+		if count {
+			_ = rp.gap(err)
+		}
+		return nil, err
 	}
 	return append([]string(nil), m...), nil
 }
@@ -193,4 +207,23 @@ func StatProbe(src Source, path string) (FileMeta, error) {
 		return rp.stat(path, false)
 	}
 	return src.Stat(path)
+}
+
+// GlobProbe is src.Glob for a read that bundles captured before it existed
+// never recorded (a new or widened sysfs pattern): a Replay does not count the
+// miss as a recording gap, so the caller can fall back to what an older
+// bundle did record instead of marking its collector "not recorded".
+func GlobProbe(src Source, pattern string) ([]string, error) {
+	if rp, ok := src.(*Replay); ok {
+		return rp.glob(pattern, false)
+	}
+	return src.Glob(pattern)
+}
+
+// ReadFileProbe is src.ReadFile with the same gap rule as GlobProbe.
+func ReadFileProbe(src Source, path string) ([]byte, error) {
+	if rp, ok := src.(*Replay); ok {
+		return rp.readFile(path, false)
+	}
+	return src.ReadFile(path)
 }

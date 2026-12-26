@@ -297,12 +297,34 @@ func TestOsPretty_NoPrettyNameLineFallsBack(t *testing.T) {
 // branch via a recorded glob match.
 func TestDetectGPUPresence_CardsFound(t *testing.T) {
 	b := source.NewBundle()
-	b.PutGlob("/sys/class/drm/card[0-9]", []string{"/sys/class/drm/card0"})
+	b.PutGlob("/sys/class/drm/card*", []string{"/sys/class/drm/card0"})
 	prev := collectors.SetSource(source.NewReplay(b))
 	defer collectors.SetSource(prev)
 
 	if !detectGPUPresence() {
 		t.Error("a recorded glob match should report GPU presence")
+	}
+}
+
+// TestDetectGPUPresence_CardNumbers: a card numbered 10 or above counts (the
+// single-digit pattern missed it), a connector alone does not.
+func TestDetectGPUPresence_CardNumbers(t *testing.T) {
+	for _, c := range []struct {
+		matches []string
+		want    bool
+	}{
+		{[]string{"/sys/class/drm/card12"}, true},
+		{[]string{"/sys/class/drm/card0-Virtual-1"}, false},
+		{nil, false},
+	} {
+		b := source.NewBundle()
+		b.PutGlob("/sys/class/drm/card*", c.matches)
+		prev := collectors.SetSource(source.NewReplay(b))
+		got := detectGPUPresence()
+		collectors.SetSource(prev)
+		if got != c.want {
+			t.Errorf("matches %v: detectGPUPresence = %v, want %v", c.matches, got, c.want)
+		}
 	}
 }
 

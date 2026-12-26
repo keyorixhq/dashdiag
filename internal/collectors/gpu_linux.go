@@ -4,24 +4,30 @@ package collectors
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/keyorixhq/dashdiag/internal/models"
+	"github.com/keyorixhq/dashdiag/internal/source"
 )
 
 const (
 	gpuPCIIDPrefix  = "PCI_ID="
 	gpuDriverNvidia = "nvidia"
 	gpuNotAvailable = "[N/A]"
-	gpuDRMCardGlob  = "/sys/class/drm/card[0-9]"
-	gpuDeviceDir    = "/device"
-	gpuDriverAMD    = "amdgpu"
-	gpuUeventFile   = "/uevent"
+	gpuDRMCardGlob  = "/sys/class/drm/card*"
+	// gpuDRMCardGlobLegacy is the pattern bundles captured before
+	// gpuDRMCardGlob recorded; it misses card10 and above (see drmCards).
+	gpuDRMCardGlobLegacy = "/sys/class/drm/card[0-9]"
+	gpuDeviceDir         = "/device"
+	gpuDriverAMD         = "amdgpu"
+	gpuUeventFile        = "/uevent"
 )
 
 // GPUCollector reads GPU health.
@@ -82,6 +88,9 @@ func (c *GPUCollector) Collect(ctx context.Context) (interface{}, error) {
 	} else {
 		classifyNvidiaFailure(smiCtx, info, nvidiaPresent)
 	}
+	// After the NVIDIA classification, so its "%d NVIDIA GPU(s)" reason counts
+	// only NVIDIA entries.
+	info.NoDriver = append(info.NoDriver, detectAMDPCIWithoutDriver()...)
 
 	// Mesa version is system-wide — detect once and apply to AMD/Intel devices.
 	mesa := detectMesaVersion(ctx)
@@ -288,11 +297,52 @@ func parseNvidiaSMILine(line string) (models.GPUDevice, string, error) {
 	return dev, driverVer, nil
 }
 
+// drmCards returns the /sys/class/drm/cardN nodes in card-number order (card2
+// before card10), without connectors (card0-DP-1). amdgpu gives every Instinct
+// GPU several card numbers (the GPU plus one per XCP partition), so an 8-GPU
+// node reaches card64: the single-digit pattern used before missed most GPUs.
+// XCP nodes have no device/vendor file, so the vendor checks of the callers
+// skip them.
+//
+// A bundle captured before the widened pattern recorded only the single-digit
+// listing: replay serves that one instead (a miss there is a real gap).
+func drmCards() []string {
+	cards, err := source.GlobProbe(curSource(), gpuDRMCardGlob)
+	if errors.Is(err, source.ErrNotRecorded) {
+		cards, err = glob(gpuDRMCardGlobLegacy)
+	}
+	if err != nil {
+		return nil
+	}
+	out := make([]string, 0, len(cards))
+	for _, c := range capDirEntries(cards) {
+		if isDRMCardName(filepath.Base(c)) {
+			out = append(out, c)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return cardIndex(out[i]) < cardIndex(out[j]) })
+	return out
+}
+
+// isDRMCardName reports whether name is a card node ("card12"), not a
+// connector ("card0-Virtual-1") or anything else under /sys/class/drm.
+func isDRMCardName(name string) bool {
+	n, ok := strings.CutPrefix(name, "card")
+	if !ok || n == "" {
+		return false
+	}
+	for _, r := range n {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 // hasNvidiaCard returns true when an NVIDIA GPU is present in the system
 // via /sys/class/drm sysfs — works even without the proprietary driver loaded.
 func hasNvidiaCard() bool {
-	cards, _ := glob(gpuDRMCardGlob)
-	for _, card := range cards {
+	for _, card := range drmCards() {
 		vendor := strings.TrimSpace(readSysfsStr(card + "/device/vendor"))
 		if strings.EqualFold(vendor, "0x10de") {
 			return true
@@ -302,15 +352,11 @@ func hasNvidiaCard() bool {
 }
 
 // amdCardPaths returns the /sys/class/drm/cardN paths whose vendor ID is AMD
-// (0x1002). The order is the glob order and is reused to align the async busy
-// sample with the collected devices.
+// (0x1002), in card-number order (drmCards). That order is reused to align the
+// async busy sample with the collected devices.
 func amdCardPaths() []string {
-	cards, err := glob(gpuDRMCardGlob)
-	if err != nil {
-		return nil
-	}
 	var out []string
-	for _, card := range cards {
+	for _, card := range drmCards() {
 		vendor := strings.TrimSpace(readSysfsStr(card + "/device/vendor"))
 		if strings.EqualFold(vendor, "0x1002") {
 			out = append(out, card)
@@ -402,12 +448,8 @@ func collectAMDGPUs(cards []string, deep bool) []models.GPUDevice {
 // hwmon temperature and, where present, power1_input. Clock and VRAM require
 // debugfs + root and are skipped.
 func collectIntelGPUs() []models.GPUDevice {
-	cards, err := glob(gpuDRMCardGlob)
-	if err != nil {
-		return nil
-	}
 	var devices []models.GPUDevice
-	for _, card := range cards {
+	for _, card := range drmCards() {
 		devPath := card + gpuDeviceDir
 		vendor := strings.TrimSpace(readSysfsStr(devPath + "/vendor"))
 		if !strings.EqualFold(vendor, "0x8086") {
@@ -553,9 +595,8 @@ func readSysfsMicroW(pattern string) float64 {
 // proprietary nvidia module (i.e. nvidia-smi won't work).
 // Returns entries for: nouveau-bound, no-driver-at-all, or vfio-bound.
 func detectNvidiaWithoutSMI() []models.GPUDetected {
-	cards, _ := glob(gpuDRMCardGlob)
 	var found []models.GPUDetected
-	for _, card := range cards {
+	for _, card := range drmCards() {
 		devPath := card + gpuDeviceDir
 		v := strings.TrimSpace(readSysfsStr(devPath + "/vendor"))
 		if !strings.EqualFold(v, "0x10de") {
@@ -750,6 +791,76 @@ func detectNvidiaPCIWithoutDriver() []models.GPUDetected {
 		})
 	}
 	return found
+}
+
+// detectAMDPCIWithoutDriver lists AMD GPUs on the PCI bus that no GPU driver
+// claimed: no driver bound at all (amdgpu not installed or not loaded, or loaded
+// and refused the device), or bound to something other than amdgpu/radeon.
+// Without it such a host has no AMD DRM card, so the GPU check read as "no GPU"
+// and health as OK. GPU classes only: display (0x03xx) and processing
+// accelerator (0x1200, Instinct MI200/MI300); the card's audio function, bridges,
+// USB, the crypto coprocessor and NPUs carry other classes. vfio-pci-bound
+// devices are passthrough by design and not reported.
+//
+// Probe reads: bundles captured before this scan never recorded the PCI listing
+// or the AMD functions' class files. A miss there means "not scanned", not a
+// recording gap of the GPU check, so it reports nothing, as those bundles did.
+func detectAMDPCIWithoutDriver() []models.GPUDetected {
+	src := curSource()
+	devs, err := source.GlobProbe(src, "/sys/bus/pci/devices/*")
+	if err != nil {
+		return nil
+	}
+	var found []models.GPUDetected
+	for _, d := range capDirEntries(devs) {
+		if !strings.EqualFold(probeSysfsStr(src, d+"/vendor"), "0x1002") {
+			continue
+		}
+		if !isAMDGPUClass(probeSysfsStr(src, d+"/class")) {
+			continue
+		}
+		driverName, name := "", "AMD GPU"
+		for _, line := range strings.Split(probeSysfsStr(src, d+gpuUeventFile), "\n") {
+			switch {
+			case strings.HasPrefix(line, "DRIVER="):
+				driverName = strings.TrimSpace(strings.TrimPrefix(line, "DRIVER="))
+			case strings.HasPrefix(line, gpuPCIIDPrefix):
+				if parts := strings.SplitN(strings.TrimPrefix(line, gpuPCIIDPrefix), ":", 2); len(parts) == 2 {
+					name = "AMD GPU (" + strings.TrimSpace(parts[1]) + ")"
+				}
+			}
+		}
+		switch driverName {
+		case gpuDriverAMD, "radeon", "vfio-pci":
+			continue
+		case "":
+		default:
+			name += " [" + driverName + "]"
+		}
+		found = append(found, models.GPUDetected{
+			Name:    name,
+			Vendor:  "amd",
+			PCIAddr: filepath.Base(d),
+		})
+	}
+	return found
+}
+
+// isAMDGPUClass reports whether a PCI class code ("0x120000") is a GPU class:
+// display controller 0x03xxxx or processing accelerator 0x1200xx.
+func isAMDGPUClass(class string) bool {
+	c := strings.ToLower(strings.TrimPrefix(strings.ToLower(class), "0x"))
+	return len(c) == 6 && (strings.HasPrefix(c, "03") || strings.HasPrefix(c, "1200"))
+}
+
+// probeSysfsStr reads a small sysfs attribute through source.ReadFileProbe,
+// trimmed; "" on any error. Used where a replayed bundle may predate the read.
+func probeSysfsStr(src source.Source, path string) string {
+	b, err := source.ReadFileProbe(src, path)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(capFileBytes(b)))
 }
 
 // applyNvidiaECC records each NVIDIA GPU's current and pending ECC mode. Best

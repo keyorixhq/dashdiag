@@ -31,3 +31,25 @@ func nvidiaNoDriverHint(distroID string, moduleLoaded bool) []string {
 	}
 	return lines
 }
+
+// amdgpuModuleLoaded reports whether the amdgpu kernel module is loaded.
+func amdgpuModuleLoaded() bool {
+	_, err := os.Stat("/sys/module/amdgpu")
+	return err == nil
+}
+
+// amdNoDriverHint returns the arrow lines shown under an AMD GPU that has no
+// driver bound. amdgpu is in-tree and open, so there is no proprietary package
+// to name; a datacenter part (Instinct) usually needs AMD's amdgpu-dkms.
+func amdNoDriverHint(moduleLoaded bool) []string {
+	if moduleLoaded {
+		return []string{
+			"  → the amdgpu kernel module is loaded but did not bind to this GPU — check: dmesg | grep -i amdgpu",
+			"  → a device unbound by hand can be rebound: echo <pci-addr> > /sys/bus/pci/drivers/amdgpu/bind",
+		}
+	}
+	return []string{
+		"  → load: modprobe amdgpu  (check that modprobe.blacklist=amdgpu / nomodeset are not on the kernel command line)",
+		"  → module missing: install amdgpu-dkms from AMD's ROCm repository (Instinct), or your kernel's extra-modules package",
+	}
+}

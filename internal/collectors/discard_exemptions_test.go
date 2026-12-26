@@ -28,8 +28,6 @@ var discardExemptions = map[string]string{
 	"internal/collectors/docker.go:collectFirewalldCheck":                          "firewall-cmd --get-active-zones exits non-zero when firewalld is not running; FirewalldActive is gated and read separately, this only refines the zone",
 	"internal/collectors/fdlimits.go:FDLimitsCollector.scanProcesses":              rsGlobVetted,
 	"internal/collectors/fdlimits.go:hotProcInfo":                                  "comm is a display name for a process already found hot; an unreadable name does not change the FD count",
-	"internal/collectors/gpu_linux.go:detectNvidiaWithoutSMI":                      rsGlobVetted,
-	"internal/collectors/gpu_linux.go:hasNvidiaCard":                               rsGlobVetted,
 	"internal/collectors/gpu_linux.go:detectNvidiaPCIWithoutDriver":                rsGlobVetted,
 	"internal/collectors/hardware_linux.go:collectHwmonThermals":                   rsGlobVetted,
 	"internal/collectors/hba_linux.go:IsHBAPresent":                                rsGlobVetted,
