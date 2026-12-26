@@ -183,7 +183,10 @@ func printGPUPerformance(dev models.GPUDevice, mode output.OutputMode) {
 	if dev.TDPLimitW > 0 {
 		icon := asciiOr("ok", iconOK, mode)
 		tail := ""
-		if dev.Throttling {
+		switch {
+		case analysis.GPUPowerCapNormal(dev):
+			tail = " ← at the hardware maximum"
+		case dev.Throttling:
 			icon = asciiOr("warn", iconWarnSp, mode)
 			tail = " ← throttling"
 		}
@@ -203,12 +206,10 @@ func printGPUPerformance(dev models.GPUDevice, mode output.OutputMode) {
 			vramIcon(dev.MemUsedPct, mode), dev.MemUsedMB, dev.MemTotalMB, dev.MemUsedPct))
 	}
 
+	// High utilization alone is a busy GPU, not a warning (gpuConcerns and
+	// checkGPUDevice agree: BUG-089).
 	if dev.UtilPct > 0 {
-		icon := asciiOr("ok", iconOK, mode)
-		if dev.UtilPct >= 95 {
-			icon = asciiOr("warn", iconWarnSp, mode)
-		}
-		lines = append(lines, fmt.Sprintf("    %s Utilization: %d%%", icon, dev.UtilPct))
+		lines = append(lines, fmt.Sprintf("    %s Utilization: %d%%", asciiOr("ok", iconOK, mode), dev.UtilPct))
 	}
 
 	if dev.PowerDPMLevel != "" {
@@ -267,7 +268,10 @@ func gpuHints(info *models.GPUInfo, steamOS bool, mode output.OutputMode) []stri
 				fmt.Sprintf("%s Junction temperature %d°C — approaching 90°C threshold", asciiOr("warn", iconWarnSp, mode), dev.TempJunctionC),
 				"   → Check thermal paste and fan curve if sustained")
 		}
-		if dev.Throttling {
+		if analysis.GPUPowerCapNormal(dev) {
+			hints = append(hints,
+				fmt.Sprintf("%s GPU at its power limit (%.1fW / %.1fW), the hardware maximum — normal under full load", asciiOr("info", iconInfoSp, mode), dev.TDPCurrentW, dev.TDPLimitW))
+		} else if dev.Throttling {
 			hints = append(hints,
 				fmt.Sprintf("%s TDP throttling — GPU at power limit (%.1fW / %.1fW)", asciiOr("warn", iconWarnSp, mode), dev.TDPCurrentW, dev.TDPLimitW))
 			if steamOS {
@@ -386,7 +390,8 @@ func gpuConcerns(info *models.GPUInfo) (crits, warns int) {
 		// here made `dsd gpu` falsely report "GPU elevated" on a working GPU while
 		// `dsd health` stayed clean (the #275 sibling-divergence class, BUG-089).
 		case !plausEdge || !plausJunc ||
-			(plausEdge && dev.TempC >= 80) || (plausJunc && dev.TempJunctionC >= 90) || dev.Throttling ||
+			(plausEdge && dev.TempC >= 80) || (plausJunc && dev.TempJunctionC >= 90) ||
+			(dev.Throttling && !analysis.GPUPowerCapNormal(dev)) ||
 			analysis.GPUVRAMLevel(dev) == "WARN" ||
 			// DPM at "low" only counts under real load (UtilPct >= 50, matches
 			// checkGPUDevice) — many power profiles legitimately park an idle GPU

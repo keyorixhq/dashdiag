@@ -403,8 +403,16 @@ func checkGPUDevice(dev models.GPUDevice, prefix string, steamOS bool) []models.
 			[]string{"to inspect: check thermal paste and fan curve if sustained"},
 		))
 	}
-	// TDP throttling — GPU pinned at its power cap.
-	if dev.Throttling {
+	// TDP throttling — GPU pinned at its power cap. At a cap that is already
+	// the hardware maximum, with every temperature normal, this is a healthy
+	// card under full load: INFO, and no advice to raise a cap that cannot go
+	// higher.
+	if GPUPowerCapNormal(dev) {
+		out = append(out, insight("INFO", corrCatGPU,
+			fmt.Sprintf("%s at its power limit (%.1fW / %.1fW), which is the hardware maximum — normal under full load", prefix, dev.TDPCurrentW, dev.TDPLimitW),
+			nil,
+		))
+	} else if dev.Throttling {
 		hint := "to inspect: raise the power cap or improve cooling if more performance is needed"
 		if steamOS {
 			hint = "to fix: on Steam Deck, increase the TDP limit in Performance settings when plugged in"

@@ -86,3 +86,45 @@ const (
 	gpuLoadMarker = "sustained compute load"
 	gpuVRAMMarker = "VRAM usage at"
 )
+
+// GPU temperature thresholds (°C), the one source for `dsd health` and the
+// `dsd gpu` icons and hints. Memory is HBM/GDDR, rated hotter than the die.
+const (
+	GPUTempEdgeWarnC     = 80
+	GPUTempEdgeCritC     = 90
+	GPUTempJunctionWarnC = 90
+	GPUTempJunctionCritC = 100
+	GPUTempMemWarnC      = 95
+	GPUTempMemCritC      = 105
+)
+
+// gpuTempsBelowWarn reports every temperature sensor plausible and below its
+// WARN threshold. An absent sensor reads 0 and counts as below.
+func gpuTempsBelowWarn(d models.GPUDevice) bool {
+	for _, s := range []struct{ c, warn int }{
+		{d.TempC, GPUTempEdgeWarnC},
+		{d.TempJunctionC, GPUTempJunctionWarnC},
+		{d.TempMemC, GPUTempMemWarnC},
+	} {
+		if !GPUTempPlausible(s.c) || s.c >= s.warn {
+			return false
+		}
+	}
+	return true
+}
+
+// GPUPowerCapNormal reports a GPU drawing at its power cap where that cap is
+// already the hardware maximum (power1_cap == power1_cap_max) and every
+// temperature is below its WARN threshold: a healthy card under full load,
+// with no cap left to raise. A cap below the maximum, a hot sensor, or an
+// unknown maximum (NVIDIA, older AMD) is not normal: today's WARN stands.
+func GPUPowerCapNormal(d models.GPUDevice) bool {
+	if !d.Throttling || d.TDPMaxW <= 0 || d.TDPLimitW <= 0 {
+		return false
+	}
+	// power1_cap and power1_cap_max are integer microwatts; allow rounding.
+	if d.TDPLimitW < d.TDPMaxW-0.5 {
+		return false
+	}
+	return gpuTempsBelowWarn(d)
+}
