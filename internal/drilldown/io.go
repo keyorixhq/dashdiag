@@ -106,12 +106,19 @@ func topProcessesByIOLinux(ctx context.Context, n int) (*models.Details, error) 
 	return topProcessesByIOLinuxAt(ctx, n, "/proc")
 }
 
+// ioSampleGap is the wall-clock gap between the two /proc/<pid>/io samples.
+const ioSampleGap = 500 * time.Millisecond
+
 func topProcessesByIOLinuxAt(ctx context.Context, n int, procRoot string) (*models.Details, error) {
+	return topProcessesByIOLinuxWith(ctx, n, procRoot, waitGap(ioSampleGap))
+}
+
+// topProcessesByIOLinuxWith is topProcessesByIOLinuxAt with the step between
+// the two samples injected; see topProcessesByCPULinuxWith.
+func topProcessesByIOLinuxWith(ctx context.Context, n int, procRoot string, betweenSamples func(context.Context) error) (*models.Details, error) {
 	s0, partial0 := sampleAllProcIO(ctx, procRoot)
-	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case <-time.After(500 * time.Millisecond):
+	if err := betweenSamples(ctx); err != nil {
+		return nil, err
 	}
 	s1, partial1 := sampleAllProcIO(ctx, procRoot)
 	partial := partial0 || partial1

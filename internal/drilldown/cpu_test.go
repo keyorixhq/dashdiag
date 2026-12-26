@@ -8,7 +8,6 @@ import (
 	"runtime"
 	"strconv"
 	"testing"
-	"time"
 )
 
 // fixtureStartTime is the starttime (stat field 22) written by
@@ -41,10 +40,8 @@ func writeSystemStatFixture(t *testing.T, procRoot string, totalJiffies int) {
 	writeFixtureAtomic(t, filepath.Join(procRoot, "stat"), content)
 }
 
-// writeFixtureAtomic replaces path via temp file + rename. Tests rewrite
-// fixtures from a goroutine while the sampler reads them; a plain
-// os.WriteFile truncates first, so a concurrent read can see an empty file
-// and silently drop that process from the sample (flaky row counts).
+// writeFixtureAtomic replaces path via temp file + rename, so a reader never
+// sees a truncated, half-written file.
 func writeFixtureAtomic(t *testing.T, path, content string) {
 	t.Helper()
 	tmp := path + ".tmp"
@@ -54,6 +51,18 @@ func writeFixtureAtomic(t *testing.T, path, content string) {
 	}
 	if err := os.Rename(tmp, path); err != nil {
 		t.Errorf("Rename %s: %v", tmp, err)
+	}
+}
+
+// between returns a betweenSamples step that applies change after the first
+// sample has been taken and before the second one starts. The two-sample
+// tests used to rewrite the fixture from a goroutine after a fixed sleep and
+// assume the first sample was already done; on a slow runner both samples
+// could read the same data (DD-AMD-3).
+func between(change func()) func(context.Context) error {
+	return func(context.Context) error {
+		change()
+		return nil
 	}
 }
 
@@ -69,13 +78,12 @@ func TestTopProcessesByCPULinux_Sorting(t *testing.T) {
 	writeSystemStatFixture(t, procRoot, 1000)
 	writeProcStatFixture(t, procRoot, pid, "R", 1, 500, 200) // ticks0 = 700
 
-	go func() {
-		time.Sleep(100 * time.Millisecond)
+	change := func() {
 		writeSystemStatFixture(t, procRoot, 1300)                // delta total = 300
 		writeProcStatFixture(t, procRoot, pid, "R", 1, 600, 300) // ticks1 = 900, delta = 200
-	}()
+	}
 
-	got, err := topProcessesByCPULinuxAt(context.Background(), 5, procRoot)
+	got, err := topProcessesByCPULinuxWith(context.Background(), 5, procRoot, between(change))
 	if err != nil {
 		t.Fatalf("topProcessesByCPULinuxAt: %v", err)
 	}
@@ -149,13 +157,12 @@ func TestTopProcessesByCPULinux_RecycledPIDSkipped(t *testing.T) {
 	writeSystemStatFixture(t, procRoot, 1000)
 	writeProcStatFixture(t, procRoot, pid, "R", 1, 5000, 5000) // ticks0 = 10000 (high)
 
-	go func() {
-		time.Sleep(100 * time.Millisecond)
+	change := func() {
 		writeSystemStatFixture(t, procRoot, 1300)
 		writeProcStatFixture(t, procRoot, pid, "R", 1, 10, 10) // ticks1 = 20 (recycled, lower)
-	}()
+	}
 
-	got, err := topProcessesByCPULinuxAt(context.Background(), 5, procRoot)
+	got, err := topProcessesByCPULinuxWith(context.Background(), 5, procRoot, between(change))
 	if err != nil {
 		t.Fatalf("topProcessesByCPULinuxAt: %v", err)
 	}
@@ -178,16 +185,15 @@ func TestTopProcessesByCPULinux_RecycledPIDHigherCounterDifferentStartTimeSkippe
 	// First sample: original process, starttime=1000, low ticks.
 	writeProcStatFixtureWithStart(t, procRoot, pid, "R", 1, 100, 0, 1000)
 
-	go func() {
-		time.Sleep(100 * time.Millisecond)
+	change := func() {
 		writeSystemStatFixture(t, procRoot, 1300)
 		// Second sample: PID recycled by an unrelated process (different
 		// starttime) that happens to report a HIGHER tick count — the exact
 		// scenario the plain monotonicity check misses.
 		writeProcStatFixtureWithStart(t, procRoot, pid, "R", 1, 9000, 9000, 2000)
-	}()
+	}
 
-	got, err := topProcessesByCPULinuxAt(context.Background(), 5, procRoot)
+	got, err := topProcessesByCPULinuxWith(context.Background(), 5, procRoot, between(change))
 	if err != nil {
 		t.Fatalf("topProcessesByCPULinuxAt: %v", err)
 	}
@@ -206,13 +212,12 @@ func TestTopProcessesByCPULinux_NewPidMidWindowSkipped(t *testing.T) {
 	writeSystemStatFixture(t, procRoot, 1000)
 	writeProcStatFixture(t, procRoot, 1, "R", 1, 100, 0) // present in both, no activity
 
-	go func() {
-		time.Sleep(100 * time.Millisecond)
+	change := func() {
 		writeSystemStatFixture(t, procRoot, 1300)
 		writeProcStatFixture(t, procRoot, 2, "R", 1, 50, 0) // new pid, only in s1
-	}()
+	}
 
-	got, err := topProcessesByCPULinuxAt(context.Background(), 5, procRoot)
+	got, err := topProcessesByCPULinuxWith(context.Background(), 5, procRoot, between(change))
 	if err != nil {
 		t.Fatalf("topProcessesByCPULinuxAt: %v", err)
 	}
@@ -300,15 +305,14 @@ func TestTopProcessesByCPULinux_TruncatesToN(t *testing.T) {
 	writeProcStatFixture(t, procRoot, 2, "R", 1, 200, 0)
 	writeProcStatFixture(t, procRoot, 3, "R", 1, 300, 0)
 
-	go func() {
-		time.Sleep(100 * time.Millisecond)
+	change := func() {
 		writeSystemStatFixture(t, procRoot, 1300)
 		writeProcStatFixture(t, procRoot, 1, "R", 1, 150, 0) // +50
 		writeProcStatFixture(t, procRoot, 2, "R", 1, 260, 0) // +60
 		writeProcStatFixture(t, procRoot, 3, "R", 1, 400, 0) // +100 (busiest)
-	}()
+	}
 
-	got, err := topProcessesByCPULinuxAt(context.Background(), 2, procRoot)
+	got, err := topProcessesByCPULinuxWith(context.Background(), 2, procRoot, between(change))
 	if err != nil {
 		t.Fatalf("topProcessesByCPULinuxAt: %v", err)
 	}
