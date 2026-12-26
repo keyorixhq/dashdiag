@@ -414,15 +414,15 @@ func checkGPUDevice(dev models.GPUDevice, prefix string, steamOS bool) []models.
 			[]string{hint},
 		))
 	}
-	// VRAM pressure (GB-based field, complements the MB-based check below).
-	// Skip APUs: their "VRAM" is a small shared-RAM carveout that fills to 90%+
-	// under any GPU load by design — a high % there is normal, not pressure.
-	// Genuine memory exhaustion on an APU surfaces via system-RAM checks.
-	if dev.VRAMUsedPct >= 90 && !dev.IsAPU {
-		out = append(out, insight("WARN", corrCatGPU,
-			fmt.Sprintf("%s VRAM at %.0f%% — high memory pressure", prefix, dev.VRAMUsedPct),
-			[]string{"to inspect: reduce texture/resolution settings or close GPU-heavy apps"},
-		))
+	// VRAM pressure: one finding at the higher severity (GPUVRAMLevel skips
+	// APUs), with the vendor's own tool and advice that fits the card class.
+	if l := GPUVRAMLevel(dev); l != "" {
+		msg := fmt.Sprintf("%s VRAM usage at %.0f%% — high memory pressure", prefix, GPUVRAMPct(dev))
+		if dev.MemTotalMB > 0 {
+			msg = fmt.Sprintf("%s VRAM usage at %.0f%% (%d/%d MB) — high memory pressure", prefix, GPUVRAMPct(dev), dev.MemUsedMB, dev.MemTotalMB)
+		}
+		inspect, fix := GPUVRAMAdvice(dev)
+		out = append(out, insight(l, corrCatGPU, msg, []string{"to inspect: " + inspect, "to fix: " + fix}))
 	}
 	// DPM stuck low (deep-only field) — performance capped after failed power
 	// management. Gated on UtilPct: many power profiles (laptop battery-saver,
@@ -434,12 +434,6 @@ func checkGPUDevice(dev models.GPUDevice, prefix string, steamOS bool) []models.
 		out = append(out, insight("WARN", corrCatGPU,
 			fmt.Sprintf("%s stuck in low-power DPM mode under load (%d%% util) — performance capped", prefix, dev.UtilPct),
 			[]string{"to fix: echo auto > /sys/class/drm/card*/device/power_dpm_force_performance_level"},
-		))
-	}
-	if l := levelPct(dev.MemUsedPct, 85, 95); l != "" && !dev.IsAPU {
-		out = append(out, insight(l, corrCatGPU,
-			fmt.Sprintf("%s VRAM usage at %.0f%% (%d/%d MB)", prefix, dev.MemUsedPct, dev.MemUsedMB, dev.MemTotalMB),
-			[]string{"to inspect: nvidia-smi --query-gpu=memory.used,memory.total --format=csv"},
 		))
 	}
 	// Sustained compute load — INFO signal for correlation engine.

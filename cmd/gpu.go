@@ -276,13 +276,17 @@ func gpuHints(info *models.GPUInfo, steamOS bool, mode output.OutputMode) []stri
 				hints = append(hints, "   → Raise the power cap or improve cooling if more performance is needed")
 			}
 		}
-		// !IsAPU guard to match checkGPUDevice and gpuSummaryLine: an APU's small
-		// shared-RAM VRAM carveout fills to 90%+ by design, so this is a false-WARN
-		// on a Steam Deck / AMD APU at normal load (the two verdict paths exclude APUs).
-		if dev.VRAMUsedPct >= 90 && !dev.IsAPU {
+		// Same verdict and advice as checkGPUDevice (GPUVRAMLevel skips APUs).
+		if l := analysis.GPUVRAMLevel(dev); l != "" {
+			icon := asciiOr("warn", iconWarnSp, mode)
+			if l == "CRIT" {
+				icon = asciiOr("fail", iconFail, mode)
+			}
+			inspect, fix := analysis.GPUVRAMAdvice(dev)
 			hints = append(hints,
-				fmt.Sprintf("%s VRAM at %.0f%% — high memory pressure", asciiOr("warn", iconWarnSp, mode), dev.VRAMUsedPct),
-				"   → Reduce texture/resolution settings or close GPU-heavy apps")
+				fmt.Sprintf("%s VRAM at %.0f%% — high memory pressure", icon, analysis.GPUVRAMPct(dev)),
+				"   → see who holds it: "+inspect,
+				"   → "+fix)
 		}
 		if dev.PowerDPMLevel == "low" && dev.UtilPct >= 50 {
 			hints = append(hints,
@@ -374,7 +378,7 @@ func gpuConcerns(info *models.GPUInfo) (crits, warns int) {
 		switch {
 		// APUs carve out a small shared-RAM "VRAM" that fills to 90%+ by design;
 		// skip the memory-pressure tiers for them, matching checkGPU.
-		case dev.Unreadable || (plausEdge && dev.TempC >= 90) || (plausJunc && dev.TempJunctionC >= 100) || (dev.MemUsedPct >= 95 && !dev.IsAPU):
+		case dev.Unreadable || (plausEdge && dev.TempC >= 90) || (plausJunc && dev.TempJunctionC >= 100) || analysis.GPUVRAMLevel(dev) == "CRIT":
 			crits++
 		// NOTE: high UtilPct alone is NOT a concern — a GPU at 95–100% util is just
 		// busy (like a CPU under load). checkGPUDevice treats sustained load as an INFO
@@ -383,7 +387,7 @@ func gpuConcerns(info *models.GPUInfo) (crits, warns int) {
 		// `dsd health` stayed clean (the #275 sibling-divergence class, BUG-089).
 		case !plausEdge || !plausJunc ||
 			(plausEdge && dev.TempC >= 80) || (plausJunc && dev.TempJunctionC >= 90) || dev.Throttling ||
-			(dev.MemUsedPct >= 85 && !dev.IsAPU) || (dev.VRAMUsedPct >= 90 && !dev.IsAPU) ||
+			analysis.GPUVRAMLevel(dev) == "WARN" ||
 			// DPM at "low" only counts under real load (UtilPct >= 50, matches
 			// checkGPUDevice) — many power profiles legitimately park an idle GPU
 			// at "low", which is correct behavior, not a concern.
