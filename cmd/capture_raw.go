@@ -14,6 +14,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path"
 	"runtime"
 	"strings"
 	"time"
@@ -200,8 +201,17 @@ func osPretty() string {
 
 // detectGPUPresence probes /sys/class/drm for DRM card nodes using the active
 // source so the directory listing is captured in the bundle. Returns true if at
-// least one card node is present, false on headless/VM/ARM hosts.
+// least one card node (any number, connectors excluded) is present, false on
+// headless/VM/ARM hosts.
 func detectGPUPresence() bool {
-	cards, err := collectors.GlobViaSource("/sys/class/drm/card[0-9]")
-	return err == nil && len(cards) > 0
+	cards, err := collectors.GlobViaSource("/sys/class/drm/card*")
+	if err != nil {
+		return false
+	}
+	for _, c := range cards {
+		if n, ok := strings.CutPrefix(path.Base(c), "card"); ok && n != "" && strings.Trim(n, "0123456789") == "" {
+			return true
+		}
+	}
+	return false
 }

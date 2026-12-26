@@ -28,10 +28,7 @@ var globExemptions = map[string]string{
 	// sysfs
 	"internal/collectors/battery_linux.go:BatteryCollector.Collect":       rsSys,
 	"internal/collectors/cpufreq_linux.go:CPUFreqCollector.Collect":       rsSys,
-	"internal/collectors/gpu_linux.go:amdCardPaths":                       rsSys,
-	"internal/collectors/gpu_linux.go:collectIntelGPUs":                   rsSys,
-	"internal/collectors/gpu_linux.go:detectNvidiaWithoutSMI":             rsSys,
-	"internal/collectors/gpu_linux.go:hasNvidiaCard":                      rsSys,
+	"internal/collectors/gpu_linux.go:drmCards":                           rsSys,
 	"internal/collectors/gpu_linux.go:detectNvidiaPCIWithoutDriver":       rsSys,
 	"internal/collectors/gpu_linux.go:readSysfsFirstGlob":                 rsSys,
 	"internal/collectors/hardware_linux.go:collectHwmonThermals":          rsSys,
