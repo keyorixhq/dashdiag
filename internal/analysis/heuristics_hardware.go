@@ -305,7 +305,7 @@ func checkAMDNoDriver(noDriver []models.GPUDetected) []models.Insight {
 // power/clock all stay 0 — and must not be summarized as healthy. Shared by
 // checkGPUDevice (dsd health) and the `dsd gpu` summary so the two cannot drift.
 func GPUDeviceHasMetrics(d models.GPUDevice) bool {
-	return d.TempC > 0 || d.TempJunctionC > 0 || d.PowerDrawW > 0 ||
+	return d.TempC > 0 || d.TempJunctionC > 0 || d.TempMemC > 0 || d.PowerDrawW > 0 ||
 		d.UtilPct > 0 || d.MemTotalMB > 0 || d.ClockMHz > 0 || d.TDPLimitW > 0
 }
 
@@ -366,12 +366,12 @@ func checkGPUDevice(dev models.GPUDevice, prefix string, steamOS bool) []models.
 			fmt.Sprintf("%s reported an implausible temperature (%d°C) — thermal health unverified, reading rejected", prefix, dev.TempC),
 			[]string{"to inspect: cat /sys/class/drm/card*/device/hwmon/hwmon*/temp1_input", "note: out-of-range value (faulted/virtual sensor) — ignored to avoid a false thermal-throttling alarm"},
 		))
-	} else if dev.TempC >= 90 {
+	} else if dev.TempC >= GPUTempEdgeCritC {
 		out = append(out, insight("CRIT", corrCatGPU,
 			fmt.Sprintf("%s temperature %d°C — thermal throttling likely", prefix, dev.TempC),
 			[]string{"to inspect: nvidia-smi", "to inspect: check cooling and airflow"},
 		))
-	} else if dev.TempC >= 80 {
+	} else if dev.TempC >= GPUTempEdgeWarnC {
 		out = append(out, insight("WARN", corrCatGPU,
 			fmt.Sprintf("%s temperature %d°C — elevated", prefix, dev.TempC),
 			[]string{"to inspect: nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader"},
@@ -385,24 +385,7 @@ func checkGPUDevice(dev models.GPUDevice, prefix string, steamOS bool) []models.
 			[]string{"to inspect: nvidia-smi -q -d ECC", "to apply: reboot (or reset the GPU with no workloads running)"},
 		))
 	}
-	// Junction (hotspot/die) temperature — runs hotter than edge; its own thresholds.
-	// Same plausibility gate as the edge sensor.
-	if !GPUTempPlausible(dev.TempJunctionC) {
-		out = append(out, unverifiedInsight(models.ReasonParse, "WARN", corrCatGPU,
-			fmt.Sprintf("%s reported an implausible junction temperature (%d°C) — thermal health unverified, reading rejected", prefix, dev.TempJunctionC),
-			[]string{"to inspect: cat /sys/class/drm/card*/device/hwmon/hwmon*/temp2_input", "note: out-of-range value (faulted/virtual sensor) — ignored to avoid a false thermal alarm"},
-		))
-	} else if dev.TempJunctionC >= 100 {
-		out = append(out, insight("CRIT", corrCatGPU,
-			fmt.Sprintf("%s junction temperature %d°C — emergency thermal threshold", prefix, dev.TempJunctionC),
-			[]string{"to inspect: cat /sys/class/drm/card*/device/hwmon/hwmon*/temp2_input", "shut down and check cooling immediately"},
-		))
-	} else if dev.TempJunctionC >= 90 {
-		out = append(out, insight("WARN", corrCatGPU,
-			fmt.Sprintf("%s junction temperature %d°C — approaching thermal limit", prefix, dev.TempJunctionC),
-			[]string{"to inspect: check thermal paste and fan curve if sustained"},
-		))
-	}
+	out = append(out, gpuJunctionMemTempInsights(dev, prefix)...)
 	// TDP throttling — GPU pinned at its power cap. At a cap that is already
 	// the hardware maximum, with every temperature normal, this is a healthy
 	// card under full load: INFO, and no advice to raise a cap that cannot go
@@ -451,6 +434,50 @@ func checkGPUDevice(dev models.GPUDevice, prefix string, steamOS bool) []models.
 		out = append(out, insight("INFO", corrCatGPU,
 			fmt.Sprintf("%s %s — util %d%%, %.0fW", prefix, gpuLoadMarker, dev.UtilPct, dev.PowerDrawW),
 			nil,
+		))
+	}
+	return out
+}
+
+// gpuJunctionMemTempInsights scores the junction (hotspot/die) and memory
+// (HBM/GDDR) temperatures, each with its own thresholds and the plausibility
+// gate. Split from checkGPUDevice for length only.
+func gpuJunctionMemTempInsights(dev models.GPUDevice, prefix string) []models.Insight {
+	var out []models.Insight
+	// Junction (hotspot/die) temperature — runs hotter than edge; its own thresholds.
+	// Same plausibility gate as the edge sensor.
+	if !GPUTempPlausible(dev.TempJunctionC) {
+		out = append(out, unverifiedInsight(models.ReasonParse, "WARN", corrCatGPU,
+			fmt.Sprintf("%s reported an implausible junction temperature (%d°C) — thermal health unverified, reading rejected", prefix, dev.TempJunctionC),
+			[]string{"to inspect: cat /sys/class/drm/card*/device/hwmon/hwmon*/temp2_input", "note: out-of-range value (faulted/virtual sensor) — ignored to avoid a false thermal alarm"},
+		))
+	} else if dev.TempJunctionC >= GPUTempJunctionCritC {
+		out = append(out, insight("CRIT", corrCatGPU,
+			fmt.Sprintf("%s junction temperature %d°C — emergency thermal threshold", prefix, dev.TempJunctionC),
+			[]string{"to inspect: cat /sys/class/drm/card*/device/hwmon/hwmon*/temp2_input", "shut down and check cooling immediately"},
+		))
+	} else if dev.TempJunctionC >= GPUTempJunctionWarnC {
+		out = append(out, insight("WARN", corrCatGPU,
+			fmt.Sprintf("%s junction temperature %d°C — approaching thermal limit", prefix, dev.TempJunctionC),
+			[]string{"to inspect: check thermal paste and fan curve if sustained"},
+		))
+	}
+	// Memory (HBM/GDDR) temperature — rated hotter than the die; its own
+	// thresholds and the same plausibility gate.
+	if !GPUTempPlausible(dev.TempMemC) {
+		out = append(out, unverifiedInsight(models.ReasonParse, "WARN", corrCatGPU,
+			fmt.Sprintf("%s reported an implausible memory temperature (%d°C) — thermal health unverified, reading rejected", prefix, dev.TempMemC),
+			[]string{"to inspect: cat /sys/class/drm/card*/device/hwmon/hwmon*/temp3_input", "note: out-of-range value (faulted/virtual sensor) — ignored to avoid a false thermal alarm"},
+		))
+	} else if dev.TempMemC >= GPUTempMemCritC {
+		out = append(out, insight("CRIT", corrCatGPU,
+			fmt.Sprintf("%s memory temperature %d°C — at or above the %d°C memory limit", prefix, dev.TempMemC, GPUTempMemCritC),
+			[]string{"to inspect: cat /sys/class/drm/card*/device/hwmon/hwmon*/temp3_input", "check cooling now: memory errors and throttling follow"},
+		))
+	} else if dev.TempMemC >= GPUTempMemWarnC {
+		out = append(out, insight("WARN", corrCatGPU,
+			fmt.Sprintf("%s memory temperature %d°C — approaching the %d°C memory limit", prefix, dev.TempMemC, GPUTempMemCritC),
+			[]string{"to inspect: check airflow over the card if sustained"},
 		))
 	}
 	return out

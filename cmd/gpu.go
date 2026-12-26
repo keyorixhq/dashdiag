@@ -150,21 +150,21 @@ func printGPUTemps(dev models.GPUDevice, mode output.OutputMode) {
 	}
 	fmt.Println("\n  Temperature")
 	if dev.TempJunctionC == 0 && dev.TempMemC == 0 {
-		fmt.Printf("    %s %d°C\n", tempIcon(dev.TempC, 80, 90, mode), dev.TempC)
+		fmt.Printf("    %s %d°C\n", tempIcon(dev.TempC, analysis.GPUTempEdgeWarnC, analysis.GPUTempEdgeCritC, mode), dev.TempC)
 		return
 	}
 	if dev.TempC > 0 {
-		fmt.Printf("    %s Edge:      %d°C\n", tempIcon(dev.TempC, 80, 90, mode), dev.TempC)
+		fmt.Printf("    %s Edge:      %d°C\n", tempIcon(dev.TempC, analysis.GPUTempEdgeWarnC, analysis.GPUTempEdgeCritC, mode), dev.TempC)
 	}
 	if dev.TempJunctionC > 0 {
 		note := ""
-		if dev.TempJunctionC >= 90 {
-			note = "  (approaching thermal limit — 90°C threshold)"
+		if dev.TempJunctionC >= analysis.GPUTempJunctionWarnC {
+			note = fmt.Sprintf("  (approaching thermal limit — %d°C threshold)", analysis.GPUTempJunctionWarnC)
 		}
-		fmt.Printf("    %s Junction:  %d°C%s\n", tempIcon(dev.TempJunctionC, 90, 100, mode), dev.TempJunctionC, note)
+		fmt.Printf("    %s Junction:  %d°C%s\n", tempIcon(dev.TempJunctionC, analysis.GPUTempJunctionWarnC, analysis.GPUTempJunctionCritC, mode), dev.TempJunctionC, note)
 	}
 	if dev.TempMemC > 0 {
-		fmt.Printf("    %s Memory:    %d°C\n", tempIcon(dev.TempMemC, 95, 105, mode), dev.TempMemC)
+		fmt.Printf("    %s Memory:    %d°C\n", tempIcon(dev.TempMemC, analysis.GPUTempMemWarnC, analysis.GPUTempMemCritC, mode), dev.TempMemC)
 	}
 }
 
@@ -259,14 +259,27 @@ func gpuHints(info *models.GPUInfo, steamOS bool, mode output.OutputMode) []stri
 			hints = append(hints,
 				fmt.Sprintf("%s Junction temperature %d°C is implausible — sensor faulted/virtual, thermal health unverified", asciiOr("warn", iconWarnSp, mode), dev.TempJunctionC),
 				"   → reading ignored to avoid a false thermal alarm; check the hwmon sensor")
-		} else if dev.TempJunctionC >= 100 {
+		} else if dev.TempJunctionC >= analysis.GPUTempJunctionCritC {
 			hints = append(hints,
-				fmt.Sprintf("%s Junction temperature %d°C — emergency thermal threshold (100°C)", asciiOr("fail", iconFail, mode), dev.TempJunctionC),
+				fmt.Sprintf("%s Junction temperature %d°C — emergency thermal threshold (%d°C)", asciiOr("fail", iconFail, mode), dev.TempJunctionC, analysis.GPUTempJunctionCritC),
 				"   → Shut down and inspect cooling immediately")
-		} else if dev.TempJunctionC >= 90 {
+		} else if dev.TempJunctionC >= analysis.GPUTempJunctionWarnC {
 			hints = append(hints,
-				fmt.Sprintf("%s Junction temperature %d°C — approaching 90°C threshold", asciiOr("warn", iconWarnSp, mode), dev.TempJunctionC),
+				fmt.Sprintf("%s Junction temperature %d°C — approaching %d°C threshold", asciiOr("warn", iconWarnSp, mode), dev.TempJunctionC, analysis.GPUTempJunctionWarnC),
 				"   → Check thermal paste and fan curve if sustained")
+		}
+		if !analysis.GPUTempPlausible(dev.TempMemC) {
+			hints = append(hints,
+				fmt.Sprintf("%s Memory temperature %d°C is implausible — sensor faulted/virtual, thermal health unverified", asciiOr("warn", iconWarnSp, mode), dev.TempMemC),
+				"   → reading ignored to avoid a false thermal alarm; check the hwmon sensor")
+		} else if dev.TempMemC >= analysis.GPUTempMemCritC {
+			hints = append(hints,
+				fmt.Sprintf("%s Memory temperature %d°C — at or above the %d°C memory limit", asciiOr("fail", iconFail, mode), dev.TempMemC, analysis.GPUTempMemCritC),
+				"   → Check cooling now: memory errors and throttling follow")
+		} else if dev.TempMemC >= analysis.GPUTempMemWarnC {
+			hints = append(hints,
+				fmt.Sprintf("%s Memory temperature %d°C — approaching the %d°C memory limit", asciiOr("warn", iconWarnSp, mode), dev.TempMemC, analysis.GPUTempMemCritC),
+				"   → Check airflow over the card if sustained")
 		}
 		if analysis.GPUPowerCapNormal(dev) {
 			hints = append(hints,
@@ -379,18 +392,23 @@ func gpuConcerns(info *models.GPUInfo) (crits, warns int) {
 		// (unverified sensor) below so the summary never falsely reads healthy.
 		plausEdge := analysis.GPUTempPlausible(dev.TempC)
 		plausJunc := analysis.GPUTempPlausible(dev.TempJunctionC)
+		plausMem := analysis.GPUTempPlausible(dev.TempMemC)
 		switch {
 		// APUs carve out a small shared-RAM "VRAM" that fills to 90%+ by design;
 		// skip the memory-pressure tiers for them, matching checkGPU.
-		case dev.Unreadable || (plausEdge && dev.TempC >= 90) || (plausJunc && dev.TempJunctionC >= 100) || analysis.GPUVRAMLevel(dev) == "CRIT":
+		case dev.Unreadable || (plausEdge && dev.TempC >= analysis.GPUTempEdgeCritC) ||
+			(plausJunc && dev.TempJunctionC >= analysis.GPUTempJunctionCritC) ||
+			(plausMem && dev.TempMemC >= analysis.GPUTempMemCritC) || analysis.GPUVRAMLevel(dev) == "CRIT":
 			crits++
 		// NOTE: high UtilPct alone is NOT a concern — a GPU at 95–100% util is just
 		// busy (like a CPU under load). checkGPUDevice treats sustained load as an INFO
 		// correlation signal (util≥80 AND power≥80), never a WARN; counting bare util
 		// here made `dsd gpu` falsely report "GPU elevated" on a working GPU while
 		// `dsd health` stayed clean (the #275 sibling-divergence class, BUG-089).
-		case !plausEdge || !plausJunc ||
-			(plausEdge && dev.TempC >= 80) || (plausJunc && dev.TempJunctionC >= 90) ||
+		case !plausEdge || !plausJunc || !plausMem ||
+			(plausEdge && dev.TempC >= analysis.GPUTempEdgeWarnC) ||
+			(plausJunc && dev.TempJunctionC >= analysis.GPUTempJunctionWarnC) ||
+			(plausMem && dev.TempMemC >= analysis.GPUTempMemWarnC) ||
 			(dev.Throttling && !analysis.GPUPowerCapNormal(dev)) ||
 			analysis.GPUVRAMLevel(dev) == "WARN" ||
 			// DPM at "low" only counts under real load (UtilPct >= 50, matches
