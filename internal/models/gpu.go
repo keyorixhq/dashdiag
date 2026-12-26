@@ -63,6 +63,33 @@ type GPUDevice struct {
 
 	// Deep-only
 	PowerDPMLevel string `json:"power_dpm_level,omitempty"` // "auto", "low", "high"
+
+	// RAS is the amdgpu RAS error counters (device/ras/). nil when nothing was
+	// read: no ras directory, unreadable files, or not an AMD card. A non-nil
+	// RAS with zero counts means the counters were read and are zero.
+	RAS *GPURAS `json:"ras,omitempty"`
+}
+
+// GPURAS holds the amdgpu RAS counters read from sysfs.
+type GPURAS struct {
+	// Blocks has one entry per parsed device/ras/<block>_err_count file.
+	Blocks []GPURASBlock `json:"blocks,omitempty"`
+	// BadPages is the number of retired VRAM pages listed in
+	// gpu_vram_bad_pages; nil when that file was not read or not parsed.
+	BadPages *int `json:"bad_pages,omitempty"`
+	// Unparsed names the RAS files that were read but not in the kernel's
+	// format (including "Query currently inaccessible").
+	Unparsed []string `json:"unparsed,omitempty"`
+}
+
+// GPURASBlock is one <block>_err_count file: uncorrectable (UE), correctable
+// (CE) and, for the UMC block on newer kernels, deferred (DE) error counts,
+// cumulative since the driver loaded.
+type GPURASBlock struct {
+	Block string  `json:"block"`
+	UE    uint64  `json:"ue"`
+	CE    uint64  `json:"ce"`
+	DE    *uint64 `json:"de,omitempty"`
 }
 
 // GPUDetected is a GPU found in sysfs but with no driver loaded.

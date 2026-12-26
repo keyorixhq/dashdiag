@@ -377,6 +377,7 @@ func amdCardPaths() []string {
 //   - TDP: hwmon/hwmon*/power1_cap{,_max} + power1_input (microwatts → W)
 //   - driver: device/driver symlink basename (amdgpu)
 //   - (deep) power_dpm_force_performance_level
+//   - RAS: ras/<block>_err_count + ras/gpu_vram_bad_pages (see readAMDRAS)
 //
 // gpu_busy_percent / mem_busy_percent are sampled separately (see sampleAMDBusy).
 func collectAMDGPUs(cards []string, deep bool) []models.GPUDevice {
@@ -438,6 +439,10 @@ func collectAMDGPUs(cards []string, deep bool) []models.GPUDevice {
 		if deep {
 			dev.PowerDPMLevel = strings.TrimSpace(readSysfsStr(devPath + "/power_dpm_force_performance_level"))
 		}
+
+		// RAS error counters and retired VRAM pages (datacenter cards; consumer
+		// Radeon cards have no ras directory and leave RAS nil).
+		dev.RAS = readAMDRAS(curSource(), devPath)
 
 		devices = append(devices, dev)
 	}

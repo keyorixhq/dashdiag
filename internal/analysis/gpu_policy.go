@@ -1,6 +1,8 @@
 package analysis
 
 import (
+	"fmt"
+	"math"
 	"strings"
 
 	"github.com/keyorixhq/dashdiag/internal/models"
@@ -141,4 +143,95 @@ func GPUPowerCapNormal(d models.GPUDevice) bool {
 		return false
 	}
 	return gpuTempsBelowWarn(d)
+}
+
+// GPURASLevel is the verdict for the amdgpu RAS counters: WARN when any block
+// counted an uncorrectable error or the card has retired VRAM pages, INFO when
+// only corrected or deferred errors were counted, "" when nothing was read or
+// everything read is zero. A file that was not read never counts as zero.
+func GPURASLevel(d models.GPUDevice) string {
+	if d.RAS == nil {
+		return ""
+	}
+	ue, ce, de := gpuRASTotals(d.RAS)
+	switch {
+	case ue > 0 || (d.RAS.BadPages != nil && *d.RAS.BadPages > 0):
+		return "WARN"
+	case ce > 0 || de > 0:
+		return "INFO"
+	}
+	return ""
+}
+
+// gpuRASTotals sums the per-block counts, saturating instead of wrapping.
+func gpuRASTotals(r *models.GPURAS) (ue, ce, de uint64) {
+	add := func(a, b uint64) uint64 {
+		if a+b < a {
+			return math.MaxUint64
+		}
+		return a + b
+	}
+	for _, b := range r.Blocks {
+		ue, ce = add(ue, b.UE), add(ce, b.CE)
+		if b.DE != nil {
+			de = add(de, *b.DE)
+		}
+	}
+	return ue, ce, de
+}
+
+// GPURASSummary describes the non-zero RAS counts, without the device prefix:
+// "3 uncorrectable ECC errors since driver load (umc 3); 2 retired VRAM pages
+// recorded on the card". "" when GPURASLevel is "".
+func GPURASSummary(d models.GPUDevice) string {
+	if GPURASLevel(d) == "" {
+		return ""
+	}
+	ue, ce, de := gpuRASTotals(d.RAS)
+	var parts []string
+	perBlock := func(get func(models.GPURASBlock) uint64) string {
+		var bs []string
+		for _, b := range d.RAS.Blocks {
+			if n := get(b); n > 0 {
+				bs = append(bs, fmt.Sprintf("%s %d", b.Block, n))
+			}
+		}
+		return strings.Join(bs, ", ")
+	}
+	if ue > 0 {
+		parts = append(parts, fmt.Sprintf("%d uncorrectable ECC errors since driver load (%s)", ue,
+			perBlock(func(b models.GPURASBlock) uint64 { return b.UE })))
+	}
+	if d.RAS.BadPages != nil && *d.RAS.BadPages > 0 {
+		parts = append(parts, fmt.Sprintf("%d retired VRAM pages recorded on the card", *d.RAS.BadPages))
+	}
+	if ce > 0 {
+		parts = append(parts, fmt.Sprintf("%d corrected ECC errors since driver load (%s)", ce,
+			perBlock(func(b models.GPURASBlock) uint64 { return b.CE })))
+	}
+	if de > 0 {
+		parts = append(parts, fmt.Sprintf("%d deferred ECC errors since driver load", de))
+	}
+	return strings.Join(parts, "; ")
+}
+
+// GPURASAdvice returns the hint lines for a RAS finding (amd-smi, ROCm).
+func GPURASAdvice(d models.GPUDevice) []string {
+	hints := []string{"to inspect: amd-smi metric --ecc-blocks   (totals: amd-smi metric --ecc)"}
+	if d.RAS != nil && d.RAS.BadPages != nil && *d.RAS.BadPages > 0 {
+		hints = append(hints, "to inspect: amd-smi bad-pages")
+	}
+	if GPURASLevel(d) == "WARN" {
+		hints = append(hints, "to fix: if uncorrectable errors or retired pages keep growing, drain this GPU and contact the vendor")
+	}
+	return append(hints, "note: error counts restart when the amdgpu driver loads; retired pages are kept on the card")
+}
+
+// GPURASUnparsed lists the RAS files that were read but not in the kernel's
+// format; the error status of those blocks is unverified, never "0 errors".
+func GPURASUnparsed(d models.GPUDevice) []string {
+	if d.RAS == nil {
+		return nil
+	}
+	return d.RAS.Unparsed
 }

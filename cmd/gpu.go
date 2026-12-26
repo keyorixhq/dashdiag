@@ -305,6 +305,22 @@ func gpuHints(info *models.GPUInfo, steamOS bool, mode output.OutputMode) []stri
 				"   → see who holds it: "+inspect,
 				"   → "+fix)
 		}
+		// Same RAS verdict and advice as checkGPUDevice (GPURASLevel).
+		if l := analysis.GPURASLevel(dev); l != "" {
+			icon := asciiOr("warn", iconWarnSp, mode)
+			if l == "INFO" {
+				icon = asciiOr("info", iconInfoSp, mode)
+			}
+			hints = append(hints, fmt.Sprintf("%s RAS: %s", icon, analysis.GPURASSummary(dev)))
+			for _, h := range analysis.GPURASAdvice(dev) {
+				hints = append(hints, "   → "+h)
+			}
+		}
+		if files := analysis.GPURASUnparsed(dev); len(files) > 0 {
+			hints = append(hints,
+				fmt.Sprintf("%s RAS counters not in the expected format (%s) — ECC error status unverified", asciiOr("info", iconInfoSp, mode), strings.Join(files, ", ")),
+				"   → to inspect: amd-smi metric --ecc-blocks")
+		}
 		if dev.PowerDPMLevel == "low" && dev.UtilPct >= 50 {
 			hints = append(hints,
 				fmt.Sprintf("%s GPU stuck in low-power DPM mode under load (%d%% util) — performance capped", asciiOr("warn", iconWarnSp, mode), dev.UtilPct),
@@ -411,6 +427,8 @@ func gpuConcerns(info *models.GPUInfo) (crits, warns int) {
 			(plausMem && dev.TempMemC >= analysis.GPUTempMemWarnC) ||
 			(dev.Throttling && !analysis.GPUPowerCapNormal(dev)) ||
 			analysis.GPUVRAMLevel(dev) == "WARN" ||
+			// Uncorrectable RAS errors or retired VRAM pages (checkGPUDevice).
+			analysis.GPURASLevel(dev) == "WARN" ||
 			// DPM at "low" only counts under real load (UtilPct >= 50, matches
 			// checkGPUDevice) — many power profiles legitimately park an idle GPU
 			// at "low", which is correct behavior, not a concern.

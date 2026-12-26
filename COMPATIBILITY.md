@@ -313,6 +313,17 @@ A power cap below the hardware maximum, a hot sensor or an unknown maximum keeps
 WARN. VRAM pressure is now one finding (WARN from 85 %, CRIT from 95 %) instead of
 two; the verdict level is unchanged.
 
+**GPU RAS counters (DD-AMD-3, behaviour change).** On AMD cards with RAS (Instinct and
+other datacenter parts), both commands read `device/ras/<block>_err_count` and
+`device/ras/gpu_vram_bad_pages`:
+
+| Situation | Before | Now |
+|-----------|--------|-----|
+| Any uncorrectable (UE) error since driver load, or any retired VRAM page | not read, exit `0` | WARN in both, exit `1` |
+| Corrected (CE) or deferred (DE) errors only | not read | INFO, exit `0` |
+| RAS file in an unexpected format, or "Query currently inaccessible" | not read | unverified INFO, exit `0` |
+| No `ras` directory, unreadable file, or all counters zero | not read | no finding |
+
 ### 5. The `--blob` / `decode` round-trip
 
 `dsd health --blob` emits a gzip+base64 report block; `dsd decode` reads it back.
@@ -357,6 +368,13 @@ was not measured, for every vendor, instead of reading `0`. AMD Instinct parts
 have no edge sensor (only `temp_junction_c` and `temp_mem_c`), and a `0` there
 read as a real 0 °C. A consumer should treat a missing `temp_c` as "no edge
 reading". `schema/dsd-output.json` is unchanged: it leaves `raw` unconstrained.
+
+**GPU RAS JSON (DD-AMD-3, additive).** An AMD device may carry a `ras` object:
+`blocks` (one `{block, ue, ce, de?}` per parsed `<block>_err_count`; `de` only where
+the kernel prints it), `bad_pages` (retired-page count, present only when the list
+was read and parsed) and `unparsed` (file names read but not in the kernel format).
+A missing `ras` means the counters were not read; it never means zero errors. A
+present `ras` with zero counts means they were read and are zero.
 
 ### Hidden / experimental flags
 
