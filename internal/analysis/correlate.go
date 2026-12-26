@@ -60,7 +60,7 @@ func Correlate(insights []models.Insight) []Correlation {
 	if c, ok := ruleNetworkDegradedUnderLoad(idx); ok {
 		out = append(out, c)
 	}
-	if c, ok := ruleGPUSustainedLoad(idx); ok {
+	if c, ok := ruleGPUSustainedLoad(idx, insights); ok {
 		out = append(out, c)
 	}
 	if c, ok := ruleIODrivenLoad(idx); ok {
@@ -323,14 +323,13 @@ func ruleNetworkDegradedUnderLoad(idx map[string]indexEntry) (Correlation, bool)
 // correlated with Thermal WARN at 61°C and VRAM at 83%.
 //
 // Required signals:
-//   - GPU INFO (sustained compute: util ≥ 80%, power ≥ 80W)
+//   - the GPU sustained-compute insight itself (util ≥ 80%, power ≥ 80W).
+//     Any other GPU finding is not load evidence: full VRAM held by an idle
+//     process, or a GPU with no driver, must not read as "under load".
 //   - Thermal WARN/CRIT OR Memory WARN/CRIT OR VRAM WARN/CRIT
-func ruleGPUSustainedLoad(idx map[string]indexEntry) (Correlation, bool) {
-	// GPU active = INFO (sustained load insight) OR WARN (VRAM pressure).
-	// When VRAM is WARN, the index key "gpu" holds WARN (worst wins),
-	// so we check atLeast INFO to catch both cases.
-	gpuActive := atLeast(idx, corrCatGPU, "INFO")
-	if !gpuActive {
+func ruleGPUSustainedLoad(idx map[string]indexEntry, insights []models.Insight) (Correlation, bool) {
+	gpuLoaded, vramElevated := gpuLoadSignals(insights)
+	if !gpuLoaded {
 		return Correlation{}, false
 	}
 
@@ -339,7 +338,6 @@ func ruleGPUSustainedLoad(idx map[string]indexEntry) (Correlation, bool) {
 	// exactly or the thermal dimension of this correlation never fires.
 	thermalElevated := atLeast(idx, corrCatCPUThermal, "WARN")
 	memoryElevated := atLeast(idx, corrCatMemory, "WARN")
-	vramElevated := atLeast(idx, corrCatGPU, "WARN") // VRAM WARN fires at 85%
 
 	if !thermalElevated && !memoryElevated && !vramElevated {
 		return Correlation{}, false
@@ -363,9 +361,27 @@ func ruleGPUSustainedLoad(idx map[string]indexEntry) (Correlation, bool) {
 		Name:    "GPU Sustained Compute Load",
 		Level:   "WARN",
 		Summary: summary,
-		Action:  "inspect: nvidia-smi dmon -s pucvmt -d 5",
+		Action:  "inspect: nvidia-smi dmon -s pucvmt -d 5 (NVIDIA) or amd-smi monitor (AMD)",
 		Checks:  checks,
 	}, true
+}
+
+// gpuLoadSignals scans the GPU insights for the sustained-compute insight
+// (real load evidence) and for VRAM pressure at WARN or above. The index keeps
+// only the worst GPU level, which cannot tell the two apart.
+func gpuLoadSignals(insights []models.Insight) (loaded, vram bool) {
+	for _, ins := range insights {
+		if !strings.EqualFold(ins.Check, corrCatGPU) {
+			continue
+		}
+		if ins.Level == "INFO" && strings.Contains(ins.Message, gpuLoadMarker) {
+			loaded = true
+		}
+		if (ins.Level == "WARN" || ins.Level == "CRIT") && strings.Contains(ins.Message, gpuVRAMMarker) {
+			vram = true
+		}
+	}
+	return loaded, vram
 }
 
 // ruleIODrivenLoad fires when load average is elevated but CPU user time is low

@@ -417,9 +417,9 @@ func checkGPUDevice(dev models.GPUDevice, prefix string, steamOS bool) []models.
 	// VRAM pressure: one finding at the higher severity (GPUVRAMLevel skips
 	// APUs), with the vendor's own tool and advice that fits the card class.
 	if l := GPUVRAMLevel(dev); l != "" {
-		msg := fmt.Sprintf("%s VRAM usage at %.0f%% — high memory pressure", prefix, GPUVRAMPct(dev))
+		msg := fmt.Sprintf("%s %s %.0f%% — high memory pressure", prefix, gpuVRAMMarker, GPUVRAMPct(dev))
 		if dev.MemTotalMB > 0 {
-			msg = fmt.Sprintf("%s VRAM usage at %.0f%% (%d/%d MB) — high memory pressure", prefix, GPUVRAMPct(dev), dev.MemUsedMB, dev.MemTotalMB)
+			msg = fmt.Sprintf("%s %s %.0f%% (%d/%d MB) — high memory pressure", prefix, gpuVRAMMarker, GPUVRAMPct(dev), dev.MemUsedMB, dev.MemTotalMB)
 		}
 		inspect, fix := GPUVRAMAdvice(dev)
 		out = append(out, insight(l, corrCatGPU, msg, []string{"to inspect: " + inspect, "to fix: " + fix}))
@@ -441,7 +441,7 @@ func checkGPUDevice(dev models.GPUDevice, prefix string, steamOS bool) []models.
 	// thermal or memory pressure signals.
 	if UtilPctPlausible(dev.UtilPct) && dev.UtilPct >= 80 && dev.PowerDrawW >= 80 {
 		out = append(out, insight("INFO", corrCatGPU,
-			fmt.Sprintf("%s sustained compute load — util %d%%, %.0fW", prefix, dev.UtilPct, dev.PowerDrawW),
+			fmt.Sprintf("%s %s — util %d%%, %.0fW", prefix, gpuLoadMarker, dev.UtilPct, dev.PowerDrawW),
 			nil,
 		))
 	}

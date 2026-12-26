@@ -79,3 +79,10 @@ func GPUVRAMAdvice(d models.GPUDevice) (inspect, fix string) {
 	}
 	return inspect, "close GPU-heavy apps or lower texture/resolution settings"
 }
+
+// Message markers the GPU correlation rule matches (correlate.go
+// gpuLoadSignals); checkGPUDevice builds its messages from the same constants.
+const (
+	gpuLoadMarker = "sustained compute load"
+	gpuVRAMMarker = "VRAM usage at"
+)
