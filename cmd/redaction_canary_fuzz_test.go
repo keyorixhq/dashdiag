@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bytes"
 	"strings"
 	"testing"
 )
@@ -63,12 +64,21 @@ func anyPromised(fs []canaryFinding) bool {
 
 // FuzzRedactionCanary varies which canaries are present and how each one is
 // embedded; any promised class that survives in a share output or a
-// sanitized bundle is a failure. Failures name class and variant only.
+// sanitized bundle is a failure. Failures name class and variant only. Each
+// input checks the share outputs and ONE bundle variant, chosen by enc>>3.
 func FuzzRedactionCanary(f *testing.F) {
 	f.Add(uint64(1), uint16(0x1ff), uint8(0))
 	f.Add(uint64(2), uint16(0x0ff), uint8(1))
 	f.Add(uint64(3), uint16(0x155), uint8(6))
 	f.Add(uint64(4), uint16(0x1aa), uint8(7))
+	// enc>>3 picks the bundle variant (mod 3): the seeds cover all three.
+	f.Add(uint64(5), uint16(0x1ff), uint8(1<<3))
+	f.Add(uint64(6), uint16(0x1ff), uint8(2<<3))
+	// Unpack the golden bundle once for the whole run; each input loads a private copy.
+	if dir := f.TempDir(); stageGoldenBundle(dir) == nil {
+		canaryGoldenDir = dir
+		f.Cleanup(func() { canaryGoldenDir = "" })
+	}
 	f.Fuzz(func(t *testing.T, seed uint64, mask uint16, enc uint8) {
 		present := map[string]bool{}
 		for i, cl := range allClasses {
@@ -99,7 +109,9 @@ func FuzzRedactionCanary(f *testing.F) {
 		}
 		src := syntheticShareSourceWrap(t, tab, wrap)
 		outs := shareOutputs(t, src, "fuzz/")
-		outs = append(outs, plantedBundleOutputs(t, tab)...)
+		// One bundle variant per input (the whole bundle round trip is the expensive part).
+		variant := canaryBundleVariants[int(enc>>3)%len(canaryBundleVariants)]
+		outs = append(outs, plantedBundleVariantOutput(t, tab, variant))
 		for _, fd := range scanOutputs(outs, tab) {
 			if fd.Promised {
 				t.Errorf("promised class survived: output=%s class=%s variant=%s", fd.Output, fd.Class, fd.Variant)
@@ -116,5 +128,43 @@ func TestCanaryIPShapeNeverLoopback(t *testing.T) {
 		if strings.HasPrefix(mkCanary(clsIP, seed).Raw, "127.") {
 			t.Fatalf("seed %d yields a loopback address", seed)
 		}
+	}
+}
+
+// TestCanaryGoldenStagingMatchesTarball: the per-process staged golden bundle (what the fuzz
+// target loads) yields the same planted, packed bundle as loading the tarball fresh, for every
+// variant, and the oracle fires on it for a bundle claimed to promise more than it delivers.
+func TestCanaryGoldenStagingMatchesTarball(t *testing.T) {
+	tab := buildCanaryTable(canarySeed(), nil)
+	fresh := map[string]canaryOutput{}
+	for _, v := range canaryBundleVariants {
+		fresh[v] = plantedBundleVariantOutput(t, tab, v)
+	}
+	dir := t.TempDir()
+	if err := stageGoldenBundle(dir); err != nil {
+		t.Fatal(err)
+	}
+	canaryGoldenDir = dir
+	t.Cleanup(func() { canaryGoldenDir = "" })
+	for _, v := range canaryBundleVariants {
+		// load twice: the first input must not leak into the second
+		for range 2 {
+			got := plantedBundleVariantOutput(t, tab, v)
+			want := fresh[v]
+			if len(got.Bytes) != len(want.Bytes) {
+				t.Fatalf("%s: %d views via staged bundle, %d via tarball", v, len(got.Bytes), len(want.Bytes))
+			}
+			for i := 1; i < len(got.Bytes); i++ { // [0] is the gzip stream, which embeds timestamps
+				if !bytes.Equal(got.Bytes[i], want.Bytes[i]) {
+					t.Fatalf("%s: view %d differs between staged and fresh golden bundle", v, i)
+				}
+			}
+		}
+	}
+	// Planted defect through the staged path: an unsanitized bundle claimed as sanitized.
+	o := plantedBundleVariantOutput(t, tab, "none")
+	o.Promised = func(string) bool { return true }
+	if len(scanOutputs([]canaryOutput{o}, tab)) < 4 {
+		t.Error("oracle missed the unsanitized bundle loaded from the staged golden bundle")
 	}
 }
