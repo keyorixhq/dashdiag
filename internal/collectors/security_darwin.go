@@ -3,7 +3,6 @@
 package collectors
 
 import (
-	"bufio"
 	"context"
 	"path/filepath"
 	"strconv"
@@ -191,19 +190,22 @@ func parseDarwinSudoersFile(path string, info *models.SecurityInfo) {
 		return
 	}
 	defer f.Close() //nolint:errcheck
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if strings.HasPrefix(line, "#") || !strings.Contains(line, "NOPASSWD") {
+	lines, err := readSudoersLines(f)
+	if err != nil {
+		// A read that cannot finish leaves the list incomplete: unverified.
+		info.SudoersUnreadable = true
+	}
+	for _, line := range lines {
+		rule, ok := parseSudoersRule(line)
+		if !ok || !rule.nopasswd {
 			continue
 		}
-		fields := strings.Fields(line)
-		if len(fields) > 0 && fields[0] != "ALL" {
-			info.SudoNopasswd = append(info.SudoNopasswd, fields[0])
+		// "ALL ... NOPASSWD: <one command>" is benign, but "NOPASSWD: ALL" for
+		// everyone is passwordless root and is listed.
+		if rule.user == "ALL" && !rule.allCmds {
+			continue
 		}
-	}
-	if err := scanner.Err(); err != nil {
-		return
+		info.SudoNopasswd = append(info.SudoNopasswd, rule.user)
 	}
 }
 
