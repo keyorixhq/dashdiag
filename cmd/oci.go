@@ -51,7 +51,7 @@ func runOCI(cmd *cobra.Command, _ []string) error {
 		if mode == output.ModeJSON {
 			enc := json.NewEncoder(os.Stdout)
 			enc.SetIndent("", "  ")
-			return enc.Encode(&models.OCIInfo{})
+			return encodeOrFail(enc, &models.OCIInfo{})
 		}
 		fmt.Println()
 		fmt.Println(render.StyleInfo.Render(asciiOr("info", "ℹ️  ", mode) +
@@ -96,7 +96,7 @@ func runOCI(cmd *cobra.Command, _ []string) error {
 	if mode == output.ModeJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
-		return enc.Encode(info)
+		return encodeOrFail(enc, info)
 	}
 
 	printOCIReport(os.Stdout, info, elapsed, mode)

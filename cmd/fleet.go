@@ -109,7 +109,10 @@ func runFleet(cmd *cobra.Command, args []string) error {
 	summary := fleet.Summarize(results)
 
 	if jsonOut {
-		data, _ := json.MarshalIndent(summary, "", "  ")
+		data, err := json.MarshalIndent(summary, "", "  ")
+		if err != nil {
+			return &fatalPreflightError{err: fmt.Errorf("could not write the JSON report: %w", err)}
+		}
 		fmt.Println(string(data))
 	} else {
 		printFleetTable(summary, mode)

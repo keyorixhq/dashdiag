@@ -102,7 +102,9 @@ func runCVE(cmd *cobra.Command, args []string) error {
 			if jsonOut {
 				enc := json.NewEncoder(os.Stdout)
 				enc.SetIndent("", "  ")
-				_ = enc.Encode(r)
+				if err := encodeOrFail(enc, r); err != nil {
+					return err
+				}
 				continue
 			}
 			printOVALResult(r)
@@ -121,7 +123,7 @@ func runCVE(cmd *cobra.Command, args []string) error {
 		if jsonOut {
 			enc := json.NewEncoder(os.Stdout)
 			enc.SetIndent("", "  ")
-			return enc.Encode(r)
+			return encodeOrFail(enc, r)
 		}
 		printAllCVEs(r)
 		return nil
@@ -169,9 +171,9 @@ func runCVEChecks(ctx context.Context, args []string, jsonOut bool) error {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
 		if len(results) == 1 {
-			return enc.Encode(results[0])
+			return encodeOrFail(enc, results[0])
 		}
-		return enc.Encode(results)
+		return encodeOrFail(enc, results)
 	}
 
 	for _, r := range results {
@@ -575,7 +577,7 @@ func runOVALScan(ctx context.Context, ovalPath string, jsonOut bool) error {
 	if jsonOut {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
-		return enc.Encode(results)
+		return encodeOrFail(enc, results)
 	}
 
 	printOVALScanResults(results)

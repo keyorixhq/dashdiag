@@ -5,6 +5,7 @@ package collectors
 import (
 	"context"
 	"fmt"
+	"math"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -98,7 +99,7 @@ func readHwmonTemps(ctx context.Context, hwmon string, info *models.ThermalInfo)
 			continue
 		}
 		milliC, err := strconv.ParseFloat(strings.TrimSpace(string(raw)), 64)
-		if err != nil {
+		if err != nil || math.IsNaN(milliC) || math.IsInf(milliC, 0) {
 			readFailed = true
 			continue
 		}
@@ -143,7 +144,7 @@ func readThermalZone(ctx context.Context, info *models.ThermalInfo) {
 			continue
 		}
 		milliC, err := strconv.ParseFloat(strings.TrimSpace(string(raw)), 64)
-		if err != nil {
+		if err != nil || math.IsNaN(milliC) || math.IsInf(milliC, 0) {
 			continue
 		}
 		tempC := milliC / 1000.0

@@ -76,3 +76,12 @@ standing guards, each with a red/green proof.
     `sanitizeResult`, and fails if a model type gains an unexported field or a byte-slice
     field (text the walk cannot reach) or is missing from `modelRegistry`. The raw bytes
     under `source` (bundle evidence) are out of scope by design.
+
+12. **A collector result never holds a NaN or Inf past ingestion.** `sanitizeResult` also
+    walks every float of `Result.Data` (`source.FirstNonFinite`, same fields as
+    `encoding/json` sees). One non-finite value drops `Data` and sets `Err` (an error the
+    collector returned with it stays in the chain), so analysis reports the check as
+    unverified instead of a measured 0, and the report stays encodable. Guards:
+    `finite_guard_test.go` (every model type with every float set to NaN, +Inf and -Inf;
+    `FuzzIngestionFinite`) and `source/finite_test.go`. Parsers still reject such values
+    themselves (`parsefloat_governance_test.go`); this is the backstop.

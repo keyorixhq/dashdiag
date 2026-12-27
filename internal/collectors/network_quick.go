@@ -506,7 +506,7 @@ func parseSysPingOutput(out string) (ms, lossPct float64, ok bool) {
 			if _, after, ok := strings.Cut(line, "="); ok {
 				rtts := strings.Split(strings.TrimSpace(after), "/")
 				if len(rtts) >= 2 {
-					if v, err := strconv.ParseFloat(strings.TrimSpace(rtts[1]), 64); err == nil {
+					if v, ok := parseFiniteFloat(strings.TrimSpace(rtts[1])); ok {
 						ms = v
 					}
 				}

@@ -260,8 +260,8 @@ func parseKmsg(ctx context.Context, info *models.LogsInfo, lookback time.Duratio
 	if len(fields) == 0 {
 		return
 	}
-	uptimeSec, err := strconv.ParseFloat(fields[0], 64)
-	if err != nil {
+	uptimeSec, ok := parseFiniteFloat(fields[0])
+	if !ok {
 		return
 	}
 	nowUsec := uptimeSec * 1e6
@@ -289,8 +289,8 @@ func parseKmsg(ctx context.Context, info *models.LogsInfo, lookback time.Duratio
 		if len(metaParts) < 3 {
 			continue
 		}
-		tsUsec, err := strconv.ParseFloat(metaParts[2], 64)
-		if err != nil {
+		tsUsec, ok := parseFiniteFloat(metaParts[2])
+		if !ok {
 			continue
 		}
 		if nowUsec-tsUsec > lookbackUsec {

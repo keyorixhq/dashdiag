@@ -51,7 +51,7 @@ func runAWS(cmd *cobra.Command, _ []string) error {
 		if mode == output.ModeJSON {
 			enc := json.NewEncoder(os.Stdout)
 			enc.SetIndent("", "  ")
-			return enc.Encode(&models.AWSInfo{})
+			return encodeOrFail(enc, &models.AWSInfo{})
 		}
 		fmt.Println()
 		fmt.Println(render.StyleInfo.Render(asciiOr("info", "ℹ️  ", mode) +
@@ -96,7 +96,7 @@ func runAWS(cmd *cobra.Command, _ []string) error {
 	if mode == output.ModeJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
-		return enc.Encode(info)
+		return encodeOrFail(enc, info)
 	}
 
 	printAWSReport(os.Stdout, info, elapsed, mode)

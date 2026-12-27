@@ -51,7 +51,7 @@ func runGCP(cmd *cobra.Command, _ []string) error {
 		if mode == output.ModeJSON {
 			enc := json.NewEncoder(os.Stdout)
 			enc.SetIndent("", "  ")
-			return enc.Encode(&models.GCPInfo{})
+			return encodeOrFail(enc, &models.GCPInfo{})
 		}
 		fmt.Println()
 		fmt.Println(render.StyleInfo.Render(asciiOr("info", "ℹ️  ", mode) +
@@ -96,7 +96,7 @@ func runGCP(cmd *cobra.Command, _ []string) error {
 	if mode == output.ModeJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
-		return enc.Encode(info)
+		return encodeOrFail(enc, info)
 	}
 
 	printGCPReport(os.Stdout, info, elapsed, mode)

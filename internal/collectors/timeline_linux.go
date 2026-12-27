@@ -545,13 +545,17 @@ func parseDmesgMonotonicLine(line string, since, bootTime time.Time) *models.Tim
 	}
 	offsetStr := strings.TrimSpace(line[1:end])
 	msg := strings.TrimSpace(line[end+1:])
-	offsetSec, err := strconv.ParseFloat(offsetStr, 64)
-	if err != nil {
+	// A non-finite or absurd offset would put ts outside the years JSON can encode.
+	offsetSec, ok := parseFiniteFloat(offsetStr)
+	if !ok || offsetSec > maxDmesgOffsetSec {
 		return nil
 	}
 	ts := bootTime.Add(time.Duration(offsetSec * float64(time.Second)))
 	return buildDmesgEvent(ts, since, "", msg)
 }
+
+// maxDmesgOffsetSec bounds a dmesg monotonic offset (about 31 years of uptime).
+const maxDmesgOffsetSec = 1e9
 
 // buildDmesgEvent applies the severity/window/subsystem logic shared by
 // both dmesg shapes to an already-parsed (timestamp, kernLevel, message)

@@ -110,6 +110,11 @@ see §4).
   absent while an `unverified` insight says it could not look. "Nothing meaningful
   ran" is never inferred from insights. (`not_checked_subchecks` also appears on
   such an absent-but-unverified `not_checked` entry, listing why.)
+- **Non-finite numbers.** A collector result that holds a NaN or infinite number is
+  not passed on as data: the check is `not_checked` with an `unverified` insight
+  (the same as a collector that errored), never a `0`. If a JSON or YAML report still
+  cannot be written, `dsd health` writes nothing to stdout, prints the reason to
+  stderr and exits 3 (no verdict), as the other `--json` commands do.
 - **Not applicable.** A collector with nothing to check on the host (no GPU, no
   Docker, not a cloud VM; nil data, or `Available=false`, and no insight) is
   `not_applicable`. It stays **out of `checks[]`** (the omission rule above is

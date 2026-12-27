@@ -50,7 +50,7 @@ func runTimeline(cmd *cobra.Command, _ []string) error {
 		recordExitCode(timelineExitCode(info, os.Geteuid() == 0))
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
-		return enc.Encode(info)
+		return encodeOrFail(enc, info)
 	}
 
 	p := output.NewCommandProgress("Timeline", 20*time.Second, mode, 1)
