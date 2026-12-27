@@ -38,7 +38,7 @@ These change an exit code, a verdict or a JSON/YAML value that a script may read
 - `dsd` marks host data in MCP tool results: `dsd_health`, `dsd_replay`, `dsd_diff` and `dsd_share` end with a second text block saying that the values were read from the host or a bundle and are data, not instructions. The first block is unchanged (#1333).
 
 ### Changed
-- VRAM pressure on a GPU is one finding (WARN from 85%, CRIT from 95%) instead of two at 90% and above. The advice names the vendor's tool (`amd-smi process` or `rocm-smi --showpids` for AMD, `nvidia-smi --query-compute-apps` for NVIDIA) and gives texture/resolution advice only for cards of 32 GB or less.
+- VRAM pressure on a GPU is one finding (WARN from 85%, CRIT from 95%) instead of two at 90% and above. The advice names the vendor's tool (`amd-smi process` or `rocm-smi --showpids` for AMD, `nvidia-smi --query-compute-apps` for NVIDIA) and gives texture/resolution advice only for cards with less than 40 GB of VRAM.
 - The "GPU Sustained Compute Load" correlation no longer fires on an idle GPU whose VRAM is merely full, or on a GPU with no driver.
 - The GPU edge-temperature advice names the vendor's tool (`amd-smi metric --temperature`, `rocm-smi --showtemp` or `sensors` for AMD; the hwmon file for Intel) instead of `nvidia-smi`, and the `dsd health --gpu` help no longer says the check runs only through `nvidia-smi`.
 - `dsd replay` no longer starts `systemctl` while detecting the host profile; the service-state probes are answered from the bundle, and a probe the bundle did not record reads as not active. A replay of a GPU host with no driver gives the driver hint from the captured host, not the replaying machine (#1325).
@@ -59,7 +59,7 @@ Hardening of how text that comes from the host, files and the network is handled
 
 ### Known limits of the AMD Instinct support
 - Checked on one real AMD Instinct MI300X (1 GPU, a virtual function in a KVM guest, amdgpu 7.1.3, ROCm 10.2): idle, full load, VRAM at 92% and 97%, driver unloaded, device unbound.
-- 8-GPU nodes (card numbers above 9, several partitions) were tested with synthetic data only.
+- A card number above 9 was checked on the same host with one GPU (it was moved to `card10`). Nodes with 8 GPUs were tested with synthetic data only.
 - Non-zero RAS counters and retired pages were never observed on hardware; the parsers follow the kernel's documented format and are tested with synthetic input. On the one host measured, every counter was 0.
 - Bare-metal MI300X hosts, other Instinct models and MI-series physical functions were not tested.
 
