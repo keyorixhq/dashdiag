@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -152,6 +153,7 @@ func parseSessions(out string) *models.SessionsInfo {
 	for ip := range uniqueIPs {
 		info.UniqueIPs = append(info.UniqueIPs, ip)
 	}
+	sort.Strings(info.UniqueIPs) // map order is random; keep the JSON and the advice stable
 	return info
 }
 

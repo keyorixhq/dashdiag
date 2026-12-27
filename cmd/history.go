@@ -89,7 +89,7 @@ func runHistory(cmd *cobra.Command, _ []string) error {
 	if jsonOut {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
-		return enc.Encode(rows)
+		return encodeOrFail(enc, rows)
 	}
 
 	printHistoryTable(rows, host)

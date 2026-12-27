@@ -51,7 +51,7 @@ func runVMware(cmd *cobra.Command, _ []string) error {
 		if mode == output.ModeJSON {
 			enc := json.NewEncoder(os.Stdout)
 			enc.SetIndent("", "  ")
-			return enc.Encode(&models.VMwareInfo{})
+			return encodeOrFail(enc, &models.VMwareInfo{})
 		}
 		fmt.Println()
 		fmt.Println(render.StyleInfo.Render(asciiOr("info", "ℹ️  ", mode) +
@@ -96,7 +96,7 @@ func runVMware(cmd *cobra.Command, _ []string) error {
 	if mode == output.ModeJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
-		return enc.Encode(info)
+		return encodeOrFail(enc, info)
 	}
 
 	printVMwareReport(os.Stdout, info, elapsed, mode)

@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math"
 	"runtime"
 	"strconv"
 	"strings"
@@ -57,11 +58,20 @@ func parseLoadAvg(r io.Reader) (load1, load5, load15 float64, err error) {
 	if load1, err = strconv.ParseFloat(fields[0], 64); err != nil {
 		return 0, 0, 0, fmt.Errorf("parsing load1: %w", err)
 	}
+	if math.IsNaN(load1) || math.IsInf(load1, 0) {
+		return 0, 0, 0, fmt.Errorf("parsing load1: not a finite number")
+	}
 	if load5, err = strconv.ParseFloat(fields[1], 64); err != nil {
 		return 0, 0, 0, fmt.Errorf("parsing load5: %w", err)
 	}
+	if math.IsNaN(load5) || math.IsInf(load5, 0) {
+		return 0, 0, 0, fmt.Errorf("parsing load5: not a finite number")
+	}
 	if load15, err = strconv.ParseFloat(fields[2], 64); err != nil {
 		return 0, 0, 0, fmt.Errorf("parsing load15: %w", err)
+	}
+	if math.IsNaN(load15) || math.IsInf(load15, 0) {
+		return 0, 0, 0, fmt.Errorf("parsing load15: not a finite number")
 	}
 	return load1, load5, load15, nil
 }
@@ -435,8 +445,8 @@ func parseDarwinCPUUsage(out string) float64 {
 			if !strings.HasSuffix(fields[i], "%") {
 				continue
 			}
-			val, err := strconv.ParseFloat(strings.TrimSuffix(fields[i], "%"), 64)
-			if err != nil {
+			val, ok := parseFiniteFloat(strings.TrimSuffix(fields[i], "%"))
+			if !ok {
 				continue
 			}
 			switch fields[i+1] {

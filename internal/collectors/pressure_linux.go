@@ -5,7 +5,6 @@ package collectors
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -101,8 +100,8 @@ func readPSIString(content string) ([]models.PSILine, error) {
 			if len(kv) != 2 {
 				continue
 			}
-			v, err := strconv.ParseFloat(kv[1], 64)
-			if err != nil {
+			v, ok := parseFiniteFloat(kv[1])
+			if !ok {
 				continue
 			}
 			switch kv[0] {

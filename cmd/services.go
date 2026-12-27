@@ -68,10 +68,11 @@ func runServices(cmd *cobra.Command, _ []string) error {
 
 	if mode == output.ModeJSON {
 		data, err := json.MarshalIndent(info, "", "  ")
-		if err == nil {
-			_, _ = os.Stdout.Write(data)
-			_, _ = os.Stdout.Write([]byte("\n"))
+		if err != nil {
+			return &fatalPreflightError{err: fmt.Errorf("could not write the JSON report: %w", err)}
 		}
+		_, _ = os.Stdout.Write(data)
+		_, _ = os.Stdout.Write([]byte("\n"))
 		return nil
 	}
 
@@ -144,10 +145,11 @@ func runServicesDeep(cmd *cobra.Command, _ []string) error {
 
 	if mode == output.ModeJSON {
 		data, err := json.MarshalIndent(deep, "", "  ")
-		if err == nil {
-			_, _ = os.Stdout.Write(data)
-			_, _ = os.Stdout.Write([]byte("\n"))
+		if err != nil {
+			return &fatalPreflightError{err: fmt.Errorf("could not write the JSON report: %w", err)}
 		}
+		_, _ = os.Stdout.Write(data)
+		_, _ = os.Stdout.Write([]byte("\n"))
 		return nil
 	}
 

@@ -200,26 +200,5 @@ func fileUsesSharedFloatGuard(body *ast.BlockStmt) bool {
 // "twelve times missed a sibling" pattern. A follow-up sweep matching PRs
 // #722-724's scope, not this fix, should close them.
 var parseFloatGateExemptions = map[string]string{
-	"internal/collectors/lvm_parse.go:153":  "parsed value is discarded — only err distinguishes a numeric field from a non-numeric one; there is no NaN/Inf to leak",
-	"internal/collectors/nvme_linux.go:177": "already guarded: err==nil && k>0 && !math.IsInf(k,0) in the same condition (k>0 rejects NaN too, since all NaN comparisons are false)",
-	"internal/collectors/nvme_linux.go:186": "already guarded: err==nil && !math.IsNaN(c) && !math.IsInf(c,0) in the same condition",
-
-	"internal/collectors/network_quick.go:498":    "ping loss parse — the same condition requires 0 <= v <= 100, which rejects NaN and Inf (S14)",
-	"internal/collectors/network_quick.go:509":    "ping RTT parse — a NaN/Inf RTT feeds a <100ms-style WARN threshold that fails loud (not a false-OK); low realistic attacker control (local ping output)",
-	"internal/collectors/cpuinfo.go:67":           "cpu MHz — display-only field, no verdict threshold reads it",
-	"internal/collectors/pressure_linux.go:104":   "kernel-authored /proc/pressure/* value; a NaN PSI avg fails every WARN/CRIT threshold loud rather than false-OK",
-	"internal/collectors/postgres_linux.go:140":   "lag>=0 in the same condition rejects NaN and negative; +Inf slips through but only makes the >300s WARN/CRIT threshold fire, never a false-OK",
-	"internal/collectors/cpu.go:57":               "kernel-authored /proc/loadavg field 1; feeds a load-average WARN/CRIT threshold that fails loud on NaN, never false-OK",
-	"internal/collectors/cpu.go:60":               "kernel-authored /proc/loadavg field 2, same shape as :57",
-	"internal/collectors/cpu.go:63":               "kernel-authored /proc/loadavg field 3, same shape as :57",
-	"internal/collectors/cpu.go:438":              "per-core busy%% from /proc/stat deltas; a NaN core percentage is a display-only anomaly, not a verdict input",
-	"internal/collectors/thermal_linux.go:100":    "milliC parse — the caller's TempPlausible(c,ceiling) range check (analysis/temp.go) already rejects NaN/Inf before any verdict reads the value",
-	"internal/collectors/thermal_linux.go:145":    "same TempPlausible downstream guard as :100",
-	"internal/collectors/thermal_notlinux.go:83":  "v>0 in the same condition rejects NaN; TempPlausible (analysis/temp.go) rejects +Inf downstream before any verdict reads the value",
-	"internal/collectors/thermal_notlinux.go:102": "same TempPlausible downstream guard as :83",
-	"internal/collectors/thermal_notlinux.go:130": "same TempPlausible downstream guard as :83",
-	"internal/collectors/logs_linux.go:263":       "kmsg lookback-window boundary; a NaN/Inf timestamp makes the window filter a no-op (extra/missing log lines), not a verdict false-OK",
-	"internal/collectors/logs_linux.go:292":       "kmsg entry timestamp, same shape as :243",
-	"internal/collectors/timeline_linux.go:548":   "dmesg monotonic-offset fallback (C3); a NaN/Inf offset makes ts.Before(since) unpredictable, dropping or keeping one event from the fallback-only path — a display/completeness quirk on an already-degraded (busybox/no-time-format) source, not a verdict false-OK, same shape as logs_linux.go's kmsg lookback boundary above",
-	"internal/collectors/ipmi_linux.go:128":       "sensor.Value is display-only — the health verdict for this sensor comes from ipmitool's own Status string field, never from Value numerically",
+	"internal/collectors/lvm_parse.go:153": "parsed value is discarded — only err distinguishes a numeric field from a non-numeric one; there is no NaN/Inf to leak into the report or the JSON",
 }

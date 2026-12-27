@@ -408,7 +408,9 @@ func toolCapture(ctx context.Context, _ *mcp.CallToolRequest, in mcpCaptureInput
 		Created:    time.Now().UTC().Format(time.RFC3339),
 		Note:       "dsd mcp capture",
 	}
-	if data, err := render.RenderJSON(results, insights); err == nil {
+	if data, err := render.RenderJSON(results, insights); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: the bundle has no embedded health.json: %v\n", err)
+	} else {
 		b.PutFile("/__dsd__/health.json", data)
 	}
 

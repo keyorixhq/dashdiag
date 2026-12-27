@@ -1,7 +1,9 @@
 package cmd
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 
 	"github.com/keyorixhq/dashdiag/internal/analysis"
 	"github.com/keyorixhq/dashdiag/internal/models"
@@ -31,6 +33,17 @@ func fatalPreflight(err error) error {
 		return nil
 	}
 	return &fatalPreflightError{err: err}
+}
+
+// encodeOrFail writes v through enc. json.Encoder marshals before it writes, so
+// on an error nothing reached stdout; the error is returned as a
+// fatalPreflightError so the command prints it to stderr and exits 3 (no verdict
+// could be delivered) instead of leaving an empty document behind a normal code.
+func encodeOrFail(enc *json.Encoder, v any) error {
+	if err := enc.Encode(v); err != nil {
+		return &fatalPreflightError{err: fmt.Errorf("could not write the JSON report: %w", err)}
+	}
+	return nil
 }
 
 // exitCodeForExecuteError maps a top-level Cobra dispatch error to a process

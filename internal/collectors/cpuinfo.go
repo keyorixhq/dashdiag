@@ -64,7 +64,7 @@ func parseProcCPUInfo(data string) procCPUInfo {
 			}
 		case "cpu MHz": // x86
 			if info.freqMHz == 0 {
-				if f, err := strconv.ParseFloat(val, 64); err == nil {
+				if f, ok := parseFiniteFloat(val); ok {
 					info.freqMHz = f
 				}
 			}

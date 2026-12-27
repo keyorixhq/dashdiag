@@ -14,6 +14,8 @@ import (
 // Renderers still sanitize on output; this makes the model itself safe to print,
 // log or serialize, including fields a renderer was never taught about.
 //
+// A result holding a NaN or Inf anywhere is treated the same way (see below).
+//
 // If the walk cannot finish, the data is dropped and the collector reports an
 // error, which analysis turns into an "unverified" insight: never raw data.
 func sanitizeResult(r Result) Result {
@@ -23,6 +25,18 @@ func sanitizeResult(r Result) Result {
 			return Result{Name: r.Name, Err: fmt.Errorf("collector %s: result could not be sanitized: %w", r.Name, err)}
 		}
 		r.Data = data
+		// A NaN or Inf cannot be encoded as JSON and would take the whole report
+		// down with it. Writing 0 instead would read as a measured value, so the
+		// data is dropped and the check is reported as unverified, like a walk that
+		// cannot finish.
+		if path, bad := source.FirstNonFinite(r.Data); bad {
+			nonFinite := fmt.Errorf("collector %s: result held a non-finite number at %s: not a measurement", r.Name, path)
+			r.Data = nil
+			if r.Err != nil {
+				nonFinite = fmt.Errorf("%w; collector also returned: %w", nonFinite, r.Err)
+			}
+			r.Err = nonFinite
+		}
 	}
 	if r.Err != nil {
 		if msg := r.Err.Error(); source.SanitizeText(msg) != msg {
