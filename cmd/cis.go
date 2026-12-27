@@ -126,7 +126,7 @@ func runCIS(cmd *cobra.Command, _ []string) error {
 			}
 			enc := json.NewEncoder(os.Stdout)
 			enc.SetIndent("", "  ")
-			return enc.Encode(groups)
+			return encodeOrFail(enc, groups)
 		}
 		printBSIReport(groups, failOnly, mode)
 		return nil
@@ -147,7 +147,7 @@ func runCIS(cmd *cobra.Command, _ []string) error {
 			}
 			enc := json.NewEncoder(os.Stdout)
 			enc.SetIndent("", "  ")
-			return enc.Encode(groups)
+			return encodeOrFail(enc, groups)
 		}
 		printNIS2Report(groups, failOnly, mode)
 		return nil
@@ -155,7 +155,7 @@ func runCIS(cmd *cobra.Command, _ []string) error {
 	if jsonOut {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
-		return enc.Encode(report)
+		return encodeOrFail(enc, report)
 	}
 	printCISReport(report, failOnly, stig, mode)
 	return nil

@@ -91,7 +91,9 @@ func runCaptureRaw(cmd *cobra.Command) error {
 
 	// Embed the rendered health JSON — the report these inputs produced — so the
 	// bundle carries both inputs and output for cross-checking on replay.
-	if data, err := render.RenderJSON(results, insights); err == nil {
+	if data, err := render.RenderJSON(results, insights); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: the bundle has no embedded health.json: %v\n", err)
+	} else {
 		b.PutFile("/__dsd__/health.json", data)
 	}
 

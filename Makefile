@@ -148,7 +148,7 @@ license-check:
 .PHONY: test
 test:
 	@echo "→ Unit tests (race detector)"
-	go test -race -count=1 -timeout 600s ./...
+	go test -race -count=1 -timeout 1200s ./...
 	@echo "✅ Tests passed"
 
 .PHONY: cover

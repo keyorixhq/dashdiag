@@ -441,7 +441,7 @@ func diskFmtGB(gb float64) string {
 func outputJSON(w io.Writer, v any) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
-	return enc.Encode(v)
+	return encodeOrFail(enc, v)
 }
 
 func printDiskLVM(lvm *models.LVMInfo, mode output.OutputMode) {

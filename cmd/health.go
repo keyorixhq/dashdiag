@@ -462,7 +462,10 @@ func printHealthResults(cmd *cobra.Command, ctrCtx platform.ContainerContext, mo
 	if snap != nil {
 		checksTotal = len(snap.Checks)
 	}
-	printHealthMainOutput(renderer, mode, results, insights, correlations, healthRenderOpts{Layered: layeredFlag, Deep: deepFlag, ChecksTotal: checksTotal})
+	renderErr := printHealthMainOutput(renderer, mode, results, insights, correlations, healthRenderOpts{Layered: layeredFlag, Deep: deepFlag, ChecksTotal: checksTotal})
+	if renderErr != nil {
+		fmt.Fprintf(os.Stderr, "dsd: could not write the report: %v\n", renderErr)
+	}
 
 	// In machine modes (JSON/YAML) stdout must stay a single document, so route
 	// the diff and the report notice to stderr instead of corrupting it.
@@ -483,6 +486,9 @@ func printHealthResults(cmd *cobra.Command, ctrCtx platform.ContainerContext, mo
 		printHealthFixes(insights, mode)
 	}
 	saveBaselineOrWarn(snap)
+	if renderErr != nil {
+		exitCode = 3 // no verdict could be delivered
+	}
 	return exitCode, noticeW
 }
 
@@ -495,20 +501,23 @@ type healthRenderOpts struct {
 
 // printHealthMainOutput renders the primary `dsd health` output: JSON/YAML as
 // a single machine-readable document, or the interactive/plain renderer with
-// correlations and (in --deep mode) top processes by cgroup scope.
-func printHealthMainOutput(renderer *render.Renderer, mode output.OutputMode, results []runner.Result, insights []models.Insight, correlations []analysis.Correlation, opts healthRenderOpts) {
+// correlations and (in --deep mode) top processes by cgroup scope. A JSON or YAML
+// render error is returned, never swallowed: nothing was written to stdout.
+func printHealthMainOutput(renderer *render.Renderer, mode output.OutputMode, results []runner.Result, insights []models.Insight, correlations []analysis.Correlation, opts healthRenderOpts) error {
 	layeredFlag, deepFlag, checksTotal := opts.Layered, opts.Deep, opts.ChecksTotal
 	switch mode {
 	case output.ModeJSON:
 		data, err := render.RenderJSON(results, insights)
-		if err == nil {
-			_, _ = os.Stdout.Write(data)
+		if err != nil {
+			return fmt.Errorf("json: %w", err)
 		}
+		_, _ = os.Stdout.Write(data)
 	case output.ModeYAML:
 		data, err := render.RenderYAML(results, insights)
-		if err == nil {
-			_, _ = os.Stdout.Write(data)
+		if err != nil {
+			return fmt.Errorf("yaml: %w", err)
 		}
+		_, _ = os.Stdout.Write(data)
 	default:
 		if layeredFlag {
 			renderer.PrintAllLayered(results, insights)
@@ -526,6 +535,7 @@ func printHealthMainOutput(renderer *render.Renderer, mode output.OutputMode, re
 		// summary block PrintSummary prints next (see printHealthResults).
 		renderer.PrintTopCatch(insights, correlations, checksTotal)
 	}
+	return nil
 }
 
 // printHealthDiffNotice handles --diff: print what changed since the previous

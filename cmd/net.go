@@ -684,8 +684,7 @@ func runNetDNS(cmd *cobra.Command, _ []string) error {
 	if mode == output.ModeJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
-		_ = enc.Encode(info)
-		return nil
+		return encodeOrFail(enc, info)
 	}
 
 	printDNS(info, mode)

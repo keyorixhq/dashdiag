@@ -137,7 +137,7 @@ func parsePostgresRow(row string, info *models.PostgresInfo) {
 	info.ActiveConns = atoiSafe(f[2])
 	info.IdleInTxn = atoiSafe(f[3])
 	info.InRecovery = strings.TrimSpace(f[4]) == "t"
-	if lag, e := strconv.ParseFloat(strings.TrimSpace(f[5]), 64); e == nil && lag >= 0 {
+	if lag, ok := parseFiniteFloat(strings.TrimSpace(f[5])); ok {
 		info.ReplayLagSec = lag
 	}
 	info.ReplayCaughtUp = strings.TrimSpace(f[6]) == "t"

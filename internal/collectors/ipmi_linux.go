@@ -4,6 +4,7 @@ package collectors
 
 import (
 	"context"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -126,6 +127,12 @@ func parseIPMISDR(out string) []models.IPMISensor {
 		fields := strings.Fields(rawVal)
 		if len(fields) >= 1 {
 			if v, err := strconv.ParseFloat(fields[0], 64); err == nil {
+				// "nan" and "inf" parse without error. Such a sensor was not read:
+				// skip it like "no reading" instead of reporting 0, and keep NaN out
+				// of the JSON report. Negative values are real (a temperature below 0).
+				if math.IsNaN(v) || math.IsInf(v, 0) {
+					continue
+				}
 				sensor.Value = v
 			}
 			if len(fields) >= 2 {

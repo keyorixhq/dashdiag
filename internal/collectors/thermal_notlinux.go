@@ -5,7 +5,6 @@ package collectors
 import (
 	"context"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 
@@ -80,7 +79,7 @@ func powermetricsCPUTemp(ctx context.Context) float64 {
 			if _, after, ok := strings.Cut(line, ":"); ok {
 				fields := strings.Fields(after)
 				if len(fields) >= 1 {
-					if v, err := strconv.ParseFloat(fields[0], 64); err == nil && v > 0 {
+					if v, ok := parseFiniteFloat(fields[0]); ok && v > 0 {
 						return v
 					}
 				}
@@ -99,7 +98,7 @@ func intelCPUTemp(ctx context.Context) float64 {
 	for line := range strings.SplitSeq(out, "\n") {
 		if strings.Contains(line, "CPU Die Temperature") {
 			if _, after, ok := strings.Cut(line, " = "); ok {
-				if v, err := strconv.ParseFloat(strings.TrimSpace(after), 64); err == nil && v > 0 {
+				if v, ok := parseFiniteFloat(strings.TrimSpace(after)); ok && v > 0 {
 					return v
 				}
 			}
@@ -127,7 +126,7 @@ func parseDarwinThermalOutput(x86Out, battOut string) float64 {
 	for line := range strings.SplitSeq(x86Out, "\n") {
 		if strings.Contains(line, "CPU Die Temperature") {
 			if _, after, ok := strings.Cut(line, " = "); ok {
-				if v, err := strconv.ParseFloat(strings.TrimSpace(after), 64); err == nil && v > 0 {
+				if v, ok := parseFiniteFloat(strings.TrimSpace(after)); ok && v > 0 {
 					return v
 				}
 			}

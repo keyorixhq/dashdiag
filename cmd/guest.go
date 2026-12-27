@@ -88,7 +88,7 @@ func runGuest(cmd *cobra.Command, _ []string) error {
 	if mode == output.ModeJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
-		return enc.Encode(view.jsonData)
+		return encodeOrFail(enc, view.jsonData)
 	}
 	printGuestView(os.Stdout, view, mode)
 	return nil

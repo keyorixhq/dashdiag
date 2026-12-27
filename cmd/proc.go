@@ -66,8 +66,7 @@ func runProc(cmd *cobra.Command, args []string) error {
 	if mode == output.ModeJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
-		_ = enc.Encode(info)
-		return nil
+		return encodeOrFail(enc, info)
 	}
 
 	if pid == 0 {
