@@ -493,7 +493,9 @@ func parseSysPingOutput(out string) (ms, lossPct float64, ok bool) {
 		if strings.Contains(line, "packet loss") {
 			for f := range strings.FieldsSeq(line) {
 				if before, ok0 := strings.CutSuffix(f, "%"); ok0 {
-					if v, err := strconv.ParseFloat(before, 64); err == nil {
+					// A percentage outside 0..100 (and NaN, which fails both
+					// comparisons) is not a loss figure: keep the pessimistic default.
+					if v, err := strconv.ParseFloat(before, 64); err == nil && v >= 0 && v <= 100 {
 						lossPct = v
 					}
 				}

@@ -3,7 +3,6 @@
 package collectors
 
 import (
-	"bufio"
 	"context"
 	"strings"
 	"time"
@@ -77,7 +76,7 @@ func IsNspawnPresent() bool {
 // Format: "machine-name container nspawn running"
 func parseMachinectlList(out string) []models.NspawnContainer {
 	var containers []models.NspawnContainer
-	scanner := bufio.NewScanner(strings.NewReader(out))
+	scanner := newLineReader(out)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" {

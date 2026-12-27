@@ -630,71 +630,77 @@ func parseSudoersFile(path string, info *models.SecurityInfo) {
 	}
 	defer f.Close() //nolint:errcheck
 
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if strings.HasPrefix(line, "#") {
-			continue
-		}
-		// Defaults directives: scan for CIS 5.3.2 (use_pty), 5.3.3 (logfile), 5.3.5 (timestamp_timeout)
-		if strings.HasPrefix(line, "Defaults") {
-			if strings.Contains(line, "use_pty") {
-				info.SudoDefaultsPTY = true
-			}
-			if strings.Contains(line, "logfile=") {
-				info.SudoDefaultsLogfile = true
-			}
-			if idx := strings.Index(line, "timestamp_timeout="); idx >= 0 {
-				valStr := line[idx+len("timestamp_timeout="):]
-				end := 0
-				for end < len(valStr) && (valStr[end] == '-' || (valStr[end] >= '0' && valStr[end] <= '9')) {
-					end++
-				}
-				if end > 0 {
-					if n, err := strconv.Atoi(valStr[:end]); err == nil {
-						if n < 0 {
-							info.SudoTimestampNever = true
-						} else {
-							info.SudoTimestampMins = n
-						}
-					}
-				}
-			}
-		}
-		if !strings.Contains(line, "NOPASSWD") {
-			continue
-		}
-		// Extract the user/group — first field before whitespace
-		fields := strings.Fields(line)
-		if len(fields) > 0 {
-			user := fields[0]
-			// A system-wide (user secValALL) NOPASSWD rule for a SPECIFIC command is
-			// benign and noisy (e.g. Mint's mintdrivers/mintupdate) — skip it. But
-			// "ALL ... NOPASSWD: ALL" is full passwordless root for everyone, the
-			// most dangerous escalation there is; it must NOT be skipped.
-			if user == secValALL && !sudoGrantsAllCommands(line) {
-				continue
-			}
-			info.SudoNopasswd = append(info.SudoNopasswd, user)
-		}
+	lines, err := readSudoersLines(f)
+	if err != nil {
+		// A read that cannot finish (line over the bound, I/O error) leaves the
+		// NOPASSWD list incomplete: report it as unverified, never as "none".
+		info.SudoersUnreadable = true
 	}
-	if err := scanner.Err(); err != nil {
-		_ = err // best-effort; sudoers list may be incomplete
+	for _, line := range lines {
+		// Defaults directives: CIS 5.3.2 (use_pty), 5.3.3 (logfile), 5.3.5 (timestamp_timeout).
+		// A later setting overrides an earlier one, as in sudo itself.
+		for _, d := range parseSudoersDefaults(line) {
+			applySudoersDefault(info, d)
+		}
+		rule, ok := parseSudoersRule(line)
+		if !ok || !rule.nopasswd {
+			continue
+		}
+		// A system-wide (user ALL) NOPASSWD rule for a SPECIFIC command is
+		// benign and noisy (e.g. Mint's mintdrivers/mintupdate) - skip it. But
+		// "ALL ... NOPASSWD: ALL" is full passwordless root for everyone, the
+		// most dangerous escalation there is; it must NOT be skipped.
+		if rule.user == secValALL && !rule.allCmds {
+			continue
+		}
+		info.SudoNopasswd = append(info.SudoNopasswd, rule.user)
+	}
+}
+
+// applySudoersDefault records one Defaults setting. A scoped Defaults line
+// (for one user, host, command or runas) can only add a setting, never switch
+// the global one off.
+func applySudoersDefault(info *models.SecurityInfo, d sudoersDefault) {
+	switch d.name {
+	case "use_pty":
+		if !d.scoped || !d.negated {
+			info.SudoDefaultsPTY = !d.negated
+		}
+	case "logfile":
+		switch {
+		case d.negated && !d.scoped:
+			info.SudoDefaultsLogfile = false
+		case !d.negated && d.hasValue:
+			info.SudoDefaultsLogfile = true
+		}
+	case "timestamp_timeout":
+		if d.negated || !d.hasValue {
+			return
+		}
+		end := 0
+		for end < len(d.value) && (d.value[end] == '-' || (d.value[end] >= '0' && d.value[end] <= '9')) {
+			end++
+		}
+		if end == 0 {
+			return
+		}
+		if n, err := strconv.Atoi(d.value[:end]); err == nil {
+			if n < 0 {
+				info.SudoTimestampNever = true
+			} else {
+				info.SudoTimestampNever = false
+				info.SudoTimestampMins = n
+			}
+		}
 	}
 }
 
 // sudoGrantsAllCommands reports whether a sudoers line grants NOPASSWD for ALL
-// commands (e.g. "ALL ALL=(ALL:ALL) NOPASSWD: ALL" — full passwordless root) as
+// commands (e.g. "ALL ALL=(ALL:ALL) NOPASSWD: ALL" - full passwordless root) as
 // opposed to a specific command (e.g. "ALL ALL=(root) NOPASSWD: /usr/sbin/mintdrivers").
 func sudoGrantsAllCommands(line string) bool {
-	idx := strings.LastIndex(line, "NOPASSWD:")
-	if idx < 0 {
-		return false
-	}
-	cmds := strings.TrimSpace(line[idx+len("NOPASSWD:"):])
-	// First command in a possibly comma-separated list; secValALL means all commands.
-	first := strings.TrimSpace(strings.SplitN(cmds, ",", 2)[0])
-	return first == secValALL
+	rule, ok := parseSudoersRule(line)
+	return ok && rule.allCmds
 }
 
 // parseSELinuxDenials reads the audit log directly for recent AVC denials.
@@ -1483,7 +1489,7 @@ func detectUFW(ctx context.Context, info *models.SecurityInfo) bool {
 func sshAllowedUFW(out string, port int) bool {
 	p := strconv.Itoa(port)
 	var acceptSSH, blockSSH bool
-	scanner := bufio.NewScanner(strings.NewReader(out))
+	scanner := newLineReader(out)
 	for scanner.Scan() {
 		raw := scanner.Text()
 		fields := strings.Fields(raw)
@@ -1633,7 +1639,7 @@ func sshPort(info *models.SecurityInfo) int {
 func sshAllowedNFT(out string, port int) bool {
 	portWord := regexp.MustCompile(fmt.Sprintf(`\b%d\b`, port))
 	var inputPolicyDrop, acceptSSH, blockSSH bool
-	scanner := bufio.NewScanner(strings.NewReader(out))
+	scanner := newLineReader(out)
 	for scanner.Scan() {
 		low := strings.ToLower(strings.TrimSpace(scanner.Text()))
 		if strings.Contains(low, "hook input") && strings.Contains(low, "policy drop") {
@@ -1661,7 +1667,7 @@ func sshAllowedNFT(out string, port int) bool {
 func sshAllowedIPT(out string, port int) bool {
 	portWord := regexp.MustCompile(fmt.Sprintf(`\b%d\b`, port))
 	var inputPolicyDrop, acceptSSH, blockSSH bool
-	scanner := bufio.NewScanner(strings.NewReader(out))
+	scanner := newLineReader(out)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if strings.HasPrefix(line, "Chain INPUT") && strings.Contains(line, "policy DROP") {

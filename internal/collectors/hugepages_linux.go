@@ -3,7 +3,6 @@
 package collectors
 
 import (
-	"bufio"
 	"context"
 	"strconv"
 	"strings"
@@ -57,7 +56,7 @@ func IsHugePagesConfigured() bool {
 	if err != nil {
 		return false
 	}
-	scanner := bufio.NewScanner(strings.NewReader(string(data)))
+	scanner := newLineReader(string(data))
 	for scanner.Scan() {
 		if strings.HasPrefix(scanner.Text(), "HugePages_Total:") {
 			fields := strings.Fields(scanner.Text())
@@ -72,7 +71,7 @@ func IsHugePagesConfigured() bool {
 
 func parseHugePagesMeminfo(content string) models.HugePagesInfo {
 	info := models.HugePagesInfo{}
-	scanner := bufio.NewScanner(strings.NewReader(content))
+	scanner := newLineReader(content)
 	for scanner.Scan() {
 		fields := strings.Fields(scanner.Text())
 		if len(fields) < 2 {

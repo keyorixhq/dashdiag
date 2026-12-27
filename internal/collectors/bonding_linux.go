@@ -3,7 +3,6 @@
 package collectors
 
 import (
-	"bufio"
 	"context"
 	"io"
 	"path/filepath"
@@ -84,7 +83,7 @@ func parseBondFile(path string) (models.BondInterface, error) {
 func parseBondFileContent(name, content string) (models.BondInterface, error) {
 	bond := models.BondInterface{Name: name}
 	var currentSlave *models.BondSlave
-	scanner := bufio.NewScanner(strings.NewReader(content))
+	scanner := newLineReader(content)
 
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
