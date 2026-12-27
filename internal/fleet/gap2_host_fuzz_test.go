@@ -40,7 +40,7 @@ func FuzzGap2FleetHost(f *testing.F) {
 			}
 			// the zone is part of the ssh destination: letters, digits and . _ - only
 			for _, r := range ip.Zone() {
-				if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '_' || r == '-') {
+				if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '.' && r != '_' && r != '-' {
 					t.Fatalf("accepted IPv6 zone character %q in %q", r, h)
 				}
 			}

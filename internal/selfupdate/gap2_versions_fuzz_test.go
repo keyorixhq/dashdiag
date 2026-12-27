@@ -23,7 +23,7 @@ func FuzzGap2Versions(f *testing.F) {
 		if IsNewer(a, b) && IsNewer(b, a) {
 			t.Fatalf("both newer: %q %q", a, b)
 		}
-		if (isCleanRelease(a) || isCleanRelease(b)) && !(gap2Plain.MatchString(strings.TrimSpace(a)) || gap2Plain.MatchString(strings.TrimSpace(b))) && len(a) < 16 && len(b) < 16 {
+		if (isCleanRelease(a) || isCleanRelease(b)) && !gap2Plain.MatchString(strings.TrimSpace(a)) && !gap2Plain.MatchString(strings.TrimSpace(b)) && len(a) < 16 && len(b) < 16 {
 			t.Fatalf("clean release accepted for %q / %q", a, b)
 		}
 		if gap2Plain.MatchString(a) && gap2Plain.MatchString(b) {
