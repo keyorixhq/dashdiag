@@ -3,7 +3,6 @@
 package collectors
 
 import (
-	"bufio"
 	"context"
 	"regexp"
 	"runtime"
@@ -135,7 +134,7 @@ func filterMTEFaultsRecent(events []models.MTEFaultEvent, cutoff time.Time) []mo
 func parseMTEFaultEvents(out string) []models.MTEFaultEvent {
 	var events []models.MTEFaultEvent
 	seen := map[string]bool{} // dedup by pid+process+fault-type
-	scanner := bufio.NewScanner(strings.NewReader(out))
+	scanner := newLineReader(out)
 	for scanner.Scan() {
 		line := scanner.Text()
 		m := mteFaultRe.FindStringSubmatch(line)

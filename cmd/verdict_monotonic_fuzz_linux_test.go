@@ -98,6 +98,9 @@ func FuzzVerdictMonotonic(f *testing.F) {
 		f.Add([]byte{byte(i), 0, 0, 0xff, 0xff, byte(i + 1), 0xff, 0xff})
 		f.Add([]byte{byte(i), 0x40, 0, 0x80, 0})
 	}
+	// One scratch dir for the whole run: see verdict_monotonic_reuse_linux_test.go.
+	monoMat = newMatDir(f.TempDir())
+	f.Cleanup(func() { monoMat = nil })
 	f.Fuzz(func(t *testing.T, data []byte) {
 		if len(data) > 16 {
 			data = data[:16]
@@ -117,7 +120,7 @@ func FuzzVerdictMonotonic(f *testing.F) {
 func invertedPipeline(mutate func(runner.Result)) func(testing.TB, *bundleTree) []models.Insight {
 	return func(t testing.TB, bt *bundleTree) []models.Insight {
 		t.Helper()
-		b := bt.bundle(t)
+		b := monoBundle(t, bt)
 		results, _, _ := replayBundle(b, false, true, false, false)
 		if mutate != nil {
 			for _, r := range results {
@@ -158,7 +161,9 @@ func withMonoReplay(fn func(testing.TB, *bundleTree) []models.Insight, body func
 // TestMonoRedProof: the oracles are watched failing. Green control first (the replacement
 // pipeline with no defect passes for the three knobs), then the planted wrong-direction
 // comparison must be caught by BOTH the pair oracle and the boundary oracle, per knob.
-func TestMonoRedProof(t *testing.T) {
+func TestMonoRedProof(t *testing.T) { runMonoRedProof(t) }
+
+func runMonoRedProof(t *testing.T) {
 	want := map[string]bool{"mem-used-pct": true, "fd-used-pct": true, "disk-used-pct": true}
 	for _, k := range monoKnobs() {
 		if !want[k.name] {

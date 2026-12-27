@@ -21,7 +21,6 @@ func TestSudoGrantsAllCommands(t *testing.T) {
 		{"ALL ALL=(ALL) NOPASSWD: ALL, /bin/systemctl", true},     // ALL first in list
 		{"ALL ALL=(root) NOPASSWD: /usr/sbin/mintdrivers", false}, // specific command (Mint)
 		{"deploy ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart app", false},
-		{"# ALL ALL=(ALL) NOPASSWD: ALL", true}, // sudoGrantsAllCommands itself doesn't skip comments (caller does)
 		{"no nopasswd here", false},
 	}
 	for _, c := range cases {

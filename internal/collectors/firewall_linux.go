@@ -3,7 +3,6 @@
 package collectors
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"path/filepath"
@@ -334,6 +333,23 @@ func hasField(line, w string) bool {
 	return false
 }
 
+// nftNamedObjectKinds are the table-level named object declarations of
+// `nft list ruleset`. A rule may also start with counter/limit/quota, but a rule
+// never ends with "{", a declaration that opens a block always does.
+var nftNamedObjectKinds = []string{"counter ", "quota ", "limit ", "ct helper ", "ct timeout ", "ct expectation ", "secmark ", "synproxy "}
+
+func isNFTNamedObjectOpen(line string) bool {
+	if !strings.HasSuffix(line, "{") {
+		return false
+	}
+	for _, k := range nftNamedObjectKinds {
+		if strings.HasPrefix(line, k) {
+			return true
+		}
+	}
+	return false
+}
+
 // parseNFTRuleset parses `nft list ruleset` output into a FirewallInfo. Split
 // out from collectNFTables so the security collector can reuse the exact same
 // rule-counting logic (keeping `dsd health` and `dsd security` in agreement).
@@ -341,7 +357,9 @@ func parseNFTRuleset(out string, info *models.FirewallInfo) {
 	info.Available = true
 	info.Backend = "nftables"
 
-	scanner := bufio.NewScanner(strings.NewReader(out))
+	// strings.Split, not bufio.Scanner: a Scanner stops silently at a line over
+	// 64 KiB (one rule listing thousands of addresses), which read as "no
+	// firewall" - Active=false, 0 rules.
 	var currentTable, currentChain string
 	// internal-collectors-12-06: a set/map/flowtable block's own definition
 	// lines (`type ipv4_addr`, `elements = { ... }`, `flags interval`, `size
@@ -350,8 +368,8 @@ func parseNFTRuleset(out string, info *models.FirewallInfo) {
 	// containing only named sets/maps and no actual accept/drop rule (and no
 	// policy-drop hook) still set Active=true from set-definition lines alone.
 	inNonFilterBlock := false
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
+	for _, raw := range strings.Split(out, "\n") {
+		line := strings.TrimSpace(raw)
 		switch {
 		case strings.HasPrefix(line, "table "):
 			parts := strings.Fields(line)
@@ -381,6 +399,10 @@ func parseNFTRuleset(out string, info *models.FirewallInfo) {
 			if strings.HasSuffix(line, "{") {
 				inNonFilterBlock = true
 			}
+		case isNFTNamedObjectOpen(line):
+			// Named stateful objects (counter, quota, limit, ct helper, ...) hold
+			// attribute lines such as `packets 0 bytes 0`, not rules.
+			inNonFilterBlock = true
 		case strings.HasPrefix(line, "}"):
 			inNonFilterBlock = false
 		case line != "" && !strings.HasSuffix(line, "{"):
@@ -644,6 +666,18 @@ func isAllZeroHexAddr(h string) bool {
 	return true
 }
 
+// isIPTHeaderLine reports whether line is the column header of an iptables
+// chain listing ("target prot opt source destination", with a leading "num"
+// under --line-numbers). A prefix test would drop every rule that jumps to a
+// chain named "target..." or "num...".
+func isIPTHeaderLine(line string) bool {
+	f := strings.Fields(line)
+	if len(f) >= 3 && f[0] == "num" {
+		f = f[1:]
+	}
+	return len(f) >= 2 && f[0] == "target" && f[1] == "prot"
+}
+
 // parseIPTList parses `iptables -L -n --line-numbers` output into a
 // FirewallInfo. Split out from collectIPTables so the security collector can
 // reuse the same rule-counting logic.
@@ -651,10 +685,10 @@ func parseIPTList(out string, info *models.FirewallInfo) {
 	info.Available = true
 	info.Backend = "iptables"
 
-	scanner := bufio.NewScanner(strings.NewReader(out))
 	var currentChain models.FirewallChain
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
+	// strings.Split, not bufio.Scanner: see parseNFTRuleset.
+	for _, raw := range strings.Split(out, "\n") {
+		line := strings.TrimSpace(raw)
 		if strings.HasPrefix(line, "Chain ") {
 			if currentChain.Name != "" {
 				info.Chains = append(info.Chains, currentChain)
@@ -673,7 +707,7 @@ func parseIPTList(out string, info *models.FirewallInfo) {
 					currentChain.Policy = "accept"
 				}
 			}
-		} else if line != "" && !strings.HasPrefix(line, "target") && !strings.HasPrefix(line, "num") {
+		} else if line != "" && !isIPTHeaderLine(line) {
 			currentChain.Rules++
 			info.TotalRules++
 		}

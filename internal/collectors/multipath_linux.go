@@ -3,7 +3,6 @@
 package collectors
 
 import (
-	"bufio"
 	"context"
 	"path/filepath"
 	"sort"
@@ -110,7 +109,7 @@ func multipathMapsPresent(sysBlockDir string) bool {
 // Columns: device, state, serial, map (DM device)
 func parseMultipathShow(out string) []models.MultipathDevice {
 	deviceMap := make(map[string]*models.MultipathDevice)
-	scanner := bufio.NewScanner(strings.NewReader(out))
+	scanner := newLineReader(out)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" || strings.HasPrefix(line, "hcil") {
@@ -178,7 +177,7 @@ func parseMultipathShow(out string) []models.MultipathDevice {
 func parseMultipathL(out string) []models.MultipathDevice {
 	var devices []models.MultipathDevice
 	var current *models.MultipathDevice
-	scanner := bufio.NewScanner(strings.NewReader(out))
+	scanner := newLineReader(out)
 	for scanner.Scan() {
 		line := scanner.Text()
 		// Device header line starts without leading whitespace and contains "dm-"

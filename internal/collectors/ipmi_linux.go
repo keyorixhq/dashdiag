@@ -3,7 +3,6 @@
 package collectors
 
 import (
-	"bufio"
 	"context"
 	"regexp"
 	"strconv"
@@ -104,7 +103,7 @@ func IsIPMIPresent() bool {
 // Format: "Sensor Name     | Value     | Status"
 func parseIPMISDR(out string) []models.IPMISensor {
 	var sensors []models.IPMISensor
-	scanner := bufio.NewScanner(strings.NewReader(out))
+	scanner := newLineReader(out)
 	for scanner.Scan() {
 		line := scanner.Text()
 		parts := strings.Split(line, "|")

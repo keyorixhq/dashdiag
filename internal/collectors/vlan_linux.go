@@ -3,7 +3,6 @@
 package collectors
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -37,31 +36,10 @@ func (c *VLANCollector) Collect(_ context.Context) (interface{}, error) {
 		return nil, fmt.Errorf("read /proc/net/vlan/config: %w", err)
 	}
 
-	scanner := bufio.NewScanner(strings.NewReader(string(data)))
-	for scanner.Scan() {
-		line := scanner.Text()
-		// Format: "eth0.100      | 100 | eth0"
-		if strings.HasPrefix(line, "Name") || strings.HasPrefix(line, "---") {
-			continue
-		}
-		parts := strings.Split(line, "|")
-		if len(parts) < 3 {
-			continue
-		}
-		name := strings.TrimSpace(parts[0])
-		vlanIDStr := strings.TrimSpace(parts[1])
-		parent := strings.TrimSpace(parts[2])
-		vlanID, _ := strconv.Atoi(vlanIDStr)
-
-		iface, err := net.InterfaceByName(name)
-		up := err == nil && iface.Flags&net.FlagUp != 0
-
-		info.Interfaces = append(info.Interfaces, models.VLANInterface{
-			Name:   name,
-			Parent: parent,
-			VLANID: vlanID,
-			Up:     up,
-		})
+	for _, v := range parseVLANConfig(string(data)) {
+		iface, err := net.InterfaceByName(v.Name)
+		v.Up = err == nil && iface.Flags&net.FlagUp != 0
+		info.Interfaces = append(info.Interfaces, v)
 	}
 	if len(info.Interfaces) == 0 {
 		return nil, nil // config present but no VLAN interfaces — absent
@@ -81,12 +59,26 @@ func IsVLANPresent() bool {
 	return !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, source.ErrNotRecorded)
 }
 
+// isVLANHeaderLine reports whether line is one of the non-data lines of
+// /proc/net/vlan/config ("VLAN Dev name | VLAN ID", "Name-Type: ...", a rule of
+// dashes). A prefix test on "Name" would drop an interface called Name5. A
+// column header is told from data by its second column: a data row carries a
+// numeric id there, a header reads "VLAN ID".
+func isVLANHeaderLine(line string) bool {
+	if cols := strings.Split(line, "|"); len(cols) >= 2 && strings.TrimSpace(cols[1]) == "VLAN ID" {
+		return true
+	}
+	return strings.HasPrefix(line, "Name-Type:") ||
+		strings.HasPrefix(line, "VLAN Dev name") ||
+		(strings.TrimSpace(line) != "" && strings.Trim(line, "-+| \t") == "")
+}
+
 func parseVLANConfig(content string) []models.VLANInterface {
 	var result []models.VLANInterface
-	scanner := bufio.NewScanner(strings.NewReader(content))
-	for scanner.Scan() {
-		line := scanner.Text()
-		if strings.HasPrefix(line, "Name") || strings.HasPrefix(line, "---") {
+	// strings.Split, not bufio.Scanner: a Scanner stops silently at a line over
+	// 64 KiB, which would read as "no more VLANs".
+	for _, line := range strings.Split(content, "\n") {
+		if isVLANHeaderLine(line) {
 			continue
 		}
 		parts := strings.Split(line, "|")
