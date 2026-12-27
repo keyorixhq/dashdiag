@@ -149,6 +149,9 @@ func normalize(v string) string {
 		if num == "" {
 			return ""
 		}
+		if !allDigits(num) {
+			return ""
+		}
 		if _, err := strconv.Atoi(num); err != nil {
 			return ""
 		}
@@ -201,7 +204,24 @@ func isCleanRelease(v string) bool {
 		if p == "" {
 			return false
 		}
+		if !allDigits(p) {
+			return false
+		}
 		if _, err := strconv.Atoi(p); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// allDigits reports whether s is one or more ASCII digits. strconv.Atoi alone
+// also takes a sign, so "+1" and "-0" would pass as version numbers.
+func allDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
 			return false
 		}
 	}

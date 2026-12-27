@@ -295,3 +295,17 @@ func TestLatestRelease_ParsesAPI(t *testing.T) {
 		t.Errorf("parsed release wrong: %+v", rel)
 	}
 }
+
+func TestIsCleanRelease_RejectsSigns(t *testing.T) {
+	t.Parallel()
+	for _, v := range []string{"v+1.2.3", "v1.+2.3", "v1.2.+3", "v-1.2.3", "v1.-2.3", "1.2.-3", "v1.2.3+meta"} {
+		if isCleanRelease(v) {
+			t.Errorf("%q accepted as a clean release", v)
+		}
+	}
+	for _, v := range []string{"v1.2.3", "1.2", "v10.20.30", " v0.0.1 "} {
+		if !isCleanRelease(v) {
+			t.Errorf("%q rejected as a clean release", v)
+		}
+	}
+}

@@ -28,7 +28,7 @@ Each host runs 'dsd health --json'; if dsd isn't installed there, pass --bin to
 copy a local binary over first.
 
 Hosts are [user@]host[:not-supported] strings (use ~/.ssh/config for ports/users).
-Provide them as arguments and/or via --hosts-file (one per line, # comments ok).
+Provide them as arguments and/or via --hosts-file (one per line; a # starts a comment, on its own line or after a host).
 
 Host key checking follows your ~/.ssh/config as-is (fleet never overrides it) —
 an unknown host key fails closed rather than prompting, since fleet always runs
@@ -51,7 +51,7 @@ Exit code: 2 if any host is CRIT or unreachable, 1 if any WARN, else 0.`,
 
 func init() {
 	rootCmd.AddCommand(fleetCmd)
-	fleetCmd.Flags().String("hosts-file", "", "file with one host per line (# comments allowed)")
+	fleetCmd.Flags().String("hosts-file", "", "file with one host per line (# starts a comment, also after a host)")
 	fleetCmd.Flags().String("bin", "", "local dsd binary to scp to each host before running (for hosts without dsd)")
 	fleetCmd.Flags().String("remote-cmd", "dsd health --json", "command to run on each host")
 	fleetCmd.Flags().Duration("connect-timeout", 8*time.Second, "SSH connect timeout per host")
@@ -217,14 +217,33 @@ func resolveHosts(args []string, hostsFile string) ([]string, error) {
 		}
 		defer f.Close()
 		sc := bufio.NewScanner(f)
+		first := true
 		for sc.Scan() {
-			add(sc.Text())
+			line := sc.Text()
+			if first {
+				// A UTF-8 byte order mark (Windows editors) is not part of the host name.
+				line = strings.TrimPrefix(line, "\ufeff")
+				first = false
+			}
+			add(stripHostComment(line))
 		}
 		if err := sc.Err(); err != nil {
 			return nil, err
 		}
 	}
 	return hosts, nil
+}
+
+// stripHostComment cuts a "#" comment from a --hosts-file line: a "#" at the
+// start of the line or after white space. No valid host contains a "#", so
+// "web2 # db" is the host web2.
+func stripHostComment(line string) string {
+	for i := 0; i < len(line); i++ {
+		if line[i] == '#' && (i == 0 || line[i-1] == ' ' || line[i-1] == '\t') {
+			return line[:i]
+		}
+	}
+	return line
 }
 
 func printFleetTable(summary fleet.Summary, mode output.OutputMode) {

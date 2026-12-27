@@ -218,7 +218,7 @@ pinned by `TestExitCodeForExecuteError`). Only a `fatalPreflightError` is `3`.
 | `0`  | OK — all checks ran, nothing found |
 | `1`  | WARN — at least one WARN or CRIT finding, or one or more checks could not determine something (an `unverified` insight, other than a root-only read skipped by a non-root run, below) with no CRIT present |
 | `2`  | CRIT — at least one CRIT finding |
-| `3`  | **New.** UNKNOWN — no meaningful verdict at all: an unparseable `--policy` file, zero collectors ran, or another fatal error before any check ran. Matches the Nagios plugin spec's reserved `UNKNOWN` code; `dsd health --nagios` already followed this convention and previously just never produced it. |
+| `3`  | **New.** UNKNOWN — no meaningful verdict at all: an unparseable or invalid `--policy` file (unknown key, a threshold written as `0`, a warn level above its crit level, an empty file, a second YAML document), zero collectors ran, or another fatal error before any check ran. Matches the Nagios plugin spec's reserved `UNKNOWN` code; `dsd health --nagios` already followed this convention and previously just never produced it. |
 
 `--json`'s `verdict` field only ever reads `OK`/`WARN`/`CRIT` (a `checks[].status`
 of `ERROR`, or any `unverified` insight, forces `verdict` to at least `WARN`
@@ -336,6 +336,11 @@ The format is versioned internally; a `2.x` `dsd decode` will read any blob prod
 by a `2.x` `dsd`. The blob is **encoded, not encrypted or redacted** — this is a
 documented property, not a bug (see PRIVACY.md). That contract is stable.
 
+**`dsd decode` input (DD-FUZZ-GAPS-2, behaviour change).** `dsd decode` now exits non-zero,
+with or without `--json`, for a payload that decodes to valid JSON but is not a `dsd health`
+report (it needs a `verdict` and a `checks` key). `{}`, `null` and `{"error":"..."}` used to
+print an empty report. Every report `dsd health --json` writes carries both keys.
+
 ---
 
 ## NOT covered — may change in any release
@@ -366,6 +371,30 @@ and the rest) are useful and we try not to churn them, but they are not bound by
 consider promoting it.
 
 The single designated platform API surface is **`dsd health --json`**.
+
+**Input checks (DD-FUZZ-GAPS-2, behaviour change).** These inputs were accepted and
+gave a wrong or empty answer; each is now an error (non-zero exit), because there
+are no released consumers of the old behaviour:
+
+- `dsd compare` needs a `checks` array in every document. `{}`, `null` and
+  `{"error":"..."}` are no longer snapshots. A stray `]` or `}` between reports is an
+  error instead of silently ending the host list. A check name listed twice in one
+  report shows its worst status.
+- `dsd tls <file>`: a certificate whose `NotBefore` is in the future is `CRIT`
+  (`not_yet_valid` in `certs[]`, `status` `critical`). The worst certificate in
+  the chain of the first one is reported, so an expired intermediate in a full
+  chain is seen and named (`certificate 2 of 3 in the file`). Certificates outside
+  that chain (the other roots of a CA bundle) and the root above it are not judged. A key followed by a cut-off certificate is
+  `ERR`. OpenSSL `TRUSTED CERTIFICATE` blocks are read. The same worst-of-chain
+  rule applies to certificates presented by `--endpoint`; the not-yet-valid check
+  applies to files only. `--endpoints-file` that is missing, unreadable or lists no
+  endpoint is an error instead of scanning the local paths.
+- `--policy` file: see the exit code `3` row above. An `--io-await` pair with only
+  one side set is checked against the host's default at run time.
+- `dsd fleet --hosts-file` ignores a leading byte order mark and a trailing
+  `# comment`; an IPv6 zone (`[fe80::1%eth0]`) may hold only letters, digits, `.`,
+  `_` and `-`.
+- `dsd update` does not treat a version with a sign (`v1.+2.3`) as a clean release.
 
 **GPU device JSON (DD-AMD-2, behaviour change).** In `dsd gpu --json` and the
 `gpu` check's `raw`, a device's `temp_c` (edge temperature) is now omitted when it

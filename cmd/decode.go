@@ -72,6 +72,9 @@ func runDecode(cmd *cobra.Command, args []string) error {
 	// stdout unchecked (cmd-03-03) -- a corrupted or hostile blob would emit
 	// arbitrary decompressed bytes with no validation, unlike the human-
 	// rendered path just below, which always required valid JSON.
+	if err := requireReportShape(reportJSON, "verdict", "checks"); err != nil {
+		return fmt.Errorf("decode: report payload is %w", err)
+	}
 	var report render.JSONOutput
 	if err := json.Unmarshal(reportJSON, &report); err != nil {
 		return fmt.Errorf("decode: report payload is not valid dsd JSON: %w", err)

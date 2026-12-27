@@ -72,6 +72,8 @@ var verdictGuardExemptFuncs = map[string]string{
 		"`dsd tls` has its own exit contract and never words a run verdict from this",
 	"cmd/tls.go:scanRemoteEndpoints": "builds one certResult per endpoint with that endpoint's own expiry level; " +
 		"`dsd tls` has its own exit contract and never words a run verdict from this",
+	"cmd/tls.go:remoteChainResult": "judges each certificate an endpoint presented with that certificate's own expiry level and " +
+		"returns the worst one as one certResult (the scanRemoteEndpoints rule, shared with the file scan); `dsd tls` never words a run verdict from this",
 	"internal/render/html.go:buildHTMLCheckRows": "labels one row of the per-check table with that check's own status " +
 		"(INFO — a collector that errored or an unmeasurable value — has its own explicit case); the page verdict is HTMLVerdict's",
 }
