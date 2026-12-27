@@ -7,7 +7,6 @@ import (
 	"runtime"
 	"strconv"
 	"testing"
-	"time"
 
 	"github.com/keyorixhq/dashdiag/internal/models"
 )
@@ -178,12 +177,11 @@ func TestTopProcessesByIOLinuxAt_PermissionWithRowsNote(t *testing.T) {
 		t.Fatalf("WriteFile comm: %v", err)
 	}
 
-	go func() {
-		time.Sleep(100 * time.Millisecond)
+	change := func() {
 		writeProcIOFixture(t, procRoot, visiblePID, 8000, 0)
-	}()
+	}
 
-	got, err := topProcessesByIOLinuxAt(context.Background(), 5, procRoot)
+	got, err := topProcessesByIOLinuxWith(context.Background(), 5, procRoot, between(change))
 	if err != nil {
 		t.Fatalf("topProcessesByIOLinuxAt: %v", err)
 	}
