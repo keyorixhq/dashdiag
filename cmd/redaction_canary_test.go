@@ -16,6 +16,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -263,27 +264,47 @@ func saveBundleBytes(t *testing.T, b *source.Bundle) []byte {
 
 var canaryBundleVariants = []string{"none", "sanitize", "sanitize+identifiers"}
 
-// canaryGoldenDir, when non-empty, holds the golden bundle already unpacked in the raw
-// on-disk format (staged once per process by FuzzRedactionCanary). Every input then gets its
-// own private bundle from source.Load, which reads every blob into memory, instead of
-// re-reading and re-unpacking the tarball; nothing mutable is shared between inputs.
-var canaryGoldenDir string
+// canaryGoldenTree, when non-nil, holds the golden bundle already unpacked into the raw
+// file layout (staged once per process by FuzzRedactionCanary). Every input then gets its
+// own private bundle from source.LoadFiles, which copies every blob, instead of re-reading
+// and re-unpacking the tarball; nothing mutable is shared between inputs.
+var canaryGoldenTree map[string][]byte
 
-// stageGoldenBundle unpacks the golden tarball into dir once.
-func stageGoldenBundle(dir string) error {
+// stageGoldenBundle unpacks the golden tarball into the raw file layout once. It saves
+// through dir (the layout is whatever Save writes) and reads the files back into memory.
+func stageGoldenBundle(dir string) (map[string][]byte, error) {
 	b, err := source.LoadTarball(goldenBundlePath())
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return b.Save(dir)
+	if err := b.Save(dir); err != nil {
+		return nil, err
+	}
+	tree := map[string][]byte{}
+	err = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(dir, p)
+		if err != nil {
+			return err
+		}
+		tree[filepath.ToSlash(rel)] = data
+		return nil
+	})
+	return tree, err
 }
 
 func loadGoldenBundle(t testing.TB) *source.Bundle {
 	t.Helper()
 	var b *source.Bundle
 	var err error
-	if canaryGoldenDir != "" {
-		b, err = source.Load(canaryGoldenDir)
+	if canaryGoldenTree != nil {
+		b, err = source.LoadFiles(canaryGoldenTree)
 	} else {
 		b, err = source.LoadTarball(goldenBundlePath())
 	}

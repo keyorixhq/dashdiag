@@ -233,14 +233,13 @@ func drp1CachedBlobSet(tree map[string][]byte) map[string]string {
 	return out
 }
 
-// drp1DamageInPlace applies (target, class) to an already-materialized bundle dir
-// by touching only the one or two files involved, and returns a restore func that
-// puts the original bytes back. This avoids rewriting the whole 100s-of-files tree
-// per case (the dominant cost of a naive sweep). Safe because replays are serial
-// (the active source is process-global). Returns applied=false when the class does
-// not touch this target (e.g. drop-entry with no referencing index entry).
-func drp1DamageInPlace(dir string, baseTree map[string][]byte, target string, class int) (restore func(), applied bool) {
-	full := filepath.Join(dir, filepath.FromSlash(target))
+// drp1DamageInPlace applies (target, class) to the working copy of the bundle tree by
+// touching only the one or two files involved, and returns a restore func that puts the
+// original bytes back. This avoids copying the whole 100s-of-files tree per case (the
+// dominant cost of a naive sweep). Safe because replays are serial (the active source is
+// process-global). Returns applied=false when the class does not touch this target (e.g.
+// drop-entry with no referencing index entry).
+func drp1DamageInPlace(work, baseTree map[string][]byte, target string, class int) (restore func(), applied bool) {
 	switch class {
 	case 7, 8: // structural: rewrite index (+ remove blob for drop-blob)
 		idxName := drp1IndexNameFor(target)
@@ -252,32 +251,31 @@ func drp1DamageInPlace(dir string, baseTree map[string][]byte, target string, cl
 		if !dropped {
 			return func() {}, false
 		}
-		idxFull := filepath.Join(dir, filepath.FromSlash(idxName))
-		_ = os.WriteFile(idxFull, newIdx, 0o600)
+		work[idxName] = newIdx
 		if class == 7 {
-			_ = os.Remove(full)
+			delete(work, target)
 		}
 		return func() {
-			_ = os.WriteFile(idxFull, idxOrig, 0o600)
+			work[idxName] = idxOrig
 			if class == 7 {
-				_ = os.WriteFile(full, baseTree[target], 0o600)
+				work[target] = baseTree[target]
 			}
 		}, true
 	default: // byte-level 0..6
-		_ = os.WriteFile(full, drp1ByteDamage(class, baseTree[target]), 0o600)
-		return func() { _ = os.WriteFile(full, baseTree[target], 0o600) }, true
+		work[target] = drp1ByteDamage(class, baseTree[target])
+		return func() { work[target] = baseTree[target] }, true
 	}
 }
 
-// drp1Replay loads a damaged on-disk tree and returns its verdict map + whether it
+// drp1Replay loads a damaged bundle tree and returns its verdict map + whether it
 // panicked, recovering any panic so the sweep can report rather than crash.
-func drp1Replay(dir string) (verdicts map[string]string, panicMsg string, loadErr error) {
+func drp1Replay(tree map[string][]byte) (verdicts map[string]string, panicMsg string, loadErr error) {
 	defer func() {
 		if r := recover(); r != nil {
 			panicMsg = fmt.Sprintf("%v", r)
 		}
 	}()
-	b, err := source.Load(dir)
+	b, err := source.LoadFiles(tree)
 	if err != nil {
 		return nil, "", err
 	}
@@ -323,9 +321,9 @@ func drp1Protected(status string) bool {
 
 // drp1Baseline replays the intact tree and returns (allVerdicts, protected subset,
 // baseline INFO subset).
-func drp1Baseline(t *testing.T, dir string) (all, protected, infos map[string]string) {
+func drp1Baseline(t *testing.T, tree map[string][]byte) (all, protected, infos map[string]string) {
 	t.Helper()
-	v, pm, le := drp1Replay(dir)
+	v, pm, le := drp1Replay(tree)
 	if pm != "" {
 		t.Fatalf("baseline panicked: %s", pm)
 	}
@@ -399,7 +397,7 @@ func TestDRP1ReplayDamageSweep(t *testing.T) {
 		if err != nil {
 			t.Fatalf("readTree %s: %v", name, err)
 		}
-		_, baselineProtected, baselineInfos := drp1Baseline(t, baseDir)
+		_, baselineProtected, baselineInfos := drp1Baseline(t, baseTree)
 		cases := drp1Cases(baseTree)
 
 		fmt.Fprintf(&report, "## %s\n\n", name)
@@ -408,19 +406,19 @@ func TestDRP1ReplayDamageSweep(t *testing.T) {
 			len(baselineProtected), strings.Join(sortedKeys(baselineProtected), ", "),
 			len(baselineInfos), strings.Join(sortedKeys(baselineInfos), ", "))
 
-		// Materialize the base bundle ONCE; damage one or two files in place per
-		// case and restore after. Replays are serial (global active source), so the
-		// shared dir is race-free.
-		workDir := t.TempDir()
-		if err := writeTree(workDir, baseTree); err != nil {
-			t.Fatalf("writeTree base: %v", err)
+		// Copy the base tree ONCE; damage one or two files in place per case and
+		// restore after. Replays are serial (global active source), so the shared
+		// working copy is race-free.
+		work := make(map[string][]byte, len(baseTree))
+		for k, v := range baseTree {
+			work[k] = v
 		}
 
 		var fxFlips []drp1Flip     // protected (WARN/CRIT/ERROR) -> OK : hard violations
 		var fxInfoFlips []drp1Flip // INFO -> OK : reported observations
 		var panics, loadFails, applied int
 		for _, c := range cases {
-			restore, ok := drp1DamageInPlace(workDir, baseTree, c.target, c.class)
+			restore, ok := drp1DamageInPlace(work, baseTree, c.target, c.class)
 			if !ok {
 				continue
 			}
@@ -437,7 +435,7 @@ func TestDRP1ReplayDamageSweep(t *testing.T) {
 				runtime.ReadMemStats(&m0)
 			}
 			start := time.Now()
-			verdicts, panicMsg, loadErr = drp1Replay(workDir)
+			verdicts, panicMsg, loadErr = drp1Replay(work)
 			wall := time.Since(start)
 			restore()
 			var alloc uint64

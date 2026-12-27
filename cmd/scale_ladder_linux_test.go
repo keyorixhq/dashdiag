@@ -242,11 +242,7 @@ func scaleBundles(t testing.TB, base map[string][]byte, rungs []int) map[int]*so
 	t.Helper()
 	out := map[int]*source.Bundle{}
 	for _, n := range rungs {
-		dir := t.TempDir()
-		if err := writeTree(dir, scaleTree(base, n)); err != nil {
-			t.Fatal(err)
-		}
-		b, err := source.Load(dir)
+		b, err := source.LoadFiles(scaleTree(base, n))
 		if err != nil {
 			t.Fatalf("load rung %d: %v", n, err)
 		}

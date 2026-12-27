@@ -17,8 +17,6 @@ package cmd
 // stays non-OK (degrades to INFO "not measured").
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/keyorixhq/dashdiag/internal/source"
@@ -43,7 +41,7 @@ func TestDRP1ConnectivityCacheCorruptNotFalseOK(t *testing.T) {
 			}
 
 			// Baseline must have Network non-OK, else this guard is vacuous here.
-			baseV, _, _ := drp1Replay(dir)
+			baseV, _, _ := drp1Replay(tree)
 			if baseV["Network"] == "" || baseV["Network"] == "OK" {
 				t.Skipf("Network is %q at baseline — nothing to protect on this fixture", baseV["Network"])
 			}
@@ -59,11 +57,9 @@ func TestDRP1ConnectivityCacheCorruptNotFalseOK(t *testing.T) {
 			if blob == "" {
 				t.Skip("no net/connectivity cache recorded in this bundle")
 			}
-			if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(blob)), []byte{}, 0o600); err != nil {
-				t.Fatalf("empty cache: %v", err)
-			}
+			tree[blob] = []byte{}
 
-			b, err := source.Load(dir)
+			b, err := source.LoadFiles(tree)
 			if err != nil {
 				t.Fatalf("reload: %v", err)
 			}

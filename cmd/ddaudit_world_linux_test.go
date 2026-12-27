@@ -10,8 +10,6 @@ package cmd
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -23,39 +21,30 @@ func ddWrapperOnly(kind string, m faultMode) bool {
 	return m == modeTimeout || m == modePartError || (kind == "glob" && (m == modeDeny || m == modeIOError))
 }
 
-// ddWorld is a golden bundle written to disk once. A cell edits one index file in
-// place, loads the bundle, and restores the file.
+// ddWorld is a golden bundle held in memory. A cell edits one index file in the working
+// copy, loads the bundle with source.LoadFiles, and restores the file.
 type ddWorld struct {
-	dir string
+	m map[string][]byte
 }
 
 func newDDWorld(t testing.TB, bt *bundleTree) *ddWorld {
 	t.Helper()
-	dir := t.TempDir()
+	m := make(map[string][]byte, len(bt.m))
 	for rel, data := range bt.m {
-		p := filepath.Join(dir, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-			t.Fatalf("world write: %v", err)
-		}
-		if err := os.WriteFile(p, data, 0o600); err != nil {
-			t.Fatalf("world write: %v", err)
-		}
+		m[rel] = data
 	}
-	return &ddWorld{dir: dir}
+	return &ddWorld{m: m}
 }
 
-func (w *ddWorld) load() (*source.Bundle, error) { return source.Load(w.dir) }
+func (w *ddWorld) load() (*source.Bundle, error) { return source.LoadFiles(w.m) }
 
 func (w *ddWorld) readJSONFile(name string, v any) {
-	if raw, err := os.ReadFile(filepath.Join(w.dir, name)); err == nil {
+	if raw, ok := w.m[name]; ok {
 		_ = json.Unmarshal(raw, v)
 	}
 }
 
-func (w *ddWorld) blob(rel string) []byte {
-	b, _ := os.ReadFile(filepath.Join(w.dir, rel))
-	return b
-}
+func (w *ddWorld) blob(rel string) []byte { return w.m[rel] }
 
 const ddCellBlob = "files/blobs/zz-ddaudit-cell"
 
@@ -78,24 +67,23 @@ func (w *ddWorld) bundleWith(in inputID, m faultMode) (*source.Bundle, bool) {
 	}
 	var undo []edit
 	set := func(name string, v any) {
-		orig, _ := os.ReadFile(filepath.Join(w.dir, name))
+		orig := w.m[name]
 		undo = append(undo, edit{name, orig})
 		raw, _ := json.Marshal(v)
-		_ = os.WriteFile(filepath.Join(w.dir, name), raw, 0o600)
+		w.m[name] = raw
 	}
 	defer func() {
 		for i := len(undo) - 1; i >= 0; i-- {
-			p := filepath.Join(w.dir, undo[i].name)
 			if undo[i].orig == nil {
-				_ = os.Remove(p)
+				delete(w.m, undo[i].name)
 			} else {
-				_ = os.WriteFile(p, undo[i].orig, 0o600)
+				w.m[undo[i].name] = undo[i].orig
 			}
 		}
-		_ = os.Remove(filepath.Join(w.dir, ddCellBlob))
-		_ = os.Remove(filepath.Join(w.dir, ddCellBlob+".err"))
+		delete(w.m, ddCellBlob)
+		delete(w.m, ddCellBlob+".err")
 	}()
-	putBlob := func(rel string, data []byte) { _ = os.WriteFile(filepath.Join(w.dir, rel), data, 0o600) }
+	putBlob := func(rel string, data []byte) { w.m[rel] = data }
 
 	// mutated returns the content a data mode leaves in place of orig.
 	mutated := func(orig []byte) []byte {

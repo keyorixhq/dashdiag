@@ -9,16 +9,18 @@ package cmd
 //
 // The bundle is handled as an on-disk TREE (path -> bytes) so that entries can be edited,
 // added and REMOVED (source.Bundle has no public delete and no public statfs setter):
-// tree -> temp dir -> source.Load -> replayBundle. The same machinery works for a golden
+// tree -> source.Loader -> replayBundle. The same machinery works for a golden
 // tarball and for a synthetic bundle (source.Bundle.Save -> tree).
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -168,32 +170,93 @@ func treeFromBundle(dir string, b *source.Bundle) (*bundleTree, error) {
 	return bt, err
 }
 
-// bundle materialises the tree as a loadable source.Bundle.
+// monoLoader decodes every tree of the verdict-monotonic pipeline. It remembers the decoded
+// index files by their (compared, not assumed) bytes, so a render that left an index alone
+// does not parse it again; every Bundle it returns is private to its caller.
+var monoLoader source.Loader
+
+// bundle decodes the tree as a loadable source.Bundle, in memory: the tree is the file
+// layout source.Save writes, and source.Loader decodes it exactly like source.Load.
 func (bt *bundleTree) bundle(t testing.TB) *source.Bundle {
 	t.Helper()
-	dir := t.TempDir()
-	for rel, data := range bt.m {
-		p := filepath.Join(dir, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-			t.Fatalf("tree write: %v", err)
-		}
-		if err := os.WriteFile(p, data, 0o600); err != nil {
-			t.Fatalf("tree write: %v", err)
-		}
-	}
-	b, err := source.Load(dir)
+	b, err := monoLoader.Load(bt.m)
 	if err != nil {
 		t.Fatalf("tree load: %v", err)
 	}
 	return b
 }
 
+// listMemo keeps the decoded index lists, so an index a render does not touch is parsed once
+// per process. An entry is reused only when the bytes are equal to those it was decoded from.
+var listMemo struct {
+	sync.Mutex
+	m map[*byte]listEntry
+}
+
+type listEntry struct {
+	raw []byte
+	l   []map[string]any
+}
+
+// jsonList returns the decoded index list. The slice and every entry map are the caller's
+// own (entries are copied one level deep; their values are scalars or read-only argv lists).
 func (bt *bundleTree) jsonList(name string) []map[string]any {
-	var l []map[string]any
-	if raw, ok := bt.m[name]; ok {
-		_ = json.Unmarshal(raw, &l)
+	raw, ok := bt.m[name]
+	if !ok || len(raw) == 0 {
+		return nil
 	}
-	return l
+	listMemo.Lock()
+	e, hit := listMemo.m[&raw[0]]
+	listMemo.Unlock()
+	if !hit || !bytes.Equal(e.raw, raw) {
+		var l []map[string]any
+		_ = json.Unmarshal(raw, &l)
+		e = listEntry{raw: bytes.Clone(raw), l: l}
+		listMemo.Lock()
+		if listMemo.m == nil || len(listMemo.m) >= 256 {
+			listMemo.m = map[*byte]listEntry{}
+		}
+		listMemo.m[&raw[0]] = e
+		listMemo.Unlock()
+	}
+	if e.l == nil {
+		return nil
+	}
+	out := make([]map[string]any, len(e.l))
+	for i, m := range e.l {
+		out[i] = maps.Clone(m)
+	}
+	return out
+}
+
+// ownBlob returns the blob name of an entry that is a plain success (no error, no absence,
+// exit 0, no stderr), so new content can replace the blob and the index stays untouched.
+func ownBlob(e map[string]any, key string) string {
+	for _, k := range []string{"not_exist", "perm", "err", "absent", "stderr"} {
+		if v, ok := e[k]; ok && v != nil && v != false && v != "" {
+			return ""
+		}
+	}
+	if x, ok := e["exit"].(float64); ok && x != 0 {
+		return ""
+	}
+	b, _ := e[key].(string)
+	return b
+}
+
+// soleOwner reports whether no entry of idx other than the one at skip names blob under key.
+func soleOwner(idx []map[string]any, skip int, key, blob string) bool {
+	for i, e := range idx {
+		if i == skip {
+			continue
+		}
+		for _, k := range []string{key, "stderr"} {
+			if b, _ := e[k].(string); b == blob {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func (bt *bundleTree) putJSON(name string, v any) {
@@ -214,10 +277,16 @@ const cachedPrefix = "\x00cached\x00"
 func (bt *bundleTree) setFile(path string, data []byte) {
 	idx := bt.jsonList("files/index.json")
 	out := idx[:0:0]
-	for _, e := range idx {
-		if e["path"] != path {
-			out = append(out, e)
+	for i, e := range idx {
+		if e["path"] == path {
+			// A plain success keeps its entry: only the blob changes, the index stays as it is.
+			if b := ownBlob(e, "blob"); b != "" && soleOwner(idx, i, "blob", b) {
+				bt.m[b] = data
+				return
+			}
+			continue
 		}
+		out = append(out, e)
 	}
 	out = append(out, map[string]any{"path": path, "blob": bt.newBlob("files", "", data)})
 	bt.putJSON("files/index.json", out)
@@ -270,10 +339,15 @@ func argvEq(a any, want []string) bool {
 func (bt *bundleTree) setCmd(argv []string, stdout string) {
 	idx := bt.jsonList("commands/index.json")
 	out := idx[:0:0]
-	for _, e := range idx {
-		if !argvEq(e["argv"], argv) {
-			out = append(out, e)
+	for i, e := range idx {
+		if argvEq(e["argv"], argv) {
+			if b := ownBlob(e, "stdout"); b != "" && soleOwner(idx, i, "stdout", b) {
+				bt.m[b] = []byte(stdout)
+				return
+			}
+			continue
 		}
+		out = append(out, e)
 	}
 	out = append(out, map[string]any{"argv": argv, "stdout": bt.newBlob("commands", ".out", []byte(stdout)), "exit": 0})
 	bt.putJSON("commands/index.json", out)
@@ -382,11 +456,17 @@ func goldenTree(t testing.TB, path string) *bundleTree {
 // never recorded (pending security updates, SMART media errors, ECC counters).
 func seamTree(t testing.TB) *bundleTree {
 	t.Helper()
-	bt, err := treeFromBundle(t.TempDir(), buildBundleFrom(seamDefaults()))
-	if err != nil {
-		t.Fatalf("seam tree: %v", err)
+	fxMu.Lock()
+	defer fxMu.Unlock()
+	bt, ok := fxCache["seam"]
+	if !ok {
+		var err error
+		if bt, err = treeFromBundle(t.TempDir(), buildBundleFrom(seamDefaults())); err != nil {
+			t.Fatalf("seam tree: %v", err)
+		}
+		fxCache["seam"] = bt
 	}
-	return bt
+	return bt.clone()
 }
 
 // ── replay + verdict ───────────────────────────────────────────────────────────
@@ -396,7 +476,7 @@ func seamTree(t testing.TB) *bundleTree {
 // variable so the red proof can substitute a pipeline with a planted defect.
 var monoReplay = func(t testing.TB, bt *bundleTree) []models.Insight {
 	t.Helper()
-	b := monoBundle(t, bt)
+	b := bt.bundle(t)
 	_, ins, _ := replayBundle(b, false, true, false, false)
 	return ins
 }

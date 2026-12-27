@@ -59,7 +59,7 @@ func FuzzReplayDropOneSweep(f *testing.F) {
 	// EXPECTED-DIFFERENCE (see TestDRP1ReplayDamageSweep's INFO observations), not a
 	// fail-open; including it would make the fuzz oracle fire on benign advisories.
 	baselineProtected := map[string]string{}
-	for name, status := range dd2BaselineNonOK(f, baseDir) {
+	for name, status := range dd2BaselineNonOK(f, baseTree) {
 		if status == "WARN" || status == "CRIT" || status == "ERROR" {
 			baselineProtected[name] = status
 		}
@@ -101,13 +101,9 @@ func FuzzReplayDropOneSweep(f *testing.F) {
 		target := blobs[int(selRaw)%len(blobs)]
 		class := int(classRaw) % len(drp1Classes)
 
-		dir := t.TempDir()
 		tree, applied := drp1ApplyDamage(baseTree, target, class)
 		if !applied {
 			return
-		}
-		if err := writeTree(dir, tree); err != nil {
-			t.Fatalf("writeTree: %v", err)
 		}
 
 		var verdicts map[string]string
@@ -120,7 +116,7 @@ func FuzzReplayDropOneSweep(f *testing.F) {
 					t.Fatalf("PANIC replaying damaged bundle (blob=%s class=%d): %v", target, class, r)
 				}
 			}()
-			b, e := source.Load(dir)
+			b, e := source.LoadFiles(tree)
 			if e != nil {
 				return // fail-closed load error — not a false-OK
 			}
