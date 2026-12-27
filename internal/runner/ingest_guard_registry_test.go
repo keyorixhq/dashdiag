@@ -87,6 +87,8 @@ var modelRegistry = []any{
 	models.GPUDevice{},
 	models.GPUInfo{},
 	models.GPUProcess{},
+	models.GPURAS{},
+	models.GPURASBlock{},
 	models.GrafanaInfo{},
 	models.HAInfo{},
 	models.HAProxyInfo{},

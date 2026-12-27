@@ -1,0 +1,5 @@
+### Added
+- **Behaviour change, exit code:** `dsd health --gpu` and `dsd gpu` now read the amdgpu RAS error counters (`device/ras/<block>_err_count`) and the retired VRAM page list (`device/ras/gpu_vram_bad_pages`). Uncorrectable ECC errors since driver load, or any retired page recorded on the card, are a WARN (exit `1`). Corrected or deferred errors alone are an INFO (exit unchanged). A card with no `ras` directory (consumer Radeon), an unreadable file, or all-zero counters gives no RAS finding; a file in an unexpected format (including "Query currently inaccessible") is an unverified INFO, never "0 errors". The advice names `amd-smi metric --ecc-blocks`, `amd-smi metric --ecc` and `amd-smi bad-pages`. In JSON a device gets an optional `ras` object; see COMPATIBILITY.md.
+
+### Fixed
+- The GPU edge-temperature WARN and CRIT told AMD and Intel hosts to run `nvidia-smi`. They now name the vendor's tool: `amd-smi metric --temperature` (or `rocm-smi --showtemp`, or `sensors`) for AMD, the hwmon file for Intel. The `dsd health --gpu` flag help no longer says the check runs only through nvidia-smi.

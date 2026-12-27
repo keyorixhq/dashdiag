@@ -24,23 +24,23 @@ func PCIGPUPresent() bool {
 		if vendor != "0x10de" && vendor != "0x1002" {
 			continue
 		}
-		if isAMDGPUClass(probeAttr(src, d+"/class")) {
+		if isGPUPCIClass(probeAttr(src, d+"/class")) {
 			return true
 		}
 	}
 	return false
 }
 
-// isAMDGPUClass reports a PCI class that is a GPU: display controller (0x03xxxx)
-// or processing accelerator (0x1200xx, AMD Instinct). The name predates its
-// use for NVIDIA in PCIGPUPresent.
-func isAMDGPUClass(class string) bool {
+// isGPUPCIClass reports a PCI class that is a GPU: display controller (0x03xxxx)
+// or processing accelerator (0x1200xx, AMD Instinct). Vendor-neutral: the
+// callers check the vendor ID themselves.
+func isGPUPCIClass(class string) bool {
 	c := strings.ToLower(strings.TrimPrefix(strings.ToLower(class), "0x"))
 	return len(c) == 6 && (strings.HasPrefix(c, "03") || strings.HasPrefix(c, "1200"))
 }
 
 // probeAttr reads a small sysfs attribute through source.ReadFileProbe,
-// trimmed; "" on any error.
+// trimmed; "" on any error. For reads a replayed bundle may predate.
 func probeAttr(src source.Source, path string) string {
 	b, err := source.ReadFileProbe(src, path)
 	if err != nil {

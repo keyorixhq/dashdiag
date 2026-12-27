@@ -46,7 +46,7 @@ func init() {
 	healthCmd.Flags().Duration("watch-interval", 60*time.Second, "refresh interval for --watch mode")
 	healthCmd.Flags().Bool("terse", false, "skip inline drill-down on WARN/CRIT (show minimal verdict only)")
 	healthCmd.Flags().Bool("packages", false, "include package security advisory check (may be slow on unregistered systems)")
-	healthCmd.Flags().Bool("gpu", false, "include GPU health check via nvidia-smi")
+	healthCmd.Flags().Bool("gpu", false, "include the GPU health check (AMD and Intel via sysfs, NVIDIA via nvidia-smi)")
 	healthCmd.Flags().Bool("tls", false, "include TLS certificate expiry check")
 	healthCmd.Flags().Bool("deep", false, "extended analysis: per-core CPU breakdown, top memory consumers")
 	healthCmd.Flags().Bool("firmware", false, "check for pending firmware upgrades via fwupd")

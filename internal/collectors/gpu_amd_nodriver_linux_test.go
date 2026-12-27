@@ -102,8 +102,8 @@ func TestIsAMDGPUClass(t *testing.T) {
 		"0x040300": false, "0x060400": false, "0x0c0330": false, "0x108000": false,
 		"0x118000": false, "0x120100": false, "": false, "0x03": false, "garbage": false,
 	} {
-		if got := isAMDGPUClass(class); got != want {
-			t.Errorf("isAMDGPUClass(%q) = %v, want %v", class, got, want)
+		if got := isGPUPCIClass(class); got != want {
+			t.Errorf("isGPUPCIClass(%q) = %v, want %v", class, got, want)
 		}
 	}
 }

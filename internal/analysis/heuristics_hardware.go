@@ -347,6 +347,19 @@ func checkGPUDevice(dev models.GPUDevice, prefix string, steamOS bool) []models.
 			},
 		))
 	}
+	// amdgpu RAS counters: uncorrectable errors or retired VRAM pages are WARN,
+	// corrected/deferred only are INFO (GPURASLevel, shared with `dsd gpu`).
+	// Checked before the no-metrics return so a counted error is never dropped.
+	if l := GPURASLevel(dev); l != "" {
+		out = append(out, insight(l, corrCatGPU,
+			fmt.Sprintf("%s RAS: %s", prefix, GPURASSummary(dev)), GPURASAdvice(dev)))
+	}
+	if files := GPURASUnparsed(dev); len(files) > 0 {
+		out = append(out, unverifiedInsight(models.ReasonParse, "INFO", corrCatGPU,
+			fmt.Sprintf("%s RAS counters not in the expected format (%s) — ECC error status of those blocks unverified", prefix, strings.Join(files, ", ")),
+			[]string{"to inspect: cat /sys/class/drm/card*/device/ras/" + files[0], "to inspect: amd-smi metric --ecc-blocks"},
+		))
+	}
 	// The device was detected but exposed ZERO health metrics (e.g. an older Intel
 	// iGPU with no hwmon temperature). The per-metric checks below all read 0 and
 	// would silently pass — so we'd claim a healthy GPU we never measured (false-OK).
@@ -369,12 +382,12 @@ func checkGPUDevice(dev models.GPUDevice, prefix string, steamOS bool) []models.
 	} else if dev.TempC >= GPUTempEdgeCritC {
 		out = append(out, insight("CRIT", corrCatGPU,
 			fmt.Sprintf("%s temperature %d°C — thermal throttling likely", prefix, dev.TempC),
-			[]string{"to inspect: nvidia-smi", "to inspect: check cooling and airflow"},
+			[]string{"to inspect: " + GPUTempInspect(dev), "to inspect: check cooling and airflow"},
 		))
 	} else if dev.TempC >= GPUTempEdgeWarnC {
 		out = append(out, insight("WARN", corrCatGPU,
 			fmt.Sprintf("%s temperature %d°C — elevated", prefix, dev.TempC),
-			[]string{"to inspect: nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader"},
+			[]string{"to inspect: " + GPUTempInspect(dev)},
 		))
 	}
 	// A queued ECC mode change is not in effect yet: the GPU runs in its old mode
