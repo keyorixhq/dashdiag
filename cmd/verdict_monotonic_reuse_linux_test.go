@@ -99,8 +99,10 @@ func withMonoMat(t *testing.T, body func()) {
 // forces both stale-file removal and in-place overwrite.
 func TestMatDirMatchesFreshLoad(t *testing.T) {
 	m := newMatDir(t.TempDir())
-	trees := []*bundleTree{goldenTree(t, fxNonroot), goldenTree(t, fxUnsynced), seamTree(t), goldenTree(t, fxNonroot)}
-	for _, k := range monoKnobs() {
+	knobs := monoKnobs()
+	trees := make([]*bundleTree, 0, 4+len(knobs))
+	trees = append(trees, goldenTree(t, fxNonroot), goldenTree(t, fxUnsynced), seamTree(t), goldenTree(t, fxNonroot))
+	for _, k := range knobs {
 		bt := monoTree(t, k)
 		k.apply(bt, 1)
 		trees = append(trees, bt)
