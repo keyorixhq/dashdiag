@@ -32,6 +32,28 @@ all insights.
 | `verdict_monotonic_oracles_linux_test.go` | pair, boundary and combination oracles |
 | `verdict_monotonic_fuzz_linux_test.go` | `FuzzVerdictMonotonic` and the red proof |
 
+`verdict_monotonic_reuse_linux_test.go` holds the scratch-directory reuse described next.
+
+## Scratch directory reuse
+
+A rendered bundle tree has about 450 files. Writing it into a fresh temporary directory
+for every render and deleting it again was most of the cost of one fuzz input. During
+`FuzzVerdictMonotonic` every render goes through one `matDir`: one directory for the whole
+run, where each render rewrites only the files whose bytes differ from what the directory
+holds and removes files the new tree no longer has. The bundle is then built by the
+production loader, `source.Load`, which reads every blob eagerly, so the returned bundle
+never aliases the directory and no state carries over between inputs.
+
+Ordinary unit tests keep the fresh-directory-per-render path. Tests pin that both paths
+load the same bundle for trees of different shape (`TestMatDirMatchesFreshLoad`), and that
+the planted wrong-direction comparison is still caught by the pair, boundary and fuzz-body
+oracles when every render goes through `matDir` (`TestMonoRedProofThroughMatDir`).
+
+The directory is created with `TempDir`, so on a long run put `TMPDIR` on a memory-backed
+filesystem (tmpfs): the remaining writes are small and frequent.
+Measured under other load, with the same parallelism: about 35 executions
+per second before the change and about 67 after (two runs each, 40 s).
+
 Fixtures: the two golden VM bundles in `fixtures/replay-fidelity/` (`nonroot`), and the
 synthetic seam bundle of the verdict-flip fuzzer for inputs the golden VMs never recorded
 (pending security updates, SMART attributes, ECC counters).

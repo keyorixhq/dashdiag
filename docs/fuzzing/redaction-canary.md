@@ -46,6 +46,17 @@ Kube secret names, usernames outside `/home/<user>` paths (for example in
 `who` output), cloud ids other than AWS, free-text log lines quoted in a
 finding, secrets given as separated flags (`-p value`).
 
+## One variant per input
+
+A bundle is checked in three variants: no redaction, `sanitize`, and `sanitize+identifiers`.
+`FuzzRedactionCanary` checks one of them per input, picked by `enc>>3` (mod 3) of the
+encoding byte, instead of all three. The golden tarball is read once per process and
+staged to one directory; each input loads its own bundle from that directory, so no mutable
+bundle is shared between inputs. All three variants stay covered by the fuzz seeds and by
+the ordinary canary tests (`TestRedactionCanary`, `TestRedactionCanaryRedProof`,
+`TestCanaryGoldenStagingMatchesTarball`). Measured under other load, same
+parallelism: 100 executions in 40 s before, 414 after.
+
 ## What the oracle does and does not verify
 
 - Verifies: for each (output, class) with a promise, none of the planted
