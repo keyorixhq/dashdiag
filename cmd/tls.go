@@ -3,8 +3,10 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
 	"crypto/x509"
+	"encoding/asn1"
 	"encoding/pem"
 	"fmt"
 	"os"
@@ -72,6 +74,10 @@ type certResult struct {
 	Remote     bool // true when from a --endpoint / --endpoints-file scan
 	SelfSigned bool
 	NeedsRoot  bool // an unprivileged run was denied reading a scan dir: re-run as root
+	// NotYetValid: NotBefore is in the future, so handshakes fail now although
+	// the expiry is far off.
+	NotYetValid bool
+	NotBefore   time.Time
 }
 
 func runTLS(cmd *cobra.Command, args []string) error {
@@ -90,7 +96,11 @@ func runTLS(cmd *cobra.Command, args []string) error {
 
 	// Remote endpoints: --endpoint flags first, then file lines.
 	remotes := append([]string{}, endpoints...)
-	remotes = append(remotes, readEndpointsFile(endpointsFile)...)
+	fileEndpoints, err := readEndpointsFile(endpointsFile)
+	if err != nil {
+		return err
+	}
+	remotes = append(remotes, fileEndpoints...)
 
 	// Collect local paths to scan. Only auto-detect when no remote endpoints and
 	// no explicit paths were given — otherwise an empty local set is fine.
@@ -263,6 +273,9 @@ func printCertResult(r certResult, mode output.OutputMode) {
 	} else {
 		fmt.Printf(" (%d days)\n", r.DaysLeft)
 	}
+	if r.NotYetValid {
+		fmt.Printf("   NOT YET VALID: valid from %s (handshakes fail until then)\n", r.NotBefore.Format(tlsDateFmt))
+	}
 	fmt.Println()
 }
 
@@ -272,23 +285,29 @@ func scanCertFile(path string, warnDays, critDays int) []certResult {
 		return []certResult{{Path: path, Level: tlsLvlERR, Err: err.Error()}}
 	}
 
-	var results []certResult
+	var results []certResult // one per certificate, in file order
+	var errs []certResult
 	now := time.Now()
 	sawAnyPEMBlock := false
+	rest := data
 
-	for len(data) > 0 {
+	for len(rest) > 0 {
 		var block *pem.Block
-		block, data = pem.Decode(data)
+		block, rest = pem.Decode(rest)
 		if block == nil {
 			break
 		}
 		sawAnyPEMBlock = true
-		if block.Type != "CERTIFICATE" {
+		if block.Type != "CERTIFICATE" && block.Type != pemTrustedCertificate {
 			continue
 		}
-		cert, err := x509.ParseCertificate(block.Bytes)
+		der := block.Bytes
+		if block.Type == pemTrustedCertificate {
+			der = trustedCertificateDER(der)
+		}
+		cert, err := x509.ParseCertificate(der)
 		if err != nil {
-			results = append(results, certResult{
+			errs = append(errs, certResult{
 				Path:  path,
 				Level: tlsLvlERR,
 				Err:   fmt.Sprintf("parse error: %v", err),
@@ -304,6 +323,12 @@ func scanCertFile(path string, warnDays, critDays int) []certResult {
 		case daysLeft <= warnDays:
 			level = "WARN"
 		}
+		// A certificate that is not valid yet fails every handshake now, like an
+		// expired one; `dsd health` reports it CRIT as well.
+		notYet := now.Before(cert.NotBefore)
+		if notYet {
+			level = "CRIT"
+		}
 
 		subject := cert.Subject.CommonName
 		if subject == "" {
@@ -311,16 +336,28 @@ func scanCertFile(path string, warnDays, critDays int) []certResult {
 		}
 
 		results = append(results, certResult{
-			Path:     path,
-			Subject:  subject,
-			Expiry:   cert.NotAfter,
-			DaysLeft: daysLeft,
-			Level:    level,
+			Path:        path,
+			Subject:     subject,
+			Expiry:      cert.NotAfter,
+			DaysLeft:    daysLeft,
+			Level:       level,
+			NotYetValid: notYet,
+			NotBefore:   cert.NotBefore,
 		})
-		break // take first cert per file — leaf cert
 	}
 
-	if len(results) == 0 {
+	// A PEM block that was started but cannot be decoded (a certificate cut off
+	// after a key, say) is a certificate that could not be checked: ERR, never
+	// silence. pem.Decode hands back in rest what it could not use.
+	if bytes.Contains(rest, []byte("-----BEGIN ")) {
+		errs = append(errs, certResult{
+			Path:  path,
+			Level: tlsLvlERR,
+			Err:   "truncated or malformed PEM block (BEGIN without a matching END, or undecodable data)",
+		})
+	}
+
+	if len(results) == 0 && len(errs) == 0 {
 		if !sawAnyPEMBlock {
 			// cmd-13-01: not valid PEM at all — truncated, corrupted, empty, or
 			// DER-encoded. Must not vanish silently like the benign key-file
@@ -333,7 +370,38 @@ func scanCertFile(path string, warnDays, critDays int) []certResult {
 		// file. Skip silently.
 		return nil
 	}
-	return results
+	if len(results) == 0 {
+		return errs
+	}
+	// One line per file for the certificates: the worst one in the chain, so an
+	// expired intermediate in a fullchain is seen. When it is not the first
+	// certificate it is named by its position.
+	worst := 0
+	for i := range results {
+		if certResultLess(results[i], results[worst]) {
+			worst = i
+		}
+	}
+	r := results[worst]
+	if worst > 0 {
+		r.Subject = fmt.Sprintf("%s (certificate %d of %d in the file)", r.Subject, worst+1, len(results))
+	}
+	return append(errs, r)
+}
+
+// pemTrustedCertificate is the OpenSSL "TRUSTED CERTIFICATE" label: a DER
+// certificate followed by trust settings.
+const pemTrustedCertificate = "TRUSTED CERTIFICATE"
+
+// trustedCertificateDER returns the certificate at the start of an OpenSSL
+// trusted-certificate block, without the trust data after it. When the block
+// cannot be split it is returned unchanged and ParseCertificate reports why.
+func trustedCertificateDER(b []byte) []byte {
+	var first asn1.RawValue
+	if _, err := asn1.Unmarshal(b, &first); err != nil {
+		return b
+	}
+	return first.FullBytes
 }
 
 // tlsAutoDetectPatterns lists the common certificate locations, plus the
@@ -438,14 +506,17 @@ func levelIcon(level string, mode output.OutputMode) string {
 }
 
 // readEndpointsFile reads newline-separated host:port endpoints from path.
-// Blank lines and lines starting with '#' are skipped. Missing path → nil.
-func readEndpointsFile(path string) []string {
+// Blank lines and lines starting with '#' are skipped. An empty path means no
+// file was asked for (nil, nil). A file that cannot be read, or that names no
+// endpoint, is an error: scanning the local certificate paths instead would
+// report a host the operator never listed as healthy.
+func readEndpointsFile(path string) ([]string, error) {
 	if path == "" {
-		return nil
+		return nil, nil
 	}
 	data, err := os.ReadFile(filepath.Clean(path)) // #nosec G304 -- operator-supplied path
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("reading --endpoints-file: %w", err)
 	}
 	var out []string
 	for line := range strings.SplitSeq(string(data), "\n") {
@@ -455,11 +526,49 @@ func readEndpointsFile(path string) []string {
 		}
 		out = append(out, line)
 	}
-	return out
+	if len(out) == 0 {
+		return nil, fmt.Errorf("--endpoints-file %q lists no endpoints (expected host:port lines)", path)
+	}
+	return out, nil
 }
 
-// scanRemoteEndpoints dials each endpoint, reads the leaf certificate, and
-// converts it to a certResult using the same warn/crit day thresholds as local
+// remoteChainResult judges every certificate the endpoint presented and returns
+// the worst one, named by its position when it is not the leaf: the same rule
+// scanCertFile applies to a file, so a local fullchain and the endpoint that
+// serves it agree.
+func remoteChainResult(ep string, certs []models.CertInfo, warnDays, critDays int) certResult {
+	var worst certResult
+	for i, c := range certs {
+		level := "OK"
+		switch {
+		case c.ExpiresIn <= critDays:
+			level = "CRIT"
+		case c.ExpiresIn <= warnDays:
+			level = "WARN"
+		}
+		expiry, _ := time.Parse(tlsDateFmt, c.NotAfter)
+		subject := c.Subject
+		if i > 0 {
+			subject = fmt.Sprintf("%s (certificate %d of %d presented)", subject, i+1, len(certs))
+		}
+		r := certResult{
+			Path:       ep,
+			Subject:    subject,
+			Expiry:     expiry,
+			DaysLeft:   c.ExpiresIn,
+			Level:      level,
+			Remote:     true,
+			SelfSigned: c.IsSelfSigned && i == 0,
+		}
+		if i == 0 || certResultLess(r, worst) {
+			worst = r
+		}
+	}
+	return worst
+}
+
+// scanRemoteEndpoints dials each endpoint, reads the presented certificate
+// chain, and converts it to a certResult using the same warn/crit day thresholds as local
 // certs. A dial/handshake failure becomes an ERR result so the user still sees it.
 func scanRemoteEndpoints(remotes []string, warnDays, critDays int) []certResult {
 	if len(remotes) == 0 {
@@ -481,25 +590,7 @@ func scanRemoteEndpoints(remotes []string, warnDays, critDays int) []certResult 
 			out = append(out, certResult{Path: ep, Level: tlsLvlERR, Err: msg, Remote: true})
 			continue
 		}
-		// Leaf cert is first in the chain — match the local one-line-per-file form.
-		leaf := certs[0]
-		level := "OK"
-		switch {
-		case leaf.ExpiresIn <= critDays:
-			level = "CRIT"
-		case leaf.ExpiresIn <= warnDays:
-			level = "WARN"
-		}
-		expiry, _ := time.Parse(tlsDateFmt, leaf.NotAfter)
-		out = append(out, certResult{
-			Path:       ep,
-			Subject:    leaf.Subject,
-			Expiry:     expiry,
-			DaysLeft:   leaf.ExpiresIn,
-			Level:      level,
-			Remote:     true,
-			SelfSigned: leaf.IsSelfSigned,
-		})
+		out = append(out, remoteChainResult(ep, certs, warnDays, critDays))
 	}
 	return out
 }
@@ -507,6 +598,7 @@ func scanRemoteEndpoints(remotes []string, warnDays, critDays int) []certResult 
 // buildTLSInfo assembles a models.TLSInfo (for --json output) from scan results.
 func buildTLSInfo(results []certResult, remotes []string, warnDays int) *models.TLSInfo {
 	ti := &models.TLSInfo{RemoteEndpoints: remotes}
+	notYet := 0
 	for _, r := range results {
 		if r.Err != "" {
 			// A cert we could NOT check (unreachable endpoint, unreadable file).
@@ -524,7 +616,11 @@ func buildTLSInfo(results []certResult, remotes []string, warnDays int) *models.
 		if !r.Expiry.IsZero() {
 			ci.NotAfter = r.Expiry.Format(tlsDateFmt)
 		}
+		ci.NotYetValid = r.NotYetValid
 		ti.Certs = append(ti.Certs, ci)
+		if r.NotYetValid {
+			notYet++
+		}
 		if r.DaysLeft < 0 {
 			ti.Expired++
 		} else if r.DaysLeft <= warnDays {
@@ -543,7 +639,7 @@ func buildTLSInfo(results []certResult, remotes []string, warnDays int) *models.
 	}
 	other := len(ti.Uncheckable) - skipped
 	switch {
-	case ti.Expired > 0:
+	case ti.Expired > 0 || notYet > 0:
 		ti.Status = "critical"
 	case ti.Expiring > 0 || other > 0:
 		ti.Status = "warning"
@@ -551,6 +647,8 @@ func buildTLSInfo(results []certResult, remotes []string, warnDays int) *models.
 		ti.Status = "ok"
 	}
 	switch {
+	case notYet > 0 && ti.Expired == 0:
+		ti.StatusReason = fmt.Sprintf("%d certificate(s) not yet valid (NotBefore is in the future)", notYet)
 	case other > 0:
 		ti.StatusReason = fmt.Sprintf("%d certificate(s)/endpoint(s) could not be checked", len(ti.Uncheckable))
 	case skipped > 0:

@@ -170,6 +170,18 @@ func runHealth(cmd *cobra.Command, _ []string) error { //nolint:funlen // Cobra 
 		// collides with a real WARN verdict). See fatalPreflightError.
 		return fatalPreflight(err)
 	}
+	// Warn above crit can depend on the host's own defaults (io_await): check it
+	// on the thresholds this host will use, before any collector runs.
+	if policy != nil {
+		hostThresh := analysis.DefaultThresholds(cloudEnv)
+		if ctrCtx.InContainer {
+			analysis.ApplyContainerThresholds(&hostThresh)
+		}
+		if err := analysis.CheckPolicyAgainst(hostThresh, policy); err != nil {
+			fmt.Fprintf(os.Stderr, "dsd: policy error: %v\n", err)
+			return fatalPreflight(err)
+		}
+	}
 
 	opts := healthRunOpts{
 		Terse:           terse,

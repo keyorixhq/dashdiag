@@ -207,11 +207,11 @@ func TestAutoDetectCertPathsFindsUserCerts(t *testing.T) {
 
 func TestReadEndpointsFile(t *testing.T) {
 	t.Parallel()
-	if got := readEndpointsFile(""); got != nil {
-		t.Errorf("an empty path should return nil, got: %v", got)
+	if got, err := readEndpointsFile(""); got != nil || err != nil {
+		t.Errorf("an empty path asks for no file: want nil, nil, got: %v, %v", got, err)
 	}
-	if got := readEndpointsFile(filepath.Join(t.TempDir(), "nope.txt")); got != nil {
-		t.Errorf("a missing file should return nil, got: %v", got)
+	if _, err := readEndpointsFile(filepath.Join(t.TempDir(), "nope.txt")); err == nil {
+		t.Error("a missing endpoints file must be an error")
 	}
 
 	dir := t.TempDir()
@@ -220,7 +220,10 @@ func TestReadEndpointsFile(t *testing.T) {
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}
-	got := readEndpointsFile(path)
+	got, err := readEndpointsFile(path)
+	if err != nil {
+		t.Fatalf("readEndpointsFile: %v", err)
+	}
 	want := []string{"example.com:443", "other.example:8443"}
 	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Errorf("readEndpointsFile = %v, want %v (blank lines and comments skipped, trimmed)", got, want)
