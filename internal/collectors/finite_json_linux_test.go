@@ -53,6 +53,7 @@ func TestThermalIgnoresNonFiniteReading(t *testing.T) {
 				})
 				b.PutFile("/sys/class/hwmon/hwmon0/temp1_input", []byte(bad+"\n"))
 				b.PutFile("/sys/class/hwmon/hwmon0/temp2_input", []byte("40000\n"))
+				b.PutFile("/sys/class/hwmon/hwmon0/temp2_label", []byte("Tctl\n"))
 			})
 			raw, err := NewThermalCollector().Collect(context.Background())
 			if err != nil {
