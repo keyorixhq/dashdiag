@@ -1,9 +1,12 @@
 package source
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -225,8 +228,63 @@ func safeBlobJoin(dir, rel string) (string, error) {
 
 // Load reads a bundle previously written by Save.
 func Load(dir string) (*Bundle, error) {
+	return loadFrom(func(rel string) ([]byte, error) {
+		p, err := safeBlobJoin(dir, rel)
+		if err != nil {
+			return nil, err
+		}
+		return os.ReadFile(p)
+	})
+}
+
+// memRoot is the virtual directory LoadFiles resolves blob paths against, so a path that
+// would escape a bundle directory on disk escapes (and is refused) here in the same way.
+const memRoot = "/bundle"
+
+// LoadFiles builds a Bundle from the files of a saved bundle held in memory, keyed by their
+// slash-separated path below the bundle directory (the same layout Save writes). It decodes
+// through the same code as Load, with the same checks and errors, and never touches the
+// disk. Every byte is copied, so the caller's map is never aliased by the Bundle.
+func LoadFiles(files map[string][]byte) (*Bundle, error) {
+	return loadWith(memReader(files), nil)
+}
+
+func memReader(files map[string][]byte) func(rel string) ([]byte, error) {
+	return func(rel string) ([]byte, error) {
+		full := path.Join(memRoot, filepath.ToSlash(rel))
+		if full != memRoot && !strings.HasPrefix(full, memRoot+"/") {
+			return nil, fmt.Errorf("source: blob path %q escapes bundle directory", rel)
+		}
+		data, ok := files[strings.TrimPrefix(full, memRoot+"/")]
+		if !ok {
+			return nil, &fs.PathError{Op: "open", Path: full, Err: fs.ErrNotExist}
+		}
+		// Never nil, like os.ReadFile of an empty blob.
+		return append(make([]byte, 0, len(data)), data...), nil
+	}
+}
+
+// loadFrom is the one decoder behind Load and LoadFiles; read returns the bytes of one
+// file of the bundle by its path relative to the bundle directory.
+func loadFrom(read func(rel string) ([]byte, error)) (*Bundle, error) {
+	return loadWith(read, nil)
+}
+
+// loadWith is loadFrom with an optional replacement for decoding one JSON file into v
+// (Loader uses it to skip decoding an index file it has already seen).
+func loadWith(read func(rel string) ([]byte, error), decodeFile func(rel string, v any) error) (*Bundle, error) {
+	decode := decodeFile
+	if decode == nil {
+		decode = func(rel string, v any) error {
+			data, err := read(rel)
+			if err != nil {
+				return err
+			}
+			return json.Unmarshal(data, v)
+		}
+	}
 	b := NewBundle()
-	if err := readJSON(filepath.Join(dir, "manifest.json"), &b.Manifest); err != nil {
+	if err := decode("manifest.json", &b.Manifest); err != nil {
 		return nil, err
 	}
 	if b.Manifest.Format != FormatVersion {
@@ -234,17 +292,13 @@ func Load(dir string) (*Bundle, error) {
 	}
 
 	var fidx []fileIndexEntry
-	if err := readJSON(filepath.Join(dir, "files/index.json"), &fidx); err != nil {
+	if err := decode("files/index.json", &fidx); err != nil {
 		return nil, err
 	}
 	for _, e := range fidx {
 		rec := fileRec{notExist: e.NotExist, permission: e.Perm, errText: e.Err}
 		if e.Blob != "" {
-			blobPath, err := safeBlobJoin(dir, e.Blob)
-			if err != nil {
-				return nil, err
-			}
-			data, err := os.ReadFile(blobPath)
+			data, err := read(e.Blob)
 			if err != nil {
 				return nil, err
 			}
@@ -253,39 +307,39 @@ func Load(dir string) (*Bundle, error) {
 		b.files[e.Path] = rec
 	}
 
-	_ = readJSON(filepath.Join(dir, "globs.json"), &b.globs)
-	_ = readJSON(filepath.Join(dir, "dirs.json"), &b.dirs)
+	_ = decode("globs.json", &b.globs)
+	_ = decode("dirs.json", &b.dirs)
 
 	// Failed ReadDirs — optional so older bundles (pre-direrrs) still load.
 	var didx []dirErrIndexEntry
-	_ = readJSON(filepath.Join(dir, "direrrs.json"), &didx)
+	_ = decode("direrrs.json", &didx)
 	for _, e := range didx {
 		b.dirErrs[e.Path] = dirErrRec{notExist: e.NotExist, permission: e.Perm, errText: e.Err}
 	}
 
 	// Symlinks — optional so older bundles (pre-links) still load.
 	var lidx []linkIndexEntry
-	_ = readJSON(filepath.Join(dir, "links.json"), &lidx)
+	_ = decode("links.json", &lidx)
 	for _, e := range lidx {
 		b.links[e.Path] = linkRec{target: e.Target, notExist: e.NotExist, permission: e.Perm, errText: e.Err}
 	}
 
 	// Stats — optional so older bundles (pre-stats) still load.
 	var sidx []statIndexEntry
-	_ = readJSON(filepath.Join(dir, "stats.json"), &sidx)
+	_ = decode("stats.json", &sidx)
 	for _, e := range sidx {
 		b.stats[e.Path] = statRec{meta: e.Meta, notExist: e.NotExist, permission: e.Perm, errText: e.Err}
 	}
 
 	// Statfs — optional so older bundles (pre-statfs) still load.
 	var sfidx []statfsIndexEntry
-	_ = readJSON(filepath.Join(dir, "statfs.json"), &sfidx)
+	_ = decode("statfs.json", &sfidx)
 	for _, e := range sfidx {
 		b.statfss[e.Path] = statfsRec{info: e.Info, notExist: e.NotExist, permission: e.Perm, errText: e.Err}
 	}
 
 	var cidx []cmdIndexEntry
-	if err := readJSON(filepath.Join(dir, "commands/index.json"), &cidx); err != nil {
+	if err := decode("commands/index.json", &cidx); err != nil {
 		return nil, err
 	}
 	for _, e := range cidx {
@@ -299,20 +353,14 @@ func Load(dir string) (*Bundle, error) {
 		// distinguish from "command not run" — a false signal on top of a
 		// data-integrity failure.
 		if e.StdoutBlob != "" {
-			p, err := safeBlobJoin(dir, e.StdoutBlob)
-			if err != nil {
-				return nil, err
-			}
-			if rec.res.Stdout, err = os.ReadFile(p); err != nil {
+			var err error
+			if rec.res.Stdout, err = read(e.StdoutBlob); err != nil {
 				return nil, err
 			}
 		}
 		if e.StderrBlob != "" {
-			p, err := safeBlobJoin(dir, e.StderrBlob)
-			if err != nil {
-				return nil, err
-			}
-			if rec.res.Stderr, err = os.ReadFile(p); err != nil {
+			var err error
+			if rec.res.Stderr, err = read(e.StderrBlob); err != nil {
 				return nil, err
 			}
 		}
