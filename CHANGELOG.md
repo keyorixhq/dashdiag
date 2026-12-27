@@ -11,6 +11,58 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-27
+
+### Behaviour changes (read before upgrading)
+
+These change an exit code, a verdict or a JSON/YAML value that a script may read. Details and the before/after tables are in `COMPATIBILITY.md` §4.
+
+- **Exit codes of `dsd aws`, `azure`, `gcp`, `oci`, `vmware`, `guest`, `cis` and `timeline` now follow the verdict**, like every other subcommand: `1` for a WARN or a check that could not be performed, `2` for a CRIT, otherwise `0`. They used to exit `0` in all cases. A needs-root check skipped by a non-root run is shown but does not change the code. `dsd cis` has no CRIT level (a failed or unverified control is `1`); `dsd replay` still exits `0` (#1353).
+- **A needs-root check skipped by a non-root run no longer raises the exit code** of `dsd disk`, `tls`, `processes`, `pve` and the other subcommands that record a verdict. It is still shown. `dsd health` already behaved this way, so all commands now agree (#1346).
+- **GPU verdicts and exit codes** (`dsd health --gpu`, `dsd gpu`; #1359, #1360, #1362):
+  - A GPU with no driver bound (NVIDIA or AMD; nothing bound, or a stub such as `pci-stub`) is now a WARN in `dsd health` as it already was in `dsd gpu`: exit `1` instead of `0`. An NVIDIA card driven by nouveau stays INFO in both commands (exit `0`).
+  - A GPU running at its power cap is INFO (exit `0`), not a WARN, when the cap is the hardware maximum and every temperature is below its warning level. A lower cap, a hot sensor or an unknown maximum keeps the WARN.
+  - GPU memory (HBM/GDDR) temperature is now scored: WARN from 95 °C, CRIT from 105 °C, an implausible reading is an unverified WARN. A hot memory sensor can raise the exit code to `1` or `2`.
+  - AMD RAS counters are now read (see Added): an uncorrectable error or a retired VRAM page is a WARN, exit `1`.
+  - `dsd health --gpu` on a host with no GPU of any vendor lists GPU as not applicable (`not_present`) instead of GPU OK.
+- **`temp_c` is left out of `dsd gpu --json` and the `gpu` check's `raw` when the edge temperature was not measured** (no edge sensor, as on AMD Instinct, or an unreadable one), for every vendor. It used to read `0`. Treat a missing `temp_c` as "no edge reading".
+- **JSON and YAML `checks[].status` changed for some checks.** The status is now the worst level over the collector's own insight and its subsystem insights, and an INFO insight reads INFO, not OK (#1337). An insight counts toward one collector only, so `DNS` no longer reads INFO when the `DNS resolver` collector fails (#1357). Findings of the cgroup v2 checks show on `CPUDeep` instead of leaving it at OK (#1352). A check can therefore read WARN, CRIT or INFO where it used to read OK or INFO.
+- **Checks that could not read their input now say so instead of showing clean, and count toward the verdict (exit `1`)**: the AWS ENA allowance counters (#1349), the VLAN configuration and the Kubernetes pod list (#1348), and the OOM and Logs checks when the kernel log or journal read times out or the tool is missing or failing. "needs root" is now shown only for a real permission failure (#1351). In coverage output, Prometheus now includes the `not_recorded` and `unverified` series of `dsd_checks_not_checked{reason}`, and a check whose input a replay bundle never recorded is reported with the reason `not_recorded` in the coverage summary, JSON checks and the Nagios line (#1350).
+
+### Added
+- **AMD Instinct and unbound AMD GPUs** (#1359, #1360, #1362):
+  - An AMD GPU with no driver bound (amdgpu not installed, not loaded, or loaded but not bound) is reported as a GPU without a driver by `dsd gpu` (with an amdgpu hint, not NVIDIA advice) and as a finding by `dsd health --gpu`, live and in replay, instead of "no GPU detected". In `--json` it appears in the existing `no_driver` array with `"vendor": "amd"`. `dsd capture --raw` records such a GPU, NVIDIA or AMD.
+  - GPUs on DRM card numbers above 9 are now seen. An 8-GPU Instinct node (amdgpu adds a card per partition) showed only the first GPUs before.
+  - `dsd gpu` and `dsd health --gpu` read the amdgpu RAS error counters and the retired VRAM page list. Uncorrectable errors since driver load, or any retired page, are a WARN; corrected or deferred errors alone are INFO. No `ras` directory, an unreadable file or all-zero counters give no finding; a file in an unexpected format is an unverified INFO, never "0 errors". In JSON a device may carry an optional `ras` object (a missing `ras` means the counters were not read).
+  - Known Instinct accelerators are named by product (for example `AMD Instinct MI300X VF`) instead of `AMD GPU (74B5)`.
+- `dsd` marks host data in MCP tool results: `dsd_health`, `dsd_replay`, `dsd_diff` and `dsd_share` end with a second text block saying that the values were read from the host or a bundle and are data, not instructions. The first block is unchanged (#1333).
+
+### Changed
+- VRAM pressure on a GPU is one finding (WARN from 85%, CRIT from 95%) instead of two at 90% and above. The advice names the vendor's tool (`amd-smi process` or `rocm-smi --showpids` for AMD, `nvidia-smi --query-compute-apps` for NVIDIA) and gives texture/resolution advice only for cards with less than 40 GB of VRAM.
+- The "GPU Sustained Compute Load" correlation no longer fires on an idle GPU whose VRAM is merely full, or on a GPU with no driver.
+- The GPU edge-temperature advice names the vendor's tool (`amd-smi metric --temperature`, `rocm-smi --showtemp` or `sensors` for AMD; the hwmon file for Intel) instead of `nvidia-smi`, and the `dsd health --gpu` help no longer says the check runs only through `nvidia-smi`.
+- `dsd replay` no longer starts `systemctl` while detecting the host profile; the service-state probes are answered from the bundle, and a probe the bundle did not record reads as not active. A replay of a GPU host with no driver gives the driver hint from the captured host, not the replaying machine (#1325).
+
+### Fixed
+- `dsd health` and `dsd net` no longer report a Wi-Fi interface as a flapping link: suspend/resume and access-point roaming raise the carrier-change counter. Wired interfaces are unchanged (#1338).
+- The SSH config audit reads each `sshd_config` file at most once and stops after 256 files. When the limit is hit, the audit is reported as incomplete ("couldn't audit SSH") instead of a verdict; on macOS an unreadable `Include`d file is reported the same way (#1338).
+- MCP tool handlers return an error to the client instead of ending the server when a handler fails internally (#1326).
+
+### Security
+Hardening of how text that comes from the host, files and the network is handled before it is shown or stored.
+- Collector results are sanitized once, where the runner receives them: control characters, escape sequences and bidirectional formatting characters are removed from every string and error text; line breaks and tabs are kept. A result that cannot be sanitized is dropped and shown as an unverified check (#1328).
+- The same sanitizing applies to text read back from saved baselines, CVE and KEV feed files, the update check and its cache, fleet host reports, and the report and snapshot files read by `decode` and `compare`. A document that cannot be sanitized is rejected (#1329).
+- Further outputs strip the same characters: the `k8s`, `db`, `kvm-guest` and `diff` outputs, the markdown, HTML and share-text reports, the CPU model in `dsd cpu` and `dsd hardware` (#1326, #1330).
+- `dsd capture` sanitizes the report it reads from standard input and writes the host and OS values in the fixture header on one line (#1332).
+- A `services` entry in `.dsd.yaml` whose name or host contains a control or bidirectional formatting character is rejected when the file is loaded, and policy-file error text is stripped of control characters (#1334).
+- Dependency updates: `modelcontextprotocol/go-sdk` 1.9.0 → 1.9.1, `golang.org/x/crypto` 0.60.0 → 0.61.0, `golang.org/x/net` 0.64.0 → 0.65.0, `golang.org/x/text` 0.44.0 → 0.45.0, `go-runewidth` 0.0.31 → 0.0.33 (#1324).
+
+### Known limits of the AMD Instinct support
+- Checked on one real AMD Instinct MI300X (1 GPU, a virtual function in a KVM guest, amdgpu 7.1.3, ROCm 10.2): idle, full load, VRAM at 92% and 97%, driver unloaded, device unbound.
+- A card number above 9 was checked on a second host of the same type, with its one GPU moved to `card10`. Nodes with 8 GPUs were tested with synthetic data only.
+- Non-zero RAS counters and retired pages were never observed on hardware; the parsers follow the kernel's documented format and are tested with synthetic input. On the one host measured, every counter was 0.
+- Bare-metal MI300X hosts, other Instinct models and MI-series physical functions were not tested.
+
 ## [2.9.0] - 2026-12-16
 
 ### Added

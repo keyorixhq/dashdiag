@@ -17,7 +17,7 @@ platform-specific logic. Everything claimed about DashDiag traces back to a row 
 | **T3 — Code-path / spoofed** | Platform-specific code path fired via spoofed identity (e.g. `ID=steamos`, DMI override) | The platform-specific *logic* (detection + heuristics) | Representative hardware AND a genuine instance of that platform |
 
 `dsd` version recorded per row so refreshes are tracked. Rows range from `v0.5.x` captures
-to recent releases (the current release is `v2.9.0`); rows on an older version or a `dev`
+to recent releases (the current release is `v2.10.0`); rows on an older version or a `dev`
 build say so, and a refresh is noted where one is pending.
 
 ## Table 1 — Distro coverage
@@ -105,6 +105,7 @@ This is the specialized intelligence, separate from the distro count.
 | **Zombie and uninterruptible processes** | 80 zombies and 16 hung processes on a 100 IOPS disk: `CRIT Processes` (names the parent), `CRIT IO` (135 ms), `WARN Pressure` (io 91%), `WARN CPU Load` | Real Scaleway Elastic Metal EM-I220E-NVMe (EPYC 8124P), Proxmox VE 9.2, WAW 2, 2026-12-01 | T1 | local `captures/scw-em-i220e-dell-c6615-epyc8124p-proxmox9-vm-zombies-dstate-sanitized.tar.gz` |
 | **SSH failed logins, link flaps, TCP retransmits (not detected)** | 60 `invalid user` lines in the sshd journal (`Auth` reports 0 failed logins on Debian 13, which has no `auth.log`); 8 carrier changes and 49 TCP retransmitted segments under 10% loss (`Network` OK with gateway ping 40 ms) | Real Scaleway Elastic Metal EM-I220E-NVMe (EPYC 8124P), Proxmox VE 9.2, WAW 2, 2026-12-01 | T1 | local `captures/scw-em-i220e-dell-c6615-epyc8124p-proxmox9-vm-failed-logins-sanitized.tar.gz`, `...vm-linkflap-retrans-...` |
 | **Kernel panic followed by a hard VM reset** | `sysrq c` panic and `qm reset`; the next boot's journal lists the interrupted boot, but `PostBoot` reports only INFO (`panic_checked` true) | Real Scaleway Elastic Metal EM-I220E-NVMe (EPYC 8124P), Proxmox VE 9.2, WAW 2, 2026-12-01 | T1 | local `captures/scw-em-i220e-dell-c6615-epyc8124p-proxmox9-vm-after-panic-sanitized.tar.gz` |
+| **AMD Instinct MI300X (GPU in a KVM guest)** | amdgpu GPU verdicts on a datacenter accelerator: healthy full load at the power cap reads INFO, VRAM pressure at 92% and 97%, no-driver and unbound-device findings, product name from the PCI ID, `temp_c` omitted (no edge sensor), RAS counters read (all zero on this host) | Real AMD Instinct MI300X (1 GPU, virtual function) in a KVM guest at a cloud provider, Ubuntu 24.04.5, kernel 6.8.0-149, amdgpu 7.1.3, ROCm 10.2, 2026-12-26: idle, full load, VRAM at 92% and 97%, driver unloaded, device unbound | T2 | none committed; fixtures in the tests are synthetic. Not covered: 8-GPU nodes (synthetic data only), non-zero RAS counters (never seen on hardware), bare-metal hosts |
 | **Cloud guests** | cloud-init status, cloud metadata (AWS/Azure/GCP DMI fingerprints) | VM captures w/ cloud markers | T2/T3 | `screenshots/cloud-vm-cloudinit-failed.txt` |
 | **Containers** | Docker (events, quadlet), containerd, container-aware resource limits | Real containers on multiple hosts | T2 | mint/pve/sles docker captures |
 | **KVM** | KVM host/guest detection | Real KVM on PVE | T2 | per-distro `kvm.json` |

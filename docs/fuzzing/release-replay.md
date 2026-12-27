@@ -37,7 +37,7 @@ has no git tags; same-day releases are ambiguous).
 | manifest `goos` (cross-platform guard) | 4ad6f250 | 2026-06-19 | 1.4.1 to 1.5.1 (same-day) |
 | manifest `distro_id`, `init_system` | 1791bfab | 2026-06-29 | 1.12.0 to 1.14.0 (same-day) |
 | `direrrs.json` | 56b48e11 | 2026-10-27 | 2.5.0 |
-| replay serves service-state probes from the bundle (#1324) | c697160d | 2026-12-21 | Unreleased (after 2.9.0) |
+| replay serves service-state probes from the bundle (#1324) | c697160d | 2026-12-21 | 2.10.0 |
 
 Nothing has been removed from the format. `PlatformFamily()` infers the
 family from `os` when `goos` is absent.
