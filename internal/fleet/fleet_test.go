@@ -336,3 +336,22 @@ func TestCapBuffer_TruncatesOversizedWrite(t *testing.T) {
 		t.Errorf("buf.Len() after write-at-limit = %d, want unchanged 10", cb.buf.Len())
 	}
 }
+
+func TestValidateHost_IPv6ZoneCharacters(t *testing.T) {
+	t.Parallel()
+	for _, h := range []string{
+		"[fe80::1%eth0]", "u@[fe80::1%en0.1]", "[fe80::1%vlan_10]", "[fe80::1%br-lan]",
+	} {
+		if err := ValidateHost(h); err != nil {
+			t.Errorf("%q rejected: %v", h, err)
+		}
+	}
+	for _, h := range []string{
+		"[fe80::1%eth0;id]", "[fe80::1%a b]", "[fe80::1%$(x)]", "[fe80::1%a/b]", "[fe80::1%`x`]",
+		"[fe80::1%e\x00]", "[fe80::1%-oProxy]x", "[fe80::1%é]", "[fe80::1%a,b]",
+	} {
+		if err := ValidateHost(h); err == nil {
+			t.Errorf("%q accepted", h)
+		}
+	}
+}

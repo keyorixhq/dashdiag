@@ -190,6 +190,13 @@ func validateBracketedIPv6(host, addr string) error {
 	if !parsed.Is6() {
 		return fmt.Errorf("host %q brackets an IPv4 address -- brackets are for IPv6 literals only", host)
 	}
+	// netip accepts any text as a zone; ssh/scp get it verbatim, so only the
+	// characters of an interface name or number are allowed.
+	for _, r := range parsed.Zone() {
+		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '.' && r != '_' && r != '-' {
+			return fmt.Errorf("host %q has an invalid IPv6 zone %q (letters, digits, '.', '_' and '-' only)", host, parsed.Zone())
+		}
+	}
 	return nil
 }
 

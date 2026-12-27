@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -130,28 +131,32 @@ func loadCompareSnapshots(args []string) ([]*compareSnapshot, error) {
 // memory for a corrupted or maliciously large input.
 const maxCompareStreamBytes = 128 * 1024 * 1024 // 128MiB
 
-// readCompareStream reads one or more newline-delimited JSON objects from r.
-// Supports both single JSON objects and concatenated/streamed JSON.
+// readCompareStream reads one or more concatenated or newline-delimited JSON
+// objects from r. A single object is a stream of one. Every document must be a
+// dsd report (see requireReportShape); any other value, or any syntax error
+// after a snapshot, fails the whole read, so a broken stream never shortens the
+// host list.
 func readCompareStream(r io.Reader) ([]*compareSnapshot, error) {
 	data, err := readCapped(r, maxCompareStreamBytes)
 	if err != nil {
 		return nil, err
 	}
-	// Try as a single JSON object first
-	var single compareSnapshot
-	if err := json.Unmarshal(data, &single); err == nil {
-		if _, err := source.SanitizeTree(&single); err != nil {
+	var out []*compareSnapshot
+	dec := json.NewDecoder(bytes.NewReader(data))
+	for n := 1; ; n++ {
+		var raw json.RawMessage
+		if err := dec.Decode(&raw); err != nil {
+			if err == io.EOF {
+				break
+			}
 			return nil, err
 		}
-		return []*compareSnapshot{&single}, nil
-	}
-	// Try as newline-delimited JSON
-	var out []*compareSnapshot
-	dec := json.NewDecoder(strings.NewReader(string(data)))
-	for dec.More() {
+		if err := requireReportShape(raw, "checks"); err != nil {
+			return nil, fmt.Errorf("document %d: %w", n, err)
+		}
 		var s compareSnapshot
-		if err := dec.Decode(&s); err != nil {
-			return nil, err
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return nil, fmt.Errorf("document %d: %w", n, err)
 		}
 		if _, err := source.SanitizeTree(&s); err != nil {
 			return nil, err
@@ -162,6 +167,30 @@ func readCompareStream(r io.Reader) ([]*compareSnapshot, error) {
 		return nil, fmt.Errorf("no valid JSON snapshots found")
 	}
 	return out, nil
+}
+
+// requireReportShape rejects a JSON value that is not a dsd report: it must be
+// an object that has each of the listed keys as a non-null array ("checks") or
+// non-empty string ("verdict"). Go's decoder takes any object (and null) for a
+// struct, so "{}" or an error document such as {"error":"denied"} would
+// otherwise read as a host with no checks. A key that is present but empty
+// (a clean host has "insights": []) is accepted; only an absent key fails.
+func requireReportShape(raw []byte, keys ...string) error {
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
+		return fmt.Errorf("not a dsd health report (expected a JSON object)")
+	}
+	for _, k := range keys {
+		v := bytes.TrimSpace(obj[k])
+		want := byte('[')
+		if k == "verdict" {
+			want = '"'
+		}
+		if len(v) == 0 || v[0] != want || (want == '"' && string(v) == `""`) {
+			return fmt.Errorf("not a dsd health report (missing %q)", k)
+		}
+	}
+	return nil
 }
 
 // printCompare renders the comparison matrix.
@@ -273,16 +302,38 @@ func buildStatusMatrix(snaps []*compareSnapshot, checks []string) map[string][]s
 		statuses := make([]string, len(snaps))
 		for i, s := range snaps {
 			statuses[i] = "—" // not present on this host
+			found := false
 			for _, c := range s.Checks {
-				if c.Name == name {
-					statuses[i] = c.Status
-					break
+				if c.Name != name {
+					continue
 				}
+				// A name listed twice shows the worst status, not the first.
+				if !found || compareStatusRank(c.Status) > compareStatusRank(statuses[i]) {
+					statuses[i] = c.Status
+				}
+				found = true
 			}
 		}
 		m[name] = statuses
 	}
 	return m
+}
+
+// compareStatusRank orders statuses for a check name that a snapshot lists more
+// than once: CRIT, then WARN and ERROR, then any status dsd does not define (it is not
+// known to be fine), then INFO, then OK. Ties keep the first one listed.
+func compareStatusRank(status string) int {
+	switch status {
+	case "CRIT":
+		return 4
+	case "WARN", "ERROR":
+		return 3
+	case "INFO":
+		return 1
+	case "OK":
+		return 0
+	}
+	return 2
 }
 
 func statusesDiffer(statuses []string) bool {
