@@ -267,6 +267,13 @@ var execAllowlistContract = map[string]toolRule{
 	"k0s":      {prefixes: [][]string{{"kubectl", "get"}, {"kubectl", "logs"}}},
 	"microk8s": {prefixes: [][]string{{"kubectl", "get"}, {"kubectl", "logs"}}},
 
+	// --- containerd CLI (collectors/containerd_linux.go; the name comes from ctrBinaries) ---
+	// Exactly the three calls the containerd collector makes, each read-only: `version` prints
+	// client and server versions, `namespaces list -q` and `-n <ns> containers list -q` only
+	// list names. The namespace is the value of -n, so the verb after it stays pinned.
+	"ctr":            {prefixes: [][]string{{"version"}, {"namespaces", "list", "-q"}, {"-n", wildcardToken, "containers", "list", "-q"}}},
+	"containerd-ctr": {prefixes: [][]string{{"version"}, {"namespaces", "list", "-q"}, {"-n", wildcardToken, "containers", "list", "-q"}}}, // openSUSE name of the same CLI
+
 	// --- DB clients: single hardcoded read-only query each ---
 	"mongosh":   {prefixes: [][]string{{"--quiet", "--eval", mongoEvalScriptForContract}}},
 	"mongo":     {prefixes: [][]string{{"--quiet", "--eval", mongoEvalScriptForContract}}}, // legacy shell fallback, same script
