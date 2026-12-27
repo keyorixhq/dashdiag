@@ -59,7 +59,7 @@ Hardening of how text that comes from the host, files and the network is handled
 
 ### Known limits of the AMD Instinct support
 - Checked on one real AMD Instinct MI300X (1 GPU, a virtual function in a KVM guest, amdgpu 7.1.3, ROCm 10.2): idle, full load, VRAM at 92% and 97%, driver unloaded, device unbound.
-- A card number above 9 was checked on the same host with one GPU (it was moved to `card10`). Nodes with 8 GPUs were tested with synthetic data only.
+- A card number above 9 was checked on a second host of the same type, with its one GPU moved to `card10`. Nodes with 8 GPUs were tested with synthetic data only.
 - Non-zero RAS counters and retired pages were never observed on hardware; the parsers follow the kernel's documented format and are tested with synthetic input. On the one host measured, every counter was 0.
 - Bare-metal MI300X hosts, other Instinct models and MI-series physical functions were not tested.
 
