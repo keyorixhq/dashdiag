@@ -4,7 +4,7 @@
 
 ### Fixed
 
-- `dsd tls <file>`: a certificate whose `NotBefore` is in the future is reported `CRIT` (`not_yet_valid`); the worst certificate of a chain is reported (an expired intermediate no longer hides behind a good leaf, locally and for `--endpoint`); a key followed by a cut-off certificate is `ERR`; OpenSSL `TRUSTED CERTIFICATE` blocks are checked.
+- `dsd tls <file>`: a certificate whose `NotBefore` is in the future is reported `CRIT` (`not_yet_valid`); the worst certificate of a chain is reported (an expired intermediate no longer hides behind a good leaf, locally and for `--endpoint`); the other certificates of a CA bundle and the root of the chain are not judged; a key followed by a cut-off certificate is `ERR`; OpenSSL `TRUSTED CERTIFICATE` blocks are checked.
 - `dsd compare`: a check name listed twice in a report shows its worst status.
 - `dsd fleet --hosts-file`: a UTF-8 byte order mark and a trailing `# comment` are ignored; an IPv6 zone with characters other than letters, digits, `.`, `_`, `-` is rejected.
 - `dsd update`: a version with a sign (`v1.+2.3`) is not a clean release.

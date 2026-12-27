@@ -129,42 +129,95 @@ func TestScanCertFile_GoodCertThenTruncatedBlockReportsBoth(t *testing.T) {
 	}
 }
 
-func TestScanCertFile_ExpiredIntermediateIsNamed(t *testing.T) {
-	t.Parallel()
-	now := time.Now()
-	leaf, _ := tlsInputCert(t, "leaf.example", now.Add(-time.Hour), now.Add(400*24*time.Hour))
-	inter, _ := tlsInputCert(t, "Old Intermediate", now.Add(-900*24*time.Hour), now.Add(-24*time.Hour))
-	root, _ := tlsInputCert(t, "Root", now.Add(-time.Hour), now.Add(3000*24*time.Hour))
-	res := scanTLSBytes(t, concatPEM(leaf, inter, root))
-	if len(res) != 1 || res[0].Level != "CRIT" {
-		t.Fatalf("an expired intermediate must make the file CRIT, got %+v", res)
-	}
-	if !strings.Contains(res[0].Subject, "Old Intermediate") || !strings.Contains(res[0].Subject, "certificate 2 of 3") {
-		t.Fatalf("the result must name the certificate at fault, got subject %q", res[0].Subject)
-	}
+// tlsChainCA is a generated issuer for real certificate chains.
+type tlsChainCA struct {
+	cert *x509.Certificate
+	key  *ecdsa.PrivateKey
+	pem  []byte
 }
 
-// Does not fire: a normal fullchain keeps the one-line leaf result.
-func TestScanCertFile_HealthyFullchainStaysOneLeafLine(t *testing.T) {
-	t.Parallel()
-	now := time.Now()
-	leaf, _ := tlsInputCert(t, "leaf.example", now.Add(-time.Hour), now.Add(80*24*time.Hour))
-	inter, _ := tlsInputCert(t, "Intermediate", now.Add(-time.Hour), now.Add(900*24*time.Hour))
-	root, _ := tlsInputCert(t, "Root", now.Add(-time.Hour), now.Add(3000*24*time.Hour))
-	res := scanTLSBytes(t, concatPEM(leaf, inter, root))
-	if len(res) != 1 || res[0].Level != "OK" || res[0].Subject != "leaf.example" || res[0].DaysLeft < 79 {
-		t.Fatalf("want one OK result for the leaf, got %+v", res)
+// tlsIssue returns a certificate named cn, signed by parent (self-signed when nil).
+func tlsIssue(t testing.TB, cn string, parent *tlsChainCA, nb, na time.Time) *tlsChainCA {
+	t.Helper()
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
 	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(time.Now().UnixNano()), Subject: pkix.Name{CommonName: cn},
+		NotBefore: nb, NotAfter: na, IsCA: true, BasicConstraintsValid: true,
+	}
+	signer, signKey := tmpl, k
+	if parent != nil {
+		signer, signKey = parent.cert, parent.key
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, signer, &k.PublicKey, signKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &tlsChainCA{cert: c, key: k, pem: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})}
 }
 
-func TestScanCertFile_ExpiringLeafBeatsHealthyChain(t *testing.T) {
+func TestScanCertFile_JudgesTheChainOfTheFirstCertificate(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
-	leaf, _ := tlsInputCert(t, "leaf.example", now.Add(-time.Hour), now.Add(3*24*time.Hour))
-	inter, _ := tlsInputCert(t, "Intermediate", now.Add(-time.Hour), now.Add(900*24*time.Hour))
-	res := scanTLSBytes(t, concatPEM(leaf, inter))
-	if len(res) != 1 || res[0].Level != "CRIT" || res[0].Subject != "leaf.example" {
-		t.Fatalf("an expiring leaf must be reported as the leaf, got %+v", res)
+	past, start, far := now.Add(-900*24*time.Hour), now.Add(-time.Hour), now.Add(900*24*time.Hour)
+	expired := now.Add(-24 * time.Hour)
+
+	root := tlsIssue(t, "Root", nil, past, far)
+	oldRoot := tlsIssue(t, "Old Root", nil, past, expired)
+	inter := tlsIssue(t, "Intermediate", root, start, far)
+	oldInter := tlsIssue(t, "Old Intermediate", root, past, expired)
+	leaf := tlsIssue(t, "leaf.example", inter, start, now.Add(80*24*time.Hour))
+	leafOld := tlsIssue(t, "leaf.example", oldInter, start, now.Add(80*24*time.Hour))
+	leafOldRoot := tlsIssue(t, "leaf.example", oldRoot, start, now.Add(80*24*time.Hour))
+	leafSoon := tlsIssue(t, "leaf.example", inter, start, now.Add(3*24*time.Hour))
+	bad := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("not a certificate")})
+	// A renewed issuer: same name and key as oldInter, longer dates.
+	renewedTmpl := *oldInter.cert
+	renewedTmpl.NotAfter = far
+	der, err := x509.CreateCertificate(rand.Reader, &renewedTmpl, root.cert, &oldInter.key.PublicKey, root.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	renewed := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+
+	for _, tc := range []struct {
+		name, level, subject string
+		errs                 int
+		file                 []byte
+	}{
+		{"healthy fullchain is the leaf line", "OK", "leaf.example", 0, concatPEM(leaf.pem, inter.pem, root.pem)},
+		{"expiring leaf", "CRIT", "leaf.example", 0, concatPEM(leafSoon.pem, inter.pem)},
+		{"expired intermediate", "CRIT", "Old Intermediate (certificate 2 of 3 in the file)", 0, concatPEM(leafOld.pem, oldInter.pem, root.pem)},
+		{"expired intermediate, other order, extra roots", "CRIT", "Old Intermediate (certificate 4 of 4 in the file)", 0, concatPEM(leafOld.pem, root.pem, oldRoot.pem, oldInter.pem)},
+		{"renewed intermediate next to the expired one", "OK", "leaf.example", 0, concatPEM(leafOld.pem, oldInter.pem, renewed)},
+		{"expired root above the leaf is not judged", "OK", "leaf.example", 0, concatPEM(leafOldRoot.pem, oldRoot.pem)},
+		{"CA bundle with an expired root", "OK", "Root", 0, concatPEM(root.pem, oldRoot.pem, inter.pem)},
+		{"CA bundle with an unparsable root", "OK", "Root", 0, concatPEM(root.pem, bad, inter.pem)},
+		{"unparsable intermediate", "OK", "leaf.example", 1, concatPEM(leaf.pem, bad)},
+		{"unparsable first certificate", "OK", "Root", 1, concatPEM(bad, root.pem)},
+		{"single expired root", "CRIT", "Old Root", 0, oldRoot.pem},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			res := scanTLSBytes(t, tc.file)
+			if len(res) != tc.errs+1 {
+				t.Fatalf("want %d ERR and one result, got %+v", tc.errs, res)
+			}
+			for _, r := range res[:tc.errs] {
+				if r.Level != tlsLvlERR {
+					t.Fatalf("want ERR first, got %+v", res)
+				}
+			}
+			if last := res[tc.errs]; last.Level != tc.level || last.Subject != tc.subject {
+				t.Fatalf("got %s %q, want %s %q", last.Level, last.Subject, tc.level, tc.subject)
+			}
+		})
 	}
 }
 
@@ -267,6 +320,11 @@ func TestRemoteChainResult_JudgesWholeChain(t *testing.T) {
 	r = remoteChainResult("host:443", chain, 30, 7)
 	if r.Level != "OK" || r.Subject != "leaf.example" || r.DaysLeft != 80 || r.SelfSigned {
 		t.Fatalf("a healthy chain must read as its leaf, got %+v", r)
+	}
+	// Does not fire: clients ignore the root a server sends, so its dates do not count.
+	chain[2].ExpiresIn = -100
+	if r = remoteChainResult("host:443", chain, 30, 7); r.Level != "OK" || r.Subject != "leaf.example" {
+		t.Fatalf("an expired root sent by the server must not be judged, got %+v", r)
 	}
 	// A self-signed leaf alone stays flagged.
 	if r = remoteChainResult("h:1", []models.CertInfo{{Subject: "x", ExpiresIn: 80, IsSelfSigned: true}}, 30, 7); !r.SelfSigned {

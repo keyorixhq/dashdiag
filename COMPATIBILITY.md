@@ -376,9 +376,10 @@ are no released consumers of the old behaviour:
   error instead of silently ending the host list. A check name listed twice in one
   report shows its worst status.
 - `dsd tls <file>`: a certificate whose `NotBefore` is in the future is `CRIT`
-  (`not_yet_valid` in `certs[]`, `status` `critical`). The worst certificate of a
-  file is reported, so an expired intermediate in a full chain is seen and named
-  (`certificate 2 of 3 in the file`). A key followed by a cut-off certificate is
+  (`not_yet_valid` in `certs[]`, `status` `critical`). The worst certificate in
+  the chain of the first one is reported, so an expired intermediate in a full
+  chain is seen and named (`certificate 2 of 3 in the file`). Certificates outside
+  that chain (the other roots of a CA bundle) and the root above it are not judged. A key followed by a cut-off certificate is
   `ERR`. OpenSSL `TRUSTED CERTIFICATE` blocks are read. The same worst-of-chain
   rule applies to certificates presented by `--endpoint`; the not-yet-valid check
   applies to files only. `--endpoints-file` that is missing, unreadable or lists no

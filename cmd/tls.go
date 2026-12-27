@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"encoding/asn1"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -286,7 +287,9 @@ func scanCertFile(path string, warnDays, critDays int) []certResult {
 	}
 
 	var results []certResult // one per certificate, in file order
-	var errs []certResult
+	var certs []*x509.Certificate
+	var errs []certResult      // always reported
+	var laterErrs []certResult // unparsable certificates after the first readable one
 	now := time.Now()
 	sawAnyPEMBlock := false
 	rest := data
@@ -307,11 +310,12 @@ func scanCertFile(path string, warnDays, critDays int) []certResult {
 		}
 		cert, err := x509.ParseCertificate(der)
 		if err != nil {
-			errs = append(errs, certResult{
-				Path:  path,
-				Level: tlsLvlERR,
-				Err:   fmt.Sprintf("parse error: %v", err),
-			})
+			e := certResult{Path: path, Level: tlsLvlERR, Err: fmt.Sprintf("parse error: %v", err)}
+			if len(certs) == 0 {
+				errs = append(errs, e)
+			} else {
+				laterErrs = append(laterErrs, e)
+			}
 			continue
 		}
 
@@ -335,6 +339,7 @@ func scanCertFile(path string, warnDays, critDays int) []certResult {
 			subject = cert.Subject.String()
 		}
 
+		certs = append(certs, cert)
 		results = append(results, certResult{
 			Path:        path,
 			Subject:     subject,
@@ -373,20 +378,77 @@ func scanCertFile(path string, warnDays, critDays int) []certResult {
 	if len(results) == 0 {
 		return errs
 	}
-	// One line per file for the certificates: the worst one in the chain, so an
-	// expired intermediate in a fullchain is seen. When it is not the first
-	// certificate it is named by its position.
+	r, complete := worstOfChain(certs, results)
+	if !complete {
+		// The missing issuer may be the certificate that could not be parsed.
+		errs = append(errs, laterErrs...)
+	}
+	return append(errs, r)
+}
+
+// worstOfChain gives the one line a file gets for its certificates: the worst
+// one in the chain of the first certificate, so an expired intermediate in a
+// fullchain is seen but an expired root in a CA bundle (ca-bundle.crt) is not.
+// When it is not the first certificate it is named by its position. complete is
+// passed on from certFileChain.
+func worstOfChain(certs []*x509.Certificate, results []certResult) (r certResult, complete bool) {
+	chain, complete := certFileChain(certs, results)
 	worst := 0
-	for i := range results {
+	for _, i := range chain {
 		if certResultLess(results[i], results[worst]) {
 			worst = i
 		}
 	}
-	r := results[worst]
+	r = results[worst]
 	if worst > 0 {
 		r.Subject = fmt.Sprintf("%s (certificate %d of %d in the file)", r.Subject, worst+1, len(results))
 	}
-	return append(errs, r)
+	return r, complete
+}
+
+// certFileChain returns the positions of the certificates to judge: the first
+// one in the file and, from there, each issuer found anywhere in the file.
+// Other certificates (a CA bundle holds many unrelated roots) do not count. A
+// self-issued root above the first certificate is left out: clients use their own
+// trust store, not the copy a server sends, so its dates do not matter. When
+// several certificates fit (a cross-signed or renewed issuer) the healthiest is
+// used, as a client needs only one valid path. complete is false when an issuer
+// is missing from the file. results[i] is the verdict of certs[i].
+func certFileChain(certs []*x509.Certificate, results []certResult) (chain []int, complete bool) {
+	chain = []int{0}
+	seen := map[int]bool{0: true}
+	for cur := certs[0]; ; {
+		if bytes.Equal(cur.RawIssuer, cur.RawSubject) {
+			return chain, true
+		}
+		next := -1
+		for i, c := range certs {
+			if seen[i] || !bytes.Equal(c.RawSubject, cur.RawIssuer) || !signedBy(cur, c) {
+				continue
+			}
+			if bytes.Equal(c.RawIssuer, c.RawSubject) {
+				return chain, true
+			}
+			if next < 0 || certResultLess(results[next], results[i]) {
+				next = i
+			}
+		}
+		if next < 0 {
+			return chain, false
+		}
+		seen[next] = true
+		chain = append(chain, next)
+		cur = certs[next]
+	}
+}
+
+// signedBy reports whether issuer's key signed cert. A signature algorithm that
+// Go no longer verifies (SHA-1, MD5) counts as a match: the names already agree
+// and leaving the issuer out would hide its expiry.
+func signedBy(cert, issuer *x509.Certificate) bool {
+	err := issuer.CheckSignature(cert.SignatureAlgorithm, cert.RawTBSCertificate, cert.Signature)
+	var insecure x509.InsecureAlgorithmError
+	return err == nil || errors.As(err, &insecure) || errors.Is(err, x509.ErrUnsupportedAlgorithm)
 }
 
 // pemTrustedCertificate is the OpenSSL "TRUSTED CERTIFICATE" label: a DER
@@ -532,13 +594,16 @@ func readEndpointsFile(path string) ([]string, error) {
 	return out, nil
 }
 
-// remoteChainResult judges every certificate the endpoint presented and returns
-// the worst one, named by its position when it is not the leaf: the same rule
-// scanCertFile applies to a file, so a local fullchain and the endpoint that
-// serves it agree.
+// remoteChainResult judges the certificates the endpoint presented and returns
+// the worst one, named by its position when it is not the leaf. A self-signed
+// root sent after the leaf is left out, as in certFileChain, so a local fullchain
+// and the endpoint that serves it agree.
 func remoteChainResult(ep string, certs []models.CertInfo, warnDays, critDays int) certResult {
 	var worst certResult
 	for i, c := range certs {
+		if i > 0 && c.IsSelfSigned {
+			continue
+		}
 		level := "OK"
 		switch {
 		case c.ExpiresIn <= critDays:
