@@ -131,7 +131,7 @@ func (c *HealthDeepCollector) sampleCoreUsage(ctx context.Context) []models.Core
 	select {
 	case <-ctx.Done():
 		return nil
-	case <-time.After(500 * time.Millisecond):
+	case <-time.After(sampleGap(500 * time.Millisecond)):
 	}
 	snap2, err := readProcStatCores()
 	if err != nil {
@@ -399,7 +399,7 @@ func (c *HealthDeepCollector) sampleTopIOProcs(ctx context.Context, n int) topIO
 	select {
 	case <-ctx.Done():
 		return topIOSample{}
-	case <-time.After(500 * time.Millisecond):
+	case <-time.After(sampleGap(500 * time.Millisecond)):
 	}
 	after, needsRoot2 := readAllProcIO(ctx)
 
@@ -555,7 +555,7 @@ func (c *HealthDeepCollector) sampleTopCPUProcs(ctx context.Context, n int) topC
 	select {
 	case <-ctx.Done():
 		return topCPUSample{}
-	case <-time.After(500 * time.Millisecond):
+	case <-time.After(sampleGap(500 * time.Millisecond)):
 	}
 	after, sysAfter, needsRoot2 := readAllProcCPU(ctx)
 
@@ -753,7 +753,7 @@ func (c *HealthDeepCollector) sampleCgroupUnits(ctx context.Context) []models.Cg
 	select {
 	case <-ctx.Done():
 		return nil
-	case <-time.After(500 * time.Millisecond):
+	case <-time.After(sampleGap(500 * time.Millisecond)):
 	}
 	elapsedUSec := float64(time.Since(start).Microseconds())
 
