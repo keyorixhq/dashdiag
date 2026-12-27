@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 )
 
 // writeProcIOFixture writes /proc/<pid>/io and a matching /proc/<pid>/stat
@@ -58,14 +57,13 @@ func TestTopProcessesByIOLinux_Sorting(t *testing.T) {
 		t.Fatalf("WriteFile comm: %v", err)
 	}
 
-	go func() {
-		time.Sleep(100 * time.Millisecond)
+	change := func() {
 		// +5000 read bytes, +2500 write bytes over the 0.5s window:
 		// readBps = 10000 B/s -> "9.8KB/s", writeBps = 5000 B/s -> "4.9KB/s"
 		writeProcIOFixture(t, procRoot, pid, 6000, 3000)
-	}()
+	}
 
-	got, err := topProcessesByIOLinuxAt(context.Background(), 5, procRoot)
+	got, err := topProcessesByIOLinuxWith(context.Background(), 5, procRoot, between(change))
 	if err != nil {
 		t.Fatalf("topProcessesByIOLinuxAt: %v", err)
 	}
@@ -105,12 +103,11 @@ func TestTopProcessesByIOLinux_NewPidMidWindowSkipped(t *testing.T) {
 	procRoot := t.TempDir()
 	writeProcIOFixture(t, procRoot, 1, 1000, 500) // present in both samples, no activity
 
-	go func() {
-		time.Sleep(50 * time.Millisecond)
+	change := func() {
 		writeProcIOFixture(t, procRoot, 2, 100, 100) // new PID, appears only in s1
-	}()
+	}
 
-	got, err := topProcessesByIOLinuxAt(context.Background(), 5, procRoot)
+	got, err := topProcessesByIOLinuxWith(context.Background(), 5, procRoot, between(change))
 	if err != nil {
 		t.Fatalf("topProcessesByIOLinuxAt: %v", err)
 	}
@@ -161,12 +158,11 @@ func TestTopProcessesByIOLinux_RecycledPIDSkipped(t *testing.T) {
 	const pid = 7
 	writeProcIOFixture(t, procRoot, pid, 100000, 100000) // high baseline
 
-	go func() {
-		time.Sleep(100 * time.Millisecond)
+	change := func() {
 		writeProcIOFixture(t, procRoot, pid, 10, 10) // recycled — much lower
-	}()
+	}
 
-	got, err := topProcessesByIOLinuxAt(context.Background(), 5, procRoot)
+	got, err := topProcessesByIOLinuxWith(context.Background(), 5, procRoot, between(change))
 	if err != nil {
 		t.Fatalf("topProcessesByIOLinuxAt: %v", err)
 	}
@@ -188,16 +184,15 @@ func TestTopProcessesByIOLinux_RecycledPIDHigherCounterDifferentStartTimeSkipped
 	writeProcIOFixture(t, procRoot, pid, 100, 100)
 	writeProcStatFixtureWithStart(t, procRoot, pid, "R", 1, 0, 0, 1000)
 
-	go func() {
-		time.Sleep(100 * time.Millisecond)
+	change := func() {
 		// Second sample: PID recycled by an unrelated process (different
 		// starttime) that happens to report much HIGHER byte counters — the
 		// exact scenario the plain monotonicity check misses.
 		writeProcIOFixture(t, procRoot, pid, 999999, 999999)
 		writeProcStatFixtureWithStart(t, procRoot, pid, "R", 1, 0, 0, 2000)
-	}()
+	}
 
-	got, err := topProcessesByIOLinuxAt(context.Background(), 5, procRoot)
+	got, err := topProcessesByIOLinuxWith(context.Background(), 5, procRoot, between(change))
 	if err != nil {
 		t.Fatalf("topProcessesByIOLinuxAt: %v", err)
 	}
@@ -242,14 +237,13 @@ func TestTopProcessesByIOLinuxAt_TruncatesToN(t *testing.T) {
 	writeProcIOFixture(t, procRoot, 2, 2000, 0)
 	writeProcIOFixture(t, procRoot, 3, 3000, 0) // busiest
 
-	go func() {
-		time.Sleep(100 * time.Millisecond)
+	change := func() {
 		writeProcIOFixture(t, procRoot, 1, 1100, 0) // +100
 		writeProcIOFixture(t, procRoot, 2, 2300, 0) // +300
 		writeProcIOFixture(t, procRoot, 3, 3900, 0) // +900
-	}()
+	}
 
-	got, err := topProcessesByIOLinuxAt(context.Background(), 2, procRoot)
+	got, err := topProcessesByIOLinuxWith(context.Background(), 2, procRoot, between(change))
 	if err != nil {
 		t.Fatalf("topProcessesByIOLinuxAt: %v", err)
 	}
@@ -323,12 +317,11 @@ func TestTopProcessesByIOLinuxAt_PartialWithRowsGetsGenericNote(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(hiddenIOPath, 0644) })
 
-	go func() {
-		time.Sleep(100 * time.Millisecond)
+	change := func() {
 		writeProcIOFixture(t, procRoot, visiblePID, 6000, 0) // +5000 bytes over 0.5s
-	}()
+	}
 
-	got, err := topProcessesByIOLinuxAt(context.Background(), 5, procRoot)
+	got, err := topProcessesByIOLinuxWith(context.Background(), 5, procRoot, between(change))
 	if err != nil {
 		t.Fatalf("topProcessesByIOLinuxAt: %v", err)
 	}

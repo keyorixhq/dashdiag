@@ -42,7 +42,32 @@ func topProcessesByCPULinux(ctx context.Context, n int) (*models.Details, error)
 	return topProcessesByCPULinuxAt(ctx, n, "/proc")
 }
 
+// cpuSampleGap is the wall-clock gap between the two /proc samples.
+const cpuSampleGap = 200 * time.Millisecond
+
 func topProcessesByCPULinuxAt(ctx context.Context, n int, procRoot string) (*models.Details, error) {
+	return topProcessesByCPULinuxWith(ctx, n, procRoot, waitGap(cpuSampleGap))
+}
+
+// waitGap returns a betweenSamples step that waits d, or returns ctx.Err()
+// if ctx ends first.
+func waitGap(d time.Duration) func(context.Context) error {
+	return func(ctx context.Context) error {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(d):
+			return nil
+		}
+	}
+}
+
+// topProcessesByCPULinuxWith takes two samples of procRoot and runs
+// betweenSamples after the first one returns and before the second one
+// starts. Production passes waitGap; tests pass a step that rewrites the
+// fixture, so "first sample, then change, then second sample" is ordered by
+// the call sequence instead of by a sleep racing the sampler.
+func topProcessesByCPULinuxWith(ctx context.Context, n int, procRoot string, betweenSamples func(context.Context) error) (*models.Details, error) {
 	sample := func() (map[int]procCPUSample, uint64) {
 		var mu sync.Mutex
 		samples := make(map[int]procCPUSample)
@@ -74,10 +99,8 @@ func topProcessesByCPULinuxAt(ctx context.Context, n int, procRoot string) (*mod
 	}
 
 	s0, j0 := sample()
-	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case <-time.After(200 * time.Millisecond):
+	if err := betweenSamples(ctx); err != nil {
+		return nil, err
 	}
 	s1, j1 := sample()
 
