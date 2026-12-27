@@ -3,7 +3,6 @@
 package collectors
 
 import (
-	"bufio"
 	"context"
 	"os"
 	"regexp"
@@ -68,7 +67,7 @@ func (c *AuthCollector) Collect(ctx context.Context) (interface{}, error) {
 	}
 
 	counts := map[string]int{}
-	scanner := bufio.NewScanner(strings.NewReader(out))
+	scanner := newLineReader(out)
 	for scanner.Scan() {
 		line := scanner.Text()
 		lower := strings.ToLower(line)
