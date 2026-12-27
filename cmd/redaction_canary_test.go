@@ -261,38 +261,78 @@ func saveBundleBytes(t *testing.T, b *source.Bundle) []byte {
 	return buf.Bytes()
 }
 
+var canaryBundleVariants = []string{"none", "sanitize", "sanitize+identifiers"}
+
+// canaryGoldenDir, when non-empty, holds the golden bundle already unpacked in the raw
+// on-disk format (staged once per process by FuzzRedactionCanary). Every input then gets its
+// own private bundle from source.Load, which reads every blob into memory, instead of
+// re-reading and re-unpacking the tarball; nothing mutable is shared between inputs.
+var canaryGoldenDir string
+
+// stageGoldenBundle unpacks the golden tarball into dir once.
+func stageGoldenBundle(dir string) error {
+	b, err := source.LoadTarball(goldenBundlePath())
+	if err != nil {
+		return err
+	}
+	return b.Save(dir)
+}
+
+func loadGoldenBundle(t testing.TB) *source.Bundle {
+	t.Helper()
+	var b *source.Bundle
+	var err error
+	if canaryGoldenDir != "" {
+		b, err = source.Load(canaryGoldenDir)
+	} else {
+		b, err = source.LoadTarball(goldenBundlePath())
+	}
+	if err != nil {
+		t.Fatalf("golden bundle: %v", err)
+	}
+	return b
+}
+
+// plantedBundleOutputs checks all three bundle variants (the ordinary tests do this).
 func plantedBundleOutputs(t *testing.T, tab []canaryEntry) []canaryOutput {
-	outs := make([]canaryOutput, 0, 3)
-	for _, variant := range []string{"none", "sanitize", "sanitize+identifiers"} {
-		b, err := source.LoadTarball(goldenBundlePath())
-		if err != nil {
-			t.Fatalf("golden bundle: %v", err)
-		}
-		plantBundle(b, tab)
-		switch variant {
-		case "sanitize":
-			b.Sanitize(source.SanitizeOptions{})
-		case "sanitize+identifiers":
-			b.Sanitize(source.SanitizeOptions{Identifiers: true})
-		}
-		tgz := saveBundleBytes(t, b)
-		v := variant
-		views := [][]byte{tgz}
-		zr, _ := gzip.NewReader(bytes.NewReader(tgz))
-		if zr != nil {
-			tr := tar.NewReader(zr)
-			for {
-				h, err := tr.Next()
-				if err != nil {
-					break
-				}
-				body, _ := io.ReadAll(tr)
-				views = append(views, []byte(h.Name+"\x00"+h.Linkname), body)
-			}
-		}
-		outs = append(outs, canaryOutput{"bundle-" + variant, views, func(c string) bool { return promisedBundle(v, c) }})
+	outs := make([]canaryOutput, 0, len(canaryBundleVariants))
+	for _, variant := range canaryBundleVariants {
+		outs = append(outs, plantedBundleVariantOutput(t, tab, variant))
 	}
 	return outs
+}
+
+// plantedBundleVariantOutput plants the canaries into a fresh copy of the golden bundle,
+// applies the variant's sanitization and returns the packed result with its scan views.
+func plantedBundleVariantOutput(t testing.TB, tab []canaryEntry, variant string) canaryOutput {
+	t.Helper()
+	b := loadGoldenBundle(t)
+	plantBundle(b, tab)
+	switch variant {
+	case "sanitize":
+		b.Sanitize(source.SanitizeOptions{})
+	case "sanitize+identifiers":
+		b.Sanitize(source.SanitizeOptions{Identifiers: true})
+	}
+	var buf bytes.Buffer
+	if err := b.SaveTarballTo(&buf); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	tgz := buf.Bytes()
+	views := [][]byte{tgz}
+	zr, _ := gzip.NewReader(bytes.NewReader(tgz))
+	if zr != nil {
+		tr := tar.NewReader(zr)
+		for {
+			h, err := tr.Next()
+			if err != nil {
+				break
+			}
+			body, _ := io.ReadAll(tr)
+			views = append(views, []byte(h.Name+"\x00"+h.Linkname), body)
+		}
+	}
+	return canaryOutput{"bundle-" + variant, views, func(c string) bool { return promisedBundle(variant, c) }}
 }
 
 func canarySeed() uint64 {

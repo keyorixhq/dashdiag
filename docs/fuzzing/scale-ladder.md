@@ -33,6 +33,21 @@ Hung real mounts are a manual test: see `hung-mount-runbook.md`.
   bounded by the runner's deadline, which abandons the goroutine. Some collectors
   (for example the NFS mount check) already run the probe in their own goroutine.
 
+## Enumeration is the main check
+
+The input space is small and finite: every collector at every top rung (8, 16, 32 and 64),
+plus the stall-mode deadline checks. `TestScaleLadderEnumerate` runs every one of them once
+(124 ladder variants, 31 collectors x 4 top rungs, and 16 deadline variants). That
+enumeration is the main check of this oracle; it is deterministic and does not depend on
+coverage guidance finding the variants. It runs behind the existing long-test gate
+(skipped under `-short`) and takes about two minutes (115 s measured, on a machine that was
+under other load).
+
+`FuzzScaleLadder` is kept. It adds the random choice of collector and rung combined with
+the other fuzz dimensions, but each input costs a full ladder run, so its throughput is low
+and a campaign over it should not be read as coverage of the variants: the enumeration test
+is what shows every variant was exercised.
+
 ## Input dimensions
 
 | Dimension | Where it enters | Scaled by the fixture scaler |

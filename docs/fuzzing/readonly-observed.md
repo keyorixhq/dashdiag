@@ -18,6 +18,22 @@ switched on explicitly. dsd writes only its own artifacts (state under
   run time. Tests compare the contract with the code
   (`TestExecAllowlistCoversEveryStaticCallSite`) and with commands attempted by
   a fuzzed binary (`FuzzCommandAllowlist`).
+  The static check resolves a binary name held in a package-level variable or list, a loop
+  variable, a parameter (through its same-package callers) or a function result, so
+  `ctr` and `containerd-ctr`, which the containerd collector finds by trying a list of names,
+  are judged like a literal call. The contract rows for them allow only `version`,
+  `namespaces list -q` and `-n <ns> containers list -q`; a synthetic host with a containerd
+  socket (`TestContainerdHostExecsAllowlisted` in `internal/readonly`) shows the collector
+  issues exactly those and that the observed-exec oracle rejects them without the rows.
+  Blind spots of the static scan, listed rather than hidden: a name taken from an element of
+  a command slice (`c[0]`, `parts[0]`, `args[0]`), a name that is a method result or comes
+  from a closure, string concatenation, the looked-up kubectl/k3s path in the Kubernetes and
+  Rancher collectors, a function of a literal (the rpm and dpkg-query resolvers) and the
+  fleet and MCP transports. Their number is capped by `maxUnresolvedExecSites` and they are
+  logged by the test, so a new unresolvable call fails the test until it is reviewed.
+  Variable-named binaries the scan newly sees and the contract does not yet list are in
+  `variableNamedGaps` (`cmd/execallowlist_static_test.go`); each needs its own review and
+  contract row, and an entry fails as stale once the contract covers it.
 * **Write call-site list.** `write_capable_callsites_test.go` keeps a closed
   list of files that may call write-capable functions.
 * **Source layer.** Collectors read through `internal/source` (live, recorder,

@@ -180,7 +180,7 @@ func (c *MemcachedCollector) Collect(ctx context.Context) (interface{}, error) {
 	// pressure — active eviction does. Sample evictions again after a short pause:
 	// a rising count means it's evicting NOW (working set > cache), which a single
 	// cumulative read can't distinguish from a long-ago blip.
-	time.Sleep(400 * time.Millisecond)
+	time.Sleep(sampleGap(400 * time.Millisecond))
 	if stats2, ok := memcachedCmdSampled(ctx, network, addr, "stats", "stats#2", true); ok {
 		if e2 := atoi64(parseMemcachedStats(stats2)["evictions"]); e2 > info.Evictions {
 			info.EvictingNow = true

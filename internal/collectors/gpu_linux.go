@@ -154,7 +154,7 @@ func sampleAMDBusy(ctx context.Context, cards []string, ch chan<- []busySample) 
 	// sysfs, and send a nil slice so the receiver never blocks. This keeps the
 	// goroutine from touching the source after Collect has been cancelled.
 	select {
-	case <-time.After(1 * time.Second):
+	case <-time.After(sampleGap(1 * time.Second)):
 	case <-ctx.Done():
 		ch <- nil
 		return

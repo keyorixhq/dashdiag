@@ -396,7 +396,7 @@ func seamTree(t testing.TB) *bundleTree {
 // variable so the red proof can substitute a pipeline with a planted defect.
 var monoReplay = func(t testing.TB, bt *bundleTree) []models.Insight {
 	t.Helper()
-	b := bt.bundle(t)
+	b := monoBundle(t, bt)
 	_, ins, _ := replayBundle(b, false, true, false, false)
 	return ins
 }

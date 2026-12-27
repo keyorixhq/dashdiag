@@ -64,7 +64,7 @@ func measureJitter(ctx context.Context, host string, samples int) float64 {
 		select {
 		case <-ctx.Done():
 			return 0
-		case <-time.After(50 * time.Millisecond):
+		case <-time.After(sampleGap(50 * time.Millisecond)):
 		}
 	}
 	return jitterStddev(rtts)
