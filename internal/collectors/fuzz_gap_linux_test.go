@@ -160,6 +160,36 @@ func FuzzGapSudoers(f *testing.F) {
 		if a.SudoTimestampMins < 0 {
 			t.Fatalf("negative timeout %d", a.SudoTimestampMins)
 		}
+		// A NOPASSWD tag in front of a command is never lost, whatever option
+		// words, host-spec layout or runas group surround it; the fuzz input picks
+		// the shape and may add one more option word of its own.
+		shapes := []string{
+			"TYPE=sysadm_t ROLE=sysadm_r NOPASSWD: ALL",
+			"CWD=\"/a b\" TIMEOUT=5m NOPASSWD: /bin/ls",
+			"SETENV: NOPASSWD: ALL",
+			"NOPASSWD:SETENV: ALL",
+			"NOPASSWD: /bin/ls, ALL",
+		}
+		word := make([]byte, 0, 8)
+		for i := 0; i < len(body) && len(word) < 8; i++ {
+			if c := body[i]; c >= 'A' && c <= 'Z' {
+				word = append(word, c)
+			}
+		}
+		if len(word) > 0 {
+			shapes = append(shapes, string(word)+"=x NOPASSWD: ALL")
+		}
+		for _, shape := range shapes {
+			for _, line := range []string{
+				"zz ALL=(ALL) " + shape,
+				"zz h1=/bin/a:h2=" + shape,
+				"zz h1 = /bin/a : h2 = " + shape,
+			} {
+				if got := parseSudoersBody(t, line+"\n").SudoNopasswd; len(got) != 1 || got[0] != "zz" {
+					t.Fatalf("tag lost: %q -> %q", line, got)
+				}
+			}
+		}
 	})
 }
 

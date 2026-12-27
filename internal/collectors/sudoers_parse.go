@@ -161,7 +161,7 @@ func parseSudoersRule(line string) (sudoersRule, bool) {
 	nopasswd := false
 	for _, entry := range splitSudoersList(spec) {
 		// "host1 = cmds : host2 = cmds": a new host spec starts with fresh tags.
-		pieces := strings.Split(entry, " : ")
+		pieces := splitSudoersHostSpecs(entry)
 		for i, piece := range pieces {
 			if i > 0 {
 				nopasswd = false
@@ -179,7 +179,136 @@ func parseSudoersRule(line string) (sudoersRule, bool) {
 			}
 		}
 	}
+	// Safety net: a NOPASSWD tag the walk above could not place is still a
+	// passwordless grant. Listing the user is the safe error; for ALL assume ALL.
+	if !rule.nopasswd && sudoersHasLooseNopasswd(spec) {
+		rule.nopasswd = true
+		rule.allCmds = rule.user == "ALL"
+	}
 	return rule, true
+}
+
+// sudoersOptionKeys are the option words that may stand between the runas group
+// and the tags of a command (SELinux, AppArmor, Solaris privileges, time and
+// directory limits): "TYPE=sysadm_t ROLE=sysadm_r NOPASSWD: ALL".
+var sudoersOptionKeys = map[string]bool{
+	"TYPE": true, "ROLE": true, "APPARMOR_PROFILE": true, "PRIVS": true,
+	"LIMITPRIVS": true, "NOTBEFORE": true, "NOTAFTER": true, "TIMEOUT": true,
+	"CWD": true, "CHROOT": true,
+}
+
+// skipSudoersOption removes one leading KEY=value option (the value may be
+// double-quoted) and reports whether there was one.
+func skipSudoersOption(s string) (string, bool) {
+	key, val, ok := strings.Cut(s, "=")
+	if !ok || !sudoersOptionKeys[key] {
+		return s, false
+	}
+	inQuote := false
+	for i := 0; i < len(val); i++ {
+		switch c := val[i]; {
+		case c == '\\':
+			i++
+		case c == '"':
+			inQuote = !inQuote
+		case !inQuote && (c == ' ' || c == '\t'):
+			return strings.TrimSpace(val[i:]), true
+		}
+	}
+	return "", true
+}
+
+// splitSudoersHostSpecs splits "h1 = cmds : h2 = cmds" at the colon that starts
+// the next host spec. The colon needs no spaces around it ("a:h2=NOPASSWD: ALL"),
+// but a tag colon (NOPASSWD:), a digest colon (sha256:...), an escaped colon and a
+// colon inside quotes do not split.
+func splitSudoersHostSpecs(s string) []string {
+	var parts []string
+	start := 0
+	inQuote := false
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case c == '\\':
+			i++
+		case c == '"':
+			inQuote = !inQuote
+		case c == ':' && !inQuote && startsSudoersHostSpec(s[i+1:]) && !isSudoersTagOrDigest(lastSudoersWord(s[:i])):
+			parts = append(parts, s[start:i])
+			start = i + 1
+		}
+	}
+	return append(parts, s[start:])
+}
+
+// startsSudoersHostSpec reports whether s begins with "host =" (not an option).
+func startsSudoersHostSpec(s string) bool {
+	s = strings.TrimLeft(s, " \t")
+	end := strings.IndexAny(s, " \t=:,()\"\\")
+	if end <= 0 || sudoersOptionKeys[s[:end]] {
+		return false
+	}
+	return strings.HasPrefix(strings.TrimLeft(s[end:], " \t"), "=")
+}
+
+func lastSudoersWord(s string) string {
+	return s[strings.LastIndexAny(s, " \t")+1:]
+}
+
+// sudoersKeyBefore returns the word that ends s, up to the previous separator.
+func sudoersKeyBefore(s string) string {
+	return s[strings.LastIndexAny(s, " \t=:,")+1:]
+}
+
+func isSudoersTagOrDigest(w string) bool {
+	switch strings.ToLower(w) {
+	case "sha224", "sha256", "sha384", "sha512":
+		return true
+	}
+	return isSudoersTag(w)
+}
+
+// sudoersHasLooseNopasswd reports whether the specification text has a
+// "NOPASSWD:" outside quotes that stands where a tag can stand: at the start,
+// after "=", ")", "," or ":", or after an option word, not as part of a command
+// or its arguments.
+func sudoersHasLooseNopasswd(spec string) bool {
+	inQuote := false
+	for i := 0; i < len(spec); i++ {
+		switch c := spec[i]; {
+		case c == '\\':
+			i++
+		case c == '"':
+			inQuote = !inQuote
+		case !inQuote && strings.HasPrefix(spec[i:], "NOPASSWD:") && atSudoersTagPosition(spec[:i]):
+			return true
+		}
+	}
+	return false
+}
+
+func atSudoersTagPosition(before string) bool {
+	b := strings.TrimRight(before, " \t")
+	if b == "" {
+		return true
+	}
+	switch b[len(b)-1] {
+	case '=', ')', ',', ':':
+		return true
+	case '"':
+		open := strings.LastIndexByte(b[:len(b)-1], '"')
+		if open < 1 || b[open-1] != '=' {
+			return false
+		}
+		return isSudoersTag(sudoersKeyBefore(b[:open-1]))
+	}
+	if len(b) == len(before) {
+		return false // glued to the previous word, e.g. /opt/NOPASSWD:x
+	}
+	// Any upper-case KEY=value counts here, so an option word added by a newer
+	// sudo cannot hide the tag.
+	word := lastSudoersWord(b)
+	eq := strings.LastIndexByte(word, '=')
+	return eq >= 0 && isSudoersTag(sudoersKeyBefore(word[:eq]))
 }
 
 // sudoersEntryTags strips the runas group and the TAG: words in front of one
@@ -194,6 +323,10 @@ func sudoersEntryTags(entry string, nopasswd bool) (bool, string) {
 				return nopasswd, ""
 			}
 			s = strings.TrimSpace(s[end+1:])
+			continue
+		}
+		if rest, ok := skipSudoersOption(s); ok {
+			s = rest
 			continue
 		}
 		word, rest, hasColon := strings.Cut(s, ":")

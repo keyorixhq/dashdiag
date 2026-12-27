@@ -94,6 +94,27 @@ func TestParseSudoersRule(t *testing.T) {
 		{"bob ALL=(ALL) /opt/NOPASSWD:x/run", true, "bob", false, false},
 		{"#1000 ALL=(ALL) NOPASSWD: ALL", true, "#1000", true, true},
 		{"alice, bob ALL=(ALL) NOPASSWD: ALL", true, "alice,", true, true},
+		// option words stand between the runas group and the tags
+		{"bob ALL=(ALL) TYPE=sysadm_t ROLE=sysadm_r NOPASSWD: ALL", true, "bob", true, true},
+		{"ALL ALL=(ALL) TYPE=sysadm_t ROLE=sysadm_r NOPASSWD: ALL", true, "ALL", true, true},
+		{"bob ALL=(ALL) CWD=/srv NOPASSWD: /bin/ls", true, "bob", true, false},
+		{`bob ALL=(ALL) CWD="/srv/my dir" TIMEOUT=5m NOPASSWD: ALL`, true, "bob", true, true},
+		{"bob ALL=(ALL) NOTBEFORE=20240101 NOTAFTER=20990101 APPARMOR_PROFILE=p PRIVS=x LIMITPRIVS=y CHROOT=/r NOPASSWD: ALL", true, "bob", true, true},
+		{"bob ALL=(ALL) NOPASSWD: CWD=/srv ALL", true, "bob", true, true},
+		{"bob ALL=(ALL) TYPE=sysadm_t ALL", true, "bob", false, false},
+		// host specs need no spaces around the colon
+		{"bob web1=/bin/a:web2=NOPASSWD: ALL", true, "bob", true, true},
+		{"bob web1=NOPASSWD: /bin/a:web2=ALL", true, "bob", true, false},
+		{"bob web1=/bin/a:web2=ALL", true, "bob", false, false},
+		// a digest colon and an escaped colon do not start a host spec
+		{"bob ALL=(ALL) NOPASSWD: sha256:Zm9vYg== /bin/ls", true, "bob", true, false},
+		{`bob ALL=(ALL) NOPASSWD: /bin/a\:b=c`, true, "bob", true, false},
+		// safety net: a tag the walk cannot place still lists the user
+		{"bob ALL=(ALL) UNKNOWN=x NOPASSWD: ALL", true, "bob", true, false},
+		{"ALL ALL=(ALL) UNKNOWN=x NOPASSWD: ALL", true, "ALL", true, true},
+		{"bob h1=/bin/a:h2=NEWOPT=x NOPASSWD: ALL", true, "bob", true, false},
+		{"bob ALL=(ALL) /bin/echo NOPASSWD: ALL", true, "bob", false, false},
+		{`bob ALL=(ALL) /bin/echo "NOPASSWD: ALL"`, true, "bob", false, false},
 		// not user specifications
 		{"Defaults use_pty", false, "", false, false},
 		{"Cmnd_Alias NOPASSWD_CMDS = /bin/ls", false, "", false, false},

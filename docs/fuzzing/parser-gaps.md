@@ -14,7 +14,7 @@ no tools on the host. `scripts/fuzz-discover.sh` finds them without a registry e
 | --- | --- | --- |
 | `FuzzGapCVE` | `checkCVEDNF`, `checkCVETDNF`, `checkCVEZypper`, `checkCVEPacman` | The whole-id match holds in both directions: a record that names the CVE (`CVE-2024-1234`, not `CVE-2024-12345`, not `XCVE-2024-1234`) reads VULNERABLE, and a text with no such record never does. A failed tool with no output reads UNKNOWN. dnf output that is only the "Last metadata expiration check" banner is NOT_AFFECTED. A status is never empty. |
 | `FuzzGapFirewall` | `parseNFTRuleset`, `parseIPTList` | Prepending one independent table (or chain) with one rule adds exactly one rule and one chain, changes nothing else and makes the firewall Active. Active is true exactly when there is at least one rule. Long lines are not special. |
-| `FuzzGapSudoers` | `parseSudoersFile` | An extra `NOPASSWD` line is always listed first and nothing else changes; comment and blank lines never matter. The timeout is never negative. |
+| `FuzzGapSudoers` | `parseSudoersFile` | An extra `NOPASSWD` line is always listed first and nothing else changes; comment and blank lines never matter. The timeout is never negative. A `NOPASSWD:` tag in front of a command is never lost, whatever option words (`TYPE=`, `CWD=`, an unknown `KEY=value`), host-spec layout (`h1=/bin/a:h2=...`) or runas group surround it. |
 | `FuzzGapLineTables` | `parseVLANConfig`, `parseAuditctlRules`, `parseAuditEventCount`, `parseFstabDrifts`, and small helpers | Two inputs joined by a newline give the sum of both. |
 | `FuzzGapStorage` | iSCSI, multipath, DRBD, bonding, IPMI, ZFS status merge, GPU process and `iw` parsers | The result is JSON-encodable, repeatable, and never has more entries than input lines. |
 | `FuzzGapNumbers` | `collectPVEPerf`, `parseSysPingOutput` | Measured numbers are finite and in range (loss in 0..100, RTT not negative). |
@@ -39,6 +39,7 @@ and the targets now run on those inputs.
 | S5 | `parseSudoersFile`, darwin | a trailing comment mentioning NOPASSWD listed the user | `#` starts a comment unless escaped, quoted or followed by a digit (`#1000` is a user id) |
 | S6, S7 | `parseSudoersFile`, darwin | `NOPASSWD: /bin/ls, ALL` and `NOPASSWD:SETENV: ALL` for the user `ALL` were skipped | tags stack and stay in force until `PASSWD:` |
 | S8 | `parseSudoersFile`, darwin | a backslash-continued rule listed the user as `NOPASSWD:` | continuation lines are joined first |
+| S6/S7 follow-up | `parseSudoersRule` | the first fix lost `NOPASSWD` after option words (`TYPE=... ROLE=... NOPASSWD: ALL`) and after a host-spec colon without spaces; the base listed both | option words are skipped, host specs split without spaces (not at tag, digest or escaped colons), and a tag the walk cannot place still lists the user (user `ALL` is taken as all commands) |
 | S9 | `parseNFTRuleset` | a table with only a named counter, quota, limit, ct helper, secmark or synproxy was an active firewall | named objects are not rules |
 | S10 | `parseNFTRuleset`, `parseIPTList`, `parseVLANConfig`, sudoers | a line over 64 KiB ended the scan silently (no firewall) | whole text is read; the sudoers reader reports a line it cannot read as unverified |
 | S11 | `parseIPTList` | rules jumping to chains named `num...` or `target...` were dropped | only the real header is skipped |
