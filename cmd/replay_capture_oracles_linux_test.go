@@ -95,7 +95,7 @@ func TestDD2FixtureMutationAntiFalseOK(t *testing.T) {
 			if len(blobs) == 0 {
 				t.Fatalf("%s has no blobs to damage", fx)
 			}
-			baselineNonOK := dd2BaselineNonOK(t, baseDir)
+			baselineNonOK := dd2BaselineNonOK(t, baseTree)
 			if len(baselineNonOK) == 0 {
 				t.Fatalf("%s has no non-OK baseline check — anti-false-OK oracle vacuous", fx)
 			}
@@ -134,8 +134,7 @@ func TestDD2FixtureMutationAntiFalseOK(t *testing.T) {
 			for _, c := range cases {
 				bi, kind := c.bi, c.kind
 				{
-					dir := t.TempDir()
-					dd2ApplyDamage(dir, baseTree, blobs, bi, kind, "")
+					damagedTree, _ := dd2DamagedTree(baseTree, blobs, bi, kind, "")
 					var damaged map[string]string
 					start := time.Now()
 					func() {
@@ -144,7 +143,7 @@ func TestDD2FixtureMutationAntiFalseOK(t *testing.T) {
 								t.Fatalf("PANIC: blob=%s kind=%d: %v", blobs[bi], kind, r)
 							}
 						}()
-						b, err := source.Load(dir)
+						b, err := source.LoadFiles(damagedTree)
 						if err != nil {
 							return // fail-closed load error is fine
 						}

@@ -387,7 +387,7 @@ func TestDD2CaptureMutationSweep(t *testing.T) {
 			continue
 		}
 		baseline := func() map[string]string {
-			b, e := source.Load(baseDir)
+			b, e := source.LoadFiles(baseTree)
 			if e != nil {
 				return nil
 			}
@@ -431,8 +431,7 @@ func TestDD2CaptureMutationSweep(t *testing.T) {
 
 		for _, c := range cases {
 			totalCases++
-			dmgDir := t.TempDir()
-			dd2ApplyDamage(dmgDir, baseTree, blobs, c.bi, c.kind, "")
+			damagedTree, _ := dd2DamagedTree(baseTree, blobs, c.bi, c.kind, "")
 			var damaged map[string]string
 			var panicked string
 			func() {
@@ -441,7 +440,7 @@ func TestDD2CaptureMutationSweep(t *testing.T) {
 						panicked = fmt.Sprintf("%v", r)
 					}
 				}()
-				b, e := source.Load(dmgDir)
+				b, e := source.LoadFiles(damagedTree)
 				if e != nil {
 					return
 				}

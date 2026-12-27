@@ -201,20 +201,6 @@ func readTree(dir string) (map[string][]byte, error) {
 	return tree, err
 }
 
-// writeTree materializes tree into dir.
-func writeTree(dir string, tree map[string][]byte) error {
-	for rel, data := range tree {
-		full := filepath.Join(dir, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			return err
-		}
-		if err := os.WriteFile(full, data, 0o600); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // cacheKeyPrefixSentinel mirrors source.cacheKey's unexported namespace prefix
 // ("\x00cached\x00"): Cached() entries (derived state dsd itself computes and
 // writes into the bundle — e.g. clock/state, net/connectivity, lookpath/*) are
@@ -264,10 +250,10 @@ func blobList(tree map[string][]byte) []string {
 	return blobs
 }
 
-// dd2BaselineNonOK replays dir and returns name->status for every non-OK check.
-func dd2BaselineNonOK(tb testing.TB, dir string) map[string]string {
+// dd2BaselineNonOK replays the bundle tree and returns name->status for every non-OK check.
+func dd2BaselineNonOK(tb testing.TB, tree map[string][]byte) map[string]string {
 	tb.Helper()
-	b, err := source.Load(dir)
+	b, err := source.LoadFiles(tree)
 	if err != nil {
 		tb.Fatalf("positive control: loading baseline bundle: %v", err)
 	}
@@ -282,11 +268,11 @@ func dd2BaselineNonOK(tb testing.TB, dir string) map[string]string {
 	return nonOK
 }
 
-// dd2ApplyDamage builds a damaged copy of baseTree under a fresh dir and returns
-// it. sel picks the target blob; kind picks the mutation; a kind of 7 means
-// "drop the blob's index entry" (recording gap) rather than garbling its bytes.
-// Returns the dir and the rel path of the damaged blob.
-func dd2ApplyDamage(dir string, baseTree map[string][]byte, blobs []string, sel, kind int, extra string) (string, string) {
+// dd2DamagedTree builds a damaged copy of baseTree and returns it with the rel path of
+// the damaged blob. sel picks the target blob; kind picks the mutation; a kind of 7 means
+// "drop the blob's index entry" (recording gap) rather than garbling its bytes. The
+// tree is meant for source.LoadFiles: no case needs the disk round trip.
+func dd2DamagedTree(baseTree map[string][]byte, blobs []string, sel, kind int, extra string) (map[string][]byte, string) {
 	target := blobs[sel%len(blobs)]
 	tree := make(map[string][]byte, len(baseTree))
 	for k, v := range baseTree {
@@ -310,8 +296,7 @@ func dd2ApplyDamage(dir string, baseTree map[string][]byte, blobs []string, sel,
 	} else {
 		tree[target] = damageBlob(baseTree[target], kind, extra)
 	}
-	_ = writeTree(dir, tree)
-	return dir, target
+	return tree, target
 }
 
 func FuzzCaptureReplayMutationRobustness(f *testing.F) {
@@ -346,7 +331,7 @@ func FuzzCaptureReplayMutationRobustness(f *testing.F) {
 
 	// POSITIVE CONTROL: the undamaged baseline must have ≥1 non-OK check, else the
 	// anti-false-OK oracle is vacuous.
-	baselineNonOK := dd2BaselineNonOK(f, baseDir)
+	baselineNonOK := dd2BaselineNonOK(f, baseTree)
 	if len(baselineNonOK) == 0 {
 		f.Fatalf("positive control: baseline fixture has no non-OK check — anti-false-OK oracle would be vacuous")
 	}
@@ -366,8 +351,7 @@ func FuzzCaptureReplayMutationRobustness(f *testing.F) {
 		sel := int(selRaw)
 		kind := int(kindRaw)
 
-		dir := t.TempDir()
-		dd2ApplyDamage(dir, baseTree, blobs, sel, kind, extra)
+		damagedTree, _ := dd2DamagedTree(baseTree, blobs, sel, kind, extra)
 
 		var damaged map[string]string
 		var rr resource.Report
@@ -383,7 +367,7 @@ func FuzzCaptureReplayMutationRobustness(f *testing.F) {
 			// the memory half of the DD2 oracle (the existing BOUNDED WORK ceiling
 			// and the anti-false-OK verdict assertion are unchanged).
 			rr = resource.Measure(baseTreeBytes, func() {
-				b, err := source.Load(dir)
+				b, err := source.LoadFiles(damagedTree)
 				if err != nil {
 					// A damaged bundle that fails to load loudly is fine (fail-closed);
 					// it is NOT a false-OK. Nothing more to check this iteration.

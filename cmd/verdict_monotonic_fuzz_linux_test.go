@@ -63,19 +63,28 @@ func monoFuzzOnce(t testing.TB, data []byte) []string {
 			golden = append(golden, c)
 		}
 	}
-	var other *monoKnob
-	var otherV float64
-	if k.fixture == "nonroot" && len(data) > 5 {
-		o := golden[byteAt(data, 5)%len(golden)]
-		if o.name != k.name {
-			other = &o
-			otherV = scaled(o, goldenTree(t, fxNonroot), u16(data, 6))
+	// Every further 3 bytes move one more knob of the same host, equally in both renders.
+	type setKnob struct {
+		k monoKnob
+		v float64
+	}
+	var others []setKnob
+	if k.fixture == "nonroot" {
+		gold := goldenTree(t, fxNonroot)
+		used := map[string]bool{k.name: true}
+		for i := 5; i < len(data); i += 3 {
+			o := golden[byteAt(data, i)%len(golden)]
+			if used[o.name] {
+				continue
+			}
+			used[o.name] = true
+			others = append(others, setKnob{o, scaled(o, gold, u16(data, i+1))})
 		}
 	}
 	render := func(v float64) []models.Insight {
 		bt := monoTree(t, k)
-		if other != nil {
-			other.apply(bt, otherV)
+		for _, o := range others {
+			o.k.apply(bt, o.v)
 		}
 		k.apply(bt, v)
 		return monoReplay(t, bt)
@@ -97,13 +106,12 @@ func FuzzVerdictMonotonic(f *testing.F) {
 	for i := range monoKnobs() {
 		f.Add([]byte{byte(i), 0, 0, 0xff, 0xff, byte(i + 1), 0xff, 0xff})
 		f.Add([]byte{byte(i), 0x40, 0, 0x80, 0})
+		// up to eight golden knobs set in one input
+		f.Add([]byte{byte(i), 0, 0x80, 0xff, 0xff, 0, 0, 0xf0, 1, 0, 0x80, 2, 0, 0xf0, 3, 0, 0x80, 4, 0, 0xf0, 5, 0, 0xf0, 6, 0, 0xf0})
 	}
-	// One scratch dir for the whole run: see verdict_monotonic_reuse_linux_test.go.
-	monoMat = newMatDir(f.TempDir())
-	f.Cleanup(func() { monoMat = nil })
 	f.Fuzz(func(t *testing.T, data []byte) {
-		if len(data) > 16 {
-			data = data[:16]
+		if len(data) > 26 {
+			data = data[:26]
 		}
 		for _, v := range monoFuzzOnce(t, data) {
 			t.Error(v)
@@ -120,7 +128,7 @@ func FuzzVerdictMonotonic(f *testing.F) {
 func invertedPipeline(mutate func(runner.Result)) func(testing.TB, *bundleTree) []models.Insight {
 	return func(t testing.TB, bt *bundleTree) []models.Insight {
 		t.Helper()
-		b := monoBundle(t, bt)
+		b := bt.bundle(t)
 		results, _, _ := replayBundle(b, false, true, false, false)
 		if mutate != nil {
 			for _, r := range results {

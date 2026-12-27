@@ -32,27 +32,37 @@ all insights.
 | `verdict_monotonic_oracles_linux_test.go` | pair, boundary and combination oracles |
 | `verdict_monotonic_fuzz_linux_test.go` | `FuzzVerdictMonotonic` and the red proof |
 
-`verdict_monotonic_reuse_linux_test.go` holds the scratch-directory reuse described next.
+`verdict_monotonic_inmemory_linux_test.go` holds the tests of the in-memory loading described next.
 
-## Scratch directory reuse
+## In-memory bundle loading
 
-A rendered bundle tree has about 450 files. Writing it into a fresh temporary directory
-for every render and deleting it again was most of the cost of one fuzz input. During
-`FuzzVerdictMonotonic` every render goes through one `matDir`: one directory for the whole
-run, where each render rewrites only the files whose bytes differ from what the directory
-holds and removes files the new tree no longer has. The bundle is then built by the
-production loader, `source.Load`, which reads every blob eagerly, so the returned bundle
-never aliases the directory and no state carries over between inputs.
+A rendered bundle tree has about 450 files. Writing it into a temporary directory and reading
+it back with `source.Load` for every render was most of the cost of one fuzz input. A tree is
+now decoded where it is: `source.Loader.Load` (and `source.LoadFiles`, without the memo) takes
+the file layout `source.Save` writes, as a map from slash path to bytes, and decodes it with
+the same code as `source.Load`: same format check, a missing blob or a blob path that escapes
+the bundle is an error, optional index files stay optional. Every byte is copied, so a
+collector cannot change the tree, and the tree cannot change a bundle after it was loaded.
 
-Ordinary unit tests keep the fresh-directory-per-render path. Tests pin that both paths
-load the same bundle for trees of different shape (`TestMatDirMatchesFreshLoad`), and that
-the planted wrong-direction comparison is still caught by the pair, boundary and fuzz-body
-oracles when every render goes through `matDir` (`TestMonoRedProofThroughMatDir`).
+`source.Loader` also remembers the decoded larger index files. An entry is reused only when
+its bytes compare equal to the bytes it was decoded from, and what a bundle takes from it is
+copied, so a render that left an index alone does not parse it again and no state carries
+over between inputs. The test helper keeps the same kind of memo for the index lists it
+edits, and replaces the blob of an entry that is a plain success instead of rewriting the
+index.
 
-The directory is created with `TempDir`, so on a long run put `TMPDIR` on a memory-backed
-filesystem (tmpfs): the remaining writes are small and frequent.
-Measured under other load, with the same parallelism: about 35 executions
-per second before the change and about 67 after (two runs each, 40 s).
+Tests pin that the in-memory and the disk path load the same bundle for every committed
+fixture and for trees of different shape (`TestLoadFilesMatchesLoadOnFixtures`,
+`TestBundleTreeInMemoryMatchesDisk`), that an edit in place and a drop-and-add give the same
+bundle (`TestSetFileSetCmdFastPathMatchesSlowPath`), that a replay cannot change what the
+next load of the same tree returns (`TestLoaderReplayCannotChangeNextInput`), and that the
+planted wrong-direction comparison is still caught by the pair, boundary and fuzz-body
+oracles (`TestMonoRedProof`).
+
+Input bytes of `FuzzVerdictMonotonic`: byte 0 picks the knob, bytes 1-4 the two values of
+the pair, and every further 3 bytes (knob, 2 bytes of value) set one more golden knob of the
+same host equally in both renders, up to all 8 knobs (26 bytes). Earlier corpus entries keep
+their meaning.
 
 Fixtures: the two golden VM bundles in `fixtures/replay-fidelity/` (`nonroot`), and the
 synthetic seam bundle of the verdict-flip fuzzer for inputs the golden VMs never recorded

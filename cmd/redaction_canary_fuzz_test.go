@@ -75,9 +75,9 @@ func FuzzRedactionCanary(f *testing.F) {
 	f.Add(uint64(5), uint16(0x1ff), uint8(1<<3))
 	f.Add(uint64(6), uint16(0x1ff), uint8(2<<3))
 	// Unpack the golden bundle once for the whole run; each input loads a private copy.
-	if dir := f.TempDir(); stageGoldenBundle(dir) == nil {
-		canaryGoldenDir = dir
-		f.Cleanup(func() { canaryGoldenDir = "" })
+	if tree, err := stageGoldenBundle(f.TempDir()); err == nil {
+		canaryGoldenTree = tree
+		f.Cleanup(func() { canaryGoldenTree = nil })
 	}
 	f.Fuzz(func(t *testing.T, seed uint64, mask uint16, enc uint8) {
 		present := map[string]bool{}
@@ -140,12 +140,12 @@ func TestCanaryGoldenStagingMatchesTarball(t *testing.T) {
 	for _, v := range canaryBundleVariants {
 		fresh[v] = plantedBundleVariantOutput(t, tab, v)
 	}
-	dir := t.TempDir()
-	if err := stageGoldenBundle(dir); err != nil {
+	tree, err := stageGoldenBundle(t.TempDir())
+	if err != nil {
 		t.Fatal(err)
 	}
-	canaryGoldenDir = dir
-	t.Cleanup(func() { canaryGoldenDir = "" })
+	canaryGoldenTree = tree
+	t.Cleanup(func() { canaryGoldenTree = nil })
 	for _, v := range canaryBundleVariants {
 		// load twice: the first input must not leak into the second
 		for range 2 {
