@@ -9,6 +9,8 @@ package cmd
 // source.Load. The test below pins that the two paths give the same replay.
 
 import (
+	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -69,52 +71,49 @@ func saveOf(t *testing.T, b *source.Bundle) map[string][]byte {
 // TestSetFileSetCmdFastPathMatchesSlowPath: replacing a plain success in place (index
 // untouched) gives the same bundle as dropping the entry and adding it anew, for every file
 // and command entry of both golden hosts; entries that are not plain successes keep taking
-// the slow path.
+// the slow path. Every entry gets its own content and all edits go into one pair of trees,
+// so a wrong entry shows in the comparison and the bundles are saved once, not per entry.
 func TestSetFileSetCmdFastPathMatchesSlowPath(t *testing.T) {
 	for _, fx := range []string{fxNonroot, fxUnsynced} {
 		base := goldenTree(t, fx)
-		var paths []string
-		for _, e := range base.jsonList("files/index.json") {
-			if p, _ := e["path"].(string); p != "" {
-				paths = append(paths, p)
+		one, two := base.clone(), base.clone()
+		fast, slow, n := 0, 0, 0
+		edit := func(inPlace, dropAndAdd func(content string)) {
+			content := fmt.Sprintf("new content %d\n", n)
+			n++
+			before := len(one.m)
+			inPlace(content)
+			if len(one.m) == before {
+				fast++
+			} else {
+				slow++
 			}
+			dropAndAdd(content)
 		}
-		var argvs [][]string
+		for _, e := range base.jsonList("files/index.json") {
+			p, _ := e["path"].(string)
+			if p == "" {
+				continue
+			}
+			edit(func(c string) { one.setFile(p, []byte(c)) },
+				func(c string) { two.dropFile(p); two.setFile(p, []byte(c)) })
+		}
 		for _, e := range base.jsonList("commands/index.json") {
 			var a []string
 			for _, x := range e["argv"].([]any) {
 				a = append(a, x.(string))
 			}
-			argvs = append(argvs, a)
+			edit(func(c string) { one.setCmd(a, c) },
+				func(c string) { two.dropCmd(a); two.setCmd(a, c) })
 		}
-		fast, slow := 0, 0
-		for _, p := range paths {
-			one, two := base.clone(), base.clone()
-			one.setFile(p, []byte("new content\n"))
-			two.dropFile(p)
-			two.setFile(p, []byte("new content\n"))
-			if !reflect.DeepEqual(saveOf(t, one.bundle(t)), saveOf(t, two.bundle(t))) {
-				t.Fatalf("%s: setFile(%q) differs between the in-place and the drop-and-add path", fx, p)
-			}
-			if len(one.m) == len(base.m) {
-				fast++
-			} else {
-				slow++
+		got, want := saveOf(t, one.bundle(t)), saveOf(t, two.bundle(t))
+		for rel, data := range want {
+			if !bytes.Equal(got[rel], data) {
+				t.Errorf("%s: %s differs between the in-place and the drop-and-add path", fx, rel)
 			}
 		}
-		for _, a := range argvs {
-			one, two := base.clone(), base.clone()
-			one.setCmd(a, "new output\n")
-			two.dropCmd(a)
-			two.setCmd(a, "new output\n")
-			if !reflect.DeepEqual(saveOf(t, one.bundle(t)), saveOf(t, two.bundle(t))) {
-				t.Fatalf("%s: setCmd(%v) differs between the in-place and the drop-and-add path", fx, a)
-			}
-			if len(one.m) == len(base.m) {
-				fast++
-			} else {
-				slow++
-			}
+		if len(got) != len(want) {
+			t.Errorf("%s: %d files in place, %d with drop-and-add", fx, len(got), len(want))
 		}
 		if fast == 0 || slow == 0 {
 			t.Fatalf("%s: fast=%d slow=%d: both paths must be exercised", fx, fast, slow)
