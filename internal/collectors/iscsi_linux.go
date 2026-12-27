@@ -3,7 +3,6 @@
 package collectors
 
 import (
-	"bufio"
 	"context"
 	"strings"
 	"time"
@@ -112,7 +111,7 @@ func parseISCSISessions(out string) []models.ISCSISession {
 			pending = false
 		}
 	}
-	scanner := bufio.NewScanner(strings.NewReader(out))
+	scanner := newLineReader(out)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		switch {

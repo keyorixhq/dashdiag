@@ -3,7 +3,6 @@
 package collectors
 
 import (
-	"bufio"
 	"context"
 	"path/filepath"
 	"strconv"
@@ -44,7 +43,7 @@ func (c *LaunchdCollector) Collect(ctx context.Context) (any, error) {
 
 // parseLaunchctlList parses `launchctl list` output and returns total, running, failed.
 func parseLaunchctlList(out string) (total, running int, failed []models.LaunchdService) {
-	scanner := bufio.NewScanner(strings.NewReader(out))
+	scanner := newLineReader(out)
 	for scanner.Scan() {
 		line := scanner.Text()
 		// Skip header line

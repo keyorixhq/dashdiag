@@ -1,7 +1,6 @@
 package collectors
 
 import (
-	"bufio"
 	"errors"
 	"os"
 	"path/filepath"
@@ -72,7 +71,7 @@ func (w *sshdConfigWalk) file(path string, depth int) bool {
 
 // text walks config content. depth is the Include nesting level of content.
 func (w *sshdConfigWalk) text(content string, depth int) {
-	scanner := bufio.NewScanner(strings.NewReader(content))
+	scanner := newLineReader(content)
 	inMatch := false
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())

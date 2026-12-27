@@ -166,13 +166,13 @@ func CheckCVEFromOVAL(ctx context.Context, ovalPath string, cveID string) (*OVAL
 
 	// Find definition matching our CVE
 	// SUSE OVAL uses ref_id like "Mitre CVE-XXXX" or "SUSE CVE-XXXX"
-	// so we check if ref_id equals OR contains the CVE ID.
+	// so we check if ref_id equals OR names the whole CVE ID (CVE-2024-1234 must
+	// not match a ref_id of CVE-2024-12345).
 	var matchDef *ovalDefinition
 	for i := range oval.Definitions {
 		def := &oval.Definitions[i]
 		for _, ref := range def.Metadata.References {
-			if strings.EqualFold(ref.RefID, cveID) ||
-				strings.Contains(strings.ToUpper(ref.RefID), strings.ToUpper(cveID)) {
+			if MentionsCVE(ref.RefID, cveID) {
 				matchDef = def
 				break
 			}

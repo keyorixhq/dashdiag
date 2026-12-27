@@ -136,7 +136,7 @@ func parseResolvectlStatus(status string, info *models.ResolverAuditInfo) {
 		}
 	}
 
-	sc := bufio.NewScanner(strings.NewReader(status))
+	sc := newLineReader(status)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		switch {
@@ -351,7 +351,7 @@ func nmDNSFallback(ctx context.Context, info *models.ResolverAuditInfo) {
 func parseNmcliDNS(out string) []string {
 	var servers []string
 	seen := map[string]bool{}
-	sc := bufio.NewScanner(strings.NewReader(out))
+	sc := newLineReader(out)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		if !strings.Contains(line, ".DNS") {
@@ -377,7 +377,7 @@ func resolvConfNameservers() []string {
 		return nil
 	}
 	var ns []string
-	sc := bufio.NewScanner(strings.NewReader(string(data)))
+	sc := newLineReader(string(data))
 	for sc.Scan() {
 		fields := strings.Fields(sc.Text())
 		if len(fields) >= 2 && fields[0] == "nameserver" {
