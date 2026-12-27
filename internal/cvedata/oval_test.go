@@ -649,3 +649,16 @@ func TestLoadOVAL_EmptyDefinitions(t *testing.T) {
 		t.Error("loadOVAL on a 0-definition file should error, got nil")
 	}
 }
+
+// A shorter id that is only a prefix of the feed's id (CVE-2025-000 vs
+// CVE-2025-0001) must not select that definition.
+func TestCheckCVEFromOVAL_PrefixOfFeedIDIsNotFound(t *testing.T) {
+	path := writeFixture(t, "suse.xml", suseOVAL)
+	res, err := CheckCVEFromOVAL(context.Background(), path, "CVE-2025-000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Found {
+		t.Errorf("CVE-2025-000 is a prefix of CVE-2025-0001 and must not match it, got %+v", res)
+	}
+}

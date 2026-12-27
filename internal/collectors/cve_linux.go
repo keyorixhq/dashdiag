@@ -205,12 +205,13 @@ func checkCVEZypper(ctx context.Context, cveID string) *models.CVEResult {
 	out, err := runCmdOutput(ctx, "zypper", zypperNoRefresh, "--non-interactive", "--no-color",
 		"lp", "--cve="+cveID)
 
-	lower := strings.ToLower(out)
+	// A "needed" security row is a finding whatever else zypper printed.
+	pkgs := zypperNeededSecurityRows(out)
 
-	// "No patch" or "no updates found" = not affected / already patched
-	if strings.Contains(lower, "no patch") ||
-		strings.Contains(lower, "no updates found") ||
-		strings.Contains(lower, "nothing to do") {
+	// "No patch" or "no updates found" = not affected / already patched. Only a
+	// message line counts: a patch-table row (it has a "|") whose summary happens
+	// to say "no patch ..." is a row, not zypper's own verdict.
+	if len(pkgs) == 0 && zypperSaysNoPatches(out) {
 		result.Status = models.CVENotAffected
 		result.StatusReason = "no patches found for this CVE on this system"
 		return result
@@ -236,45 +237,80 @@ func checkCVEZypper(ctx context.Context, cveID string) *models.CVEResult {
 		return result
 	}
 
-	// Parse patch table output
-	// Format: Repository | Patch Name | Category | Severity | Interactive | Status | Summary
-	var pkgs []models.CVEPackage
-	isVulnerable := false
-
-	for _, line := range strings.Split(out, "\n") {
-		lower := strings.ToLower(line)
-		if !strings.Contains(lower, "security") {
-			continue
-		}
-		fields := strings.Split(line, "|")
-		if len(fields) < 6 {
-			continue
-		}
-		status := strings.TrimSpace(strings.ToLower(fields[5]))
-		if status == "needed" {
-			isVulnerable = true
-			advisory := strings.TrimSpace(fields[1])
-			severity := strings.TrimSpace(fields[3])
-			pkgs = append(pkgs, models.CVEPackage{
-				Advisory: advisory,
-				Severity: severity,
-			})
-		}
-	}
-
-	if isVulnerable {
+	if len(pkgs) > 0 {
 		result.Status = models.CVEVulnerable
 		result.AffectedPackages = pkgs
 		result.FixCommand = "zypper patch --cve " + cveID
-		if len(pkgs) > 0 {
-			result.FixAdvisory = pkgs[0].Advisory
-		}
+		result.FixAdvisory = pkgs[0].Advisory
 	} else {
 		// Output present but no "needed" patches = already patched
 		result.Status = models.CVEPatched
 		result.StatusReason = "patches for this CVE are already applied"
 	}
 	return result
+}
+
+// zypperNeededSecurityRows parses the `zypper lp` patch table
+// (Repository | Name | Category | Severity | Interactive | Status | Summary) and
+// returns one entry per security patch whose status is "needed".
+func zypperNeededSecurityRows(out string) []models.CVEPackage {
+	var pkgs []models.CVEPackage
+	for _, line := range strings.Split(out, "\n") {
+		fields := strings.Split(line, "|")
+		if len(fields) < 6 {
+			continue
+		}
+		// Category is its own column: a "security" in the summary of a
+		// recommended/optional patch must not make the row a security row.
+		if strings.TrimSpace(strings.ToLower(fields[2])) != "security" ||
+			strings.TrimSpace(strings.ToLower(fields[5])) != "needed" {
+			continue
+		}
+		pkgs = append(pkgs, models.CVEPackage{
+			Advisory: strings.TrimSpace(fields[1]),
+			Severity: strings.TrimSpace(fields[3]),
+		})
+	}
+	return pkgs
+}
+
+// zypperSaysNoPatches reports whether zypper's own "nothing to do" message is in
+// out: a line without a table separator that says no patch / no updates found /
+// nothing to do.
+func zypperSaysNoPatches(out string) bool {
+	for _, line := range strings.Split(strings.ToLower(out), "\n") {
+		if strings.Contains(line, "|") {
+			continue
+		}
+		if strings.Contains(line, "no patch") ||
+			strings.Contains(line, "no updates found") ||
+			strings.Contains(line, "nothing to do") {
+			return true
+		}
+	}
+	return false
+}
+
+// dnfAdvisoryBody removes the blank lines and the "Last metadata expiration
+// check" banner from dnf output and reports whether an advisory record header
+// (Name / Advisory ID / Update ID, followed by a colon) is among what is left.
+func dnfAdvisoryBody(out string) (string, bool) {
+	var kept []string
+	hasAdvisory := false
+	for _, raw := range strings.Split(out, "\n") {
+		line := strings.TrimSpace(raw)
+		lower := strings.ToLower(line)
+		if line == "" || strings.HasPrefix(lower, "last metadata expiration check") {
+			continue
+		}
+		kept = append(kept, raw)
+		for _, label := range []string{"name", "advisory id", "update id"} {
+			if rest, ok := strings.CutPrefix(lower, label); ok && strings.HasPrefix(strings.TrimSpace(rest), ":") {
+				hasAdvisory = true
+			}
+		}
+	}
+	return strings.Join(kept, "\n"), hasAdvisory
 }
 
 // checkCVEDNF uses dnf updateinfo / dnf advisory (RHEL/Rocky/Fedora).
@@ -289,8 +325,6 @@ func checkCVEDNF(ctx context.Context, cveID string) *models.CVEResult {
 		out, err = runCmd(ctx, "dnf", dnfCacheOnly, cmdUpdateinfo, "info", "--cve", cveID, flagQuiet)
 	}
 
-	lower := strings.ToLower(out)
-
 	if err != nil && len(out) == 0 {
 		result.Status = models.CVEUnknown
 		result.StatusReason = "could not check: no cached dnf metadata available (dnf --cacheonly) — run 'dnf makecache' manually as root, then retry"
@@ -298,10 +332,17 @@ func checkCVEDNF(ctx context.Context, cveID string) *models.CVEResult {
 		return result
 	}
 
-	// "No advisory" or empty output = not in scope
-	if strings.Contains(lower, "no advisory") ||
-		strings.Contains(lower, "no match") ||
-		strings.TrimSpace(out) == "" {
+	// dnf prints its "Last metadata expiration check" banner before any command
+	// result, so it says nothing about the CVE: drop it first. What is left being
+	// empty is the same "no advisory in the cached metadata" as empty output.
+	out, hasAdvisory := dnfAdvisoryBody(out)
+	lower := strings.ToLower(out)
+
+	// "No advisory" or empty output = not in scope. The phrases are dnf's own
+	// message, so they only count when no advisory record is present: an advisory
+	// whose description says "no match" is still an advisory.
+	if out == "" || (!hasAdvisory &&
+		(strings.Contains(lower, "no advisory") || strings.Contains(lower, "no match"))) {
 		result.Status = models.CVENotAffected
 		result.StatusReason = "no advisory found for this CVE"
 		return result
@@ -630,8 +671,9 @@ func scanAllZypper(ctx context.Context) *models.CVEAllResult {
 		return result
 	}
 
-	lower := strings.ToLower(out)
-	hasNoPatchMsg := strings.Contains(lower, "no patch") || strings.Contains(lower, "nothing to do")
+	// The message is zypper's own line, not words in a table row's summary: a
+	// needed security row always wins over it.
+	hasNoPatchMsg := len(zypperNeededSecurityRows(out)) == 0 && zypperSaysNoPatches(out)
 	// A non-lock error with NEITHER the patch table NOR a "no patches" message is a
 	// genuine failure (tool absent, permission, broken repo) — never a clean "no CVEs".
 	// An error WITH the table is the patches-needed exit (100/101): keep parsing it.
@@ -1166,14 +1208,13 @@ func checkCVEPacman(ctx context.Context, cveID string) *models.CVEResult {
 
 	// arch-audit --format "%n %c %s" output: "pkgname CVE-XXXX-YYYY,CVE-XXXX-ZZZZ severity"
 	var pkgs []models.CVEPackage
-	cveUpper := strings.ToUpper(cveID)
 
 	for _, line := range strings.Split(out, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
 		}
-		if !strings.Contains(strings.ToUpper(line), cveUpper) {
+		if !cvedata.MentionsCVE(line, cveID) {
 			continue
 		}
 		fields := strings.Fields(line)
@@ -1331,7 +1372,6 @@ func checkCVETDNF(ctx context.Context, cveID string) *models.CVEResult {
 		return result
 	}
 
-	cveUpper := strings.ToUpper(cveID)
 	var pkgs []models.CVEPackage
 	curPkg, curAdvisory := "", ""
 	for _, line := range strings.Split(out, "\n") {
@@ -1342,7 +1382,7 @@ func checkCVETDNF(ctx context.Context, cveID string) *models.CVEResult {
 		case strings.HasPrefix(line, tdnfUpdateIDLabel):
 			curAdvisory = tdnfTrimPatchPrefix(strings.TrimSpace(strings.TrimPrefix(line, tdnfUpdateIDLabel)))
 		case strings.HasPrefix(line, "Description :"):
-			if strings.Contains(strings.ToUpper(line), cveUpper) {
+			if cvedata.MentionsCVE(line, cveID) {
 				pkgs = append(pkgs, models.CVEPackage{
 					Name:     strings.TrimSuffix(curPkg, ".rpm"),
 					Advisory: curAdvisory,
