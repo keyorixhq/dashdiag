@@ -64,7 +64,6 @@ var ddExclusions = map[string]ddExclusion{
 	"12726a0a7674": {"class-a", scopeAny},
 	"1390e810eeba": {"class-d", scopeAny},
 	"1840a589817a": {"class-a", scopeAny},
-	"18ecdf255414": {"class-b", scopeAny},
 	"19b91b98a614": {"class-c", scopeAny},
 	"1a35a66ecff0": {"class-d", scopeAny},
 	"1a5ba0887f4e": {"class-c", scopeAny},
