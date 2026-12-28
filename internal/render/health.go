@@ -838,8 +838,14 @@ func inlineProcesses(data any) string {
 	if p.ZombieCount > 0 || p.HungCount > 0 {
 		return fmt.Sprintf("%d zombie  %d hung", p.ZombieCount, p.HungCount)
 	}
+	// Total counts every process in the listing, whatever its state: say
+	// "processes", not "running". The runnable count is added only when the
+	// collector measured it (absent in older saved reports).
 	if p.Total > 0 {
-		return fmt.Sprintf("%d running", p.Total)
+		if p.Runnable != nil {
+			return fmt.Sprintf("%d processes, %d runnable", p.Total, *p.Runnable)
+		}
+		return fmt.Sprintf("%d processes", p.Total)
 	}
 	return ""
 }
