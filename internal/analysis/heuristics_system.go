@@ -1085,15 +1085,22 @@ func checkProcesses(proc models.ProcessInfo, thresh Thresholds) []models.Insight
 	}
 	// Hung CRIT is configurable via hung_d_state_crit (default 5); any hung
 	// process below that still WARNs.
+	// When most hung processes sit in one container/service cgroup, say which:
+	// the stall is usually that workload's (e.g. one at its memory limit).
+	where, whereHint := "", []string(nil)
+	if cg, n := dominantHungCgroup(proc.HungProcs); n > 0 {
+		where = fmt.Sprintf(" — %d of them in cgroup %s", n, cg)
+		whereHint = []string{fmt.Sprintf("to inspect: cat /sys/fs/cgroup/%s/memory.pressure /sys/fs/cgroup/%s/io.pressure", cg, cg)}
+	}
 	if proc.HungCount > 0 && proc.HungCount >= thresh.HungDStateCrit {
 		out = append(out, insight("CRIT", "Processes",
-			fmt.Sprintf("%d hung (uninterruptible) processes", proc.HungCount),
-			[]string{"to inspect: ps aux | grep ' D '", "to inspect: for pid in $(ps -eo pid,stat | awk '$2~/D/{print $1}'); do cat /proc/$pid/wchan 2>/dev/null; done"},
+			fmt.Sprintf("%d hung (uninterruptible) processes%s", proc.HungCount, where),
+			append([]string{"to inspect: ps aux | grep ' D '", "to inspect: for pid in $(ps -eo pid,stat | awk '$2~/D/{print $1}'); do cat /proc/$pid/wchan 2>/dev/null; done"}, whereHint...),
 		))
 	} else if proc.HungCount > 0 {
 		out = append(out, insight("WARN", "Processes",
-			fmt.Sprintf("%d hung (uninterruptible) process(es)", proc.HungCount),
-			[]string{"to inspect: ps aux | grep ' D '"},
+			fmt.Sprintf("%d hung (uninterruptible) process(es)%s", proc.HungCount, where),
+			append([]string{"to inspect: ps aux | grep ' D '"}, whereHint...),
 		))
 	}
 	if in, ok := largestProcessInsight(proc); ok {
@@ -1553,15 +1560,18 @@ func checkCgroupV2(cg models.CgroupV2Info) []models.Insight {
 			))
 		}
 
-		// Memory usage near limit
+		// Memory usage near limit. memory.current includes page cache, which
+		// fills any limit and is reclaimed first, so a full limit alone is not
+		// a problem and never CRIT here: the CgroupMemory check judges whether
+		// the limit hurts (nothing reclaimable left AND the group stalling).
 		if s.HasMemLimit && s.MemUsedPct > 90 {
-			out = append(out, insight("CRIT", "Cgroup",
+			out = append(out, insight("WARN", "Cgroup",
 				fmt.Sprintf("%s memory %.0f%% of limit (%.0f/%.0f MB)",
 					s.Name, s.MemUsedPct, s.MemCurrentMB, s.MemLimitMB),
 				[]string{
-					fmt.Sprintf("to inspect: cat /sys/fs/cgroup/%s/memory.current", safeSliceName),
+					fmt.Sprintf("to inspect: cat /sys/fs/cgroup/%s/memory.stat", safeSliceName),
 					fmt.Sprintf("to inspect: cat /sys/fs/cgroup/%s/memory.events", safeSliceName),
-					"note: at 100% the kernel will OOM-kill processes in this slice",
+					cgroupMemCacheNote,
 				},
 			))
 		} else if s.HasMemLimit && s.MemUsedPct > 75 {
@@ -1628,10 +1638,10 @@ func checkCgroupUnits(units []models.CgroupUnit) []models.Insight {
 		}
 
 		if u.HasMemLimit && u.MemUsedPct > 90 {
-			out = append(out, insight("CRIT", "Cgroup",
+			out = append(out, insight("WARN", "Cgroup",
 				fmt.Sprintf("%s memory %.0f%% of limit (%.0f/%.0f MB)",
 					u.Name, u.MemUsedPct, u.MemCurrentMB, u.MemLimitMB),
-				hint,
+				append(hint, cgroupMemCacheNote),
 			))
 		} else if u.HasMemLimit && u.MemUsedPct > 75 {
 			out = append(out, insight("WARN", "Cgroup",

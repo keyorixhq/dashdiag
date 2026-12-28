@@ -75,6 +75,7 @@ func aliasContains(aliases []string, q string) bool {
 var checkOverrides = map[string]string{
 	"cpu thermal": "thermal",
 	"services":    "", // endpoint reachability (dsd services); "services" is only a systemd alias
+	"cgroup":      "", // --deep slice/unit CPU throttling and usage; "cgroup" only substring-matches the cgroupmemory aliases
 }
 
 // ForCheck maps a health insight's Check name (e.g. "CPU Load", "KernelSec") to a

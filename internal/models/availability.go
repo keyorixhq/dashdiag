@@ -18,6 +18,7 @@ package models
 func (i AuditInfo) IsAvailable() bool           { return i.Available }
 func (i AuthInfo) IsAvailable() bool            { return i.Available }
 func (i CephInfo) IsAvailable() bool            { return i.Available }
+func (i CgroupMemoryInfo) IsAvailable() bool    { return i.Available }
 func (i CgroupV2Info) IsAvailable() bool        { return i.Available }
 func (i CloudInfo) IsAvailable() bool           { return i.Available }
 func (i CloudInitInfo) IsAvailable() bool       { return i.Available }

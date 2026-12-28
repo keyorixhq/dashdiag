@@ -276,7 +276,7 @@ func TestCheckCgroupV2(t *testing.T) {
 		{"cgroup oom counter is INFO", models.CgroupV2Info{Available: true, OOMKills: 1}, "INFO"},
 		{"heavy CPU throttle is CRIT", slice(models.CgroupSlice{Name: "system.slice", ThrottledPct: 25}), "CRIT"},
 		{"mild CPU throttle is WARN", slice(models.CgroupSlice{Name: "system.slice", ThrottledPct: 10}), "WARN"},
-		{"memory near limit is CRIT", slice(models.CgroupSlice{Name: "user.slice", HasMemLimit: true, MemUsedPct: 95}), "CRIT"},
+		{"memory near limit is WARN (usage includes reclaimable cache)", slice(models.CgroupSlice{Name: "user.slice", HasMemLimit: true, MemUsedPct: 95}), "WARN"},
 		{"memory elevated is WARN", slice(models.CgroupSlice{Name: "user.slice", HasMemLimit: true, MemUsedPct: 80}), "WARN"},
 	}
 	for _, tt := range tests {
@@ -308,7 +308,7 @@ func TestCheckCgroupV2_Units(t *testing.T) {
 		{"mem at 75% is clean (boundary)", unit(models.CgroupUnit{Name: "postgresql.service", HasMemLimit: true, MemUsedPct: 75}), ""},
 		{"mem just above 75% is WARN", unit(models.CgroupUnit{Name: "postgresql.service", HasMemLimit: true, MemUsedPct: 75.1}), "WARN"},
 		{"mem at 90% is WARN (boundary)", unit(models.CgroupUnit{Name: "postgresql.service", HasMemLimit: true, MemUsedPct: 90}), "WARN"},
-		{"mem just above 90% is CRIT", unit(models.CgroupUnit{Name: "postgresql.service", HasMemLimit: true, MemUsedPct: 90.1}), "CRIT"},
+		{"mem just above 90% is WARN (usage includes reclaimable cache)", unit(models.CgroupUnit{Name: "postgresql.service", HasMemLimit: true, MemUsedPct: 90.1}), "WARN"},
 		{"mem without a limit never fires", unit(models.CgroupUnit{Name: "postgresql.service", HasMemLimit: false, MemUsedPct: 99}), ""},
 	}
 	for _, tt := range tests {

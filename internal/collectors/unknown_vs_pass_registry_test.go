@@ -147,6 +147,7 @@ var unknownVsPassRegistry = map[string]collectorVerdict{
 	"PVECollector":            sentinel("HAVerified is false for any pvesh failure except an explicit 501/not-implemented; Unverified INFO"),
 	"HAProxyCollector":        sentinel("ConfigTested via shared webConfigTest; StatusReason cosmetic gap only, does not affect the ConfigTested signal"),
 	"ServicesCollector":       sentinel("config.Load failure propagates as a real error; checkService returns an explicit WARN both when probing is off and when a replay bundle has no recorded probe"),
+	"CgroupMemoryCollector":   sentinel("per group StatKnown/PressureKnown/SwapKnown/RefaultRateKnown; a group whose reads fail never reaches a verdict"),
 	"HealthDeepCollector":     sentinel("MemDetailUnreadable + TopProcsNeedsRoot/TopCPUProcsNeedsRoot/TopIOProcsNeedsRoot"),
 	"SUSEConnectCollector":    sentinel("StatusUnverified (RHEL subscription-manager path and Ubuntu Pro JSON path both)"),
 	"SteamOSCollector":        sentinel("every sub-check that can fail carries its own explicit \"checked\" companion set only on success"),

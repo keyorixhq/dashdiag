@@ -214,6 +214,17 @@ var topics = []Topic{
 		Fix:     []string{"zombies: fix or restart the parent that isn't reaping", "D-state: trace the blocking resource (often a stale NFS mount or failing disk)"},
 	},
 	{
+		Key:     "cgroupmemory",
+		Title:   "Container / service memory limits",
+		Aliases: []string{"cgroup-memory", "memory-limit", "thrashing"},
+		Summary: "A container, VM scope or service at its memory limit with nothing left to reclaim, stalling while it re-reads its own programs.",
+		Checks:  "Every memory-limited cgroup v2 group one level under lxc/, qemu.slice/, machine.slice/, system.slice/ and docker/ (bounded walk): memory.max/high, memory.current, memory.stat (anon, file cache, refaults), swap, memory.pressure and io.pressure. The refault rate is measured over a 0.5 s sample; hung processes are matched to the group through /proc/<pid>/cgroup and PVE guests are named.",
+		Matters: "A limit full of page cache is healthy — cache is reclaimed first. When the limit is almost all program memory and swap is full, the kernel drops and re-reads the group's program pages instead of OOM-killing: everything in it hangs in D-state and host IO stalls, while the host's own memory looks fine and nothing is logged.",
+		Verdict: "Only when the group is at ≥95% of its limit AND file cache is <10% of the limit AND it stalls now: CRIT at memory full pressure ≥5% (avg60) or ≥10% (avg10), or ≥10 MiB/s refaults over the sample; WARN at ≥1% / ≥2% / ≥1 MiB/s. Lifetime counters (refault totals, memory.events) alone never fire. No limit, cgroup v1, unreadable files or an old replay bundle give no finding.",
+		Look:    []string{"cat /sys/fs/cgroup/<group>/memory.stat", "cat /sys/fs/cgroup/<group>/memory.pressure", "pct exec <id> -- ps aux --sort=-rss | head"},
+		Fix:     []string{"raise the limit: pct set <id> --memory <MB> (LXC), systemctl set-property <unit> MemoryMax= (service), docker update --memory (Docker)", "find what fills it; programs that size themselves from host RAM (JVM without -Xmx/MaxRAMPercentage) outgrow a container limit"},
+	},
+	{
 		Key:     "logs",
 		Title:   "Log severity & crashes",
 		Aliases: []string{"journal", "journald", "coredump", "crash"},

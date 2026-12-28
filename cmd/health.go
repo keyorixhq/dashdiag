@@ -820,6 +820,8 @@ func buildHealthRegistry(ctrCtx platform.ContainerContext, profile platform.Prof
 	cols = reg.gate(cols, collectors.IsHBAPresent(), collectors.NewHBACollector())
 	// cgroup v2 PSI pressure
 	cols = reg.gatePlatform(cols, collectors.IsPSIAvailable(), collectors.NewPressureCollector())
+	// Memory-limited containers, VM scopes and services (cgroup v2; hidden elsewhere)
+	cols = append(cols, collectors.NewCgroupMemoryCollector())
 	// DM-MPIO multipath
 	cols = reg.gate(cols, collectors.IsMultipathPresent(), collectors.NewMultipathCollector())
 	// Hardware RAID controllers (MegaRAID/PERC via storcli/perccli, HPE via ssacli)
