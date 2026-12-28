@@ -57,27 +57,12 @@ func LargestDirs(ctx context.Context, mount string) (*models.Details, error) {
 		go func(i int, full string) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			if ctx.Err() != nil {
-				slots[i].state = duNotReached
-				return
+			size, state := duChild(ctx, full)
+			slots[i].state = state
+			if state == duOK {
+				slots[i].e.size = size
+				slots[i].e.rawKB = parseDuSize(size)
 			}
-			// -x: do not cross filesystem boundaries. Without it, a child that is a
-			// separate mount (e.g. /mnt on a host where /mnt/data is a different disk)
-			// reports the entire remote filesystem's size instead of its mountpoint
-			// overhead, making it appear as a giant consumer of the scanned filesystem.
-			// "--": full is mount joined with a directory entry name; keep it an operand.
-			out, err := runCmd(ctx, "du", "-xsh", "--", full)
-			if err != nil {
-				slots[i].state = classifyDuFailure(ctx, full)
-				return
-			}
-			fields := strings.Fields(out)
-			if len(fields) < 1 {
-				slots[i].state = duSkipped
-				return
-			}
-			slots[i].e.size = fields[0]
-			slots[i].e.rawKB = parseDuSize(fields[0])
 		}(i, full)
 	}
 	wg.Wait()
@@ -145,6 +130,27 @@ const duParallel = 4
 
 // geteuid is os.Geteuid as a package var so a test can act as root or not.
 var geteuid = os.Geteuid
+
+// duChild runs du on one child and returns its human size and outcome.
+func duChild(ctx context.Context, full string) (string, int) {
+	if ctx.Err() != nil {
+		return "", duNotReached
+	}
+	// -x: do not cross filesystem boundaries. Without it, a child that is a
+	// separate mount (e.g. /mnt on a host where /mnt/data is a different disk)
+	// reports the entire remote filesystem's size instead of its mountpoint
+	// overhead, making it appear as a giant consumer of the scanned filesystem.
+	// "--": full is mount joined with a directory entry name; keep it an operand.
+	out, err := runCmd(ctx, "du", "-xsh", "--", full)
+	if err != nil {
+		return "", classifyDuFailure(ctx, full)
+	}
+	fields := strings.Fields(out)
+	if len(fields) < 1 {
+		return "", duSkipped
+	}
+	return fields[0], duOK
+}
 
 // classifyDuFailure says why du failed for one child: the time limit, a
 // permission problem, or something else (vanished, not a directory).

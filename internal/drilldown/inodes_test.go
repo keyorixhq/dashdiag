@@ -59,7 +59,7 @@ func swapGeteuid(t *testing.T, uid int) {
 }
 
 func rowPaths(d *models.Details) []string {
-	var out []string
+	out := make([]string, 0, len(d.Rows))
 	for _, r := range d.Rows {
 		out = append(out, r[2])
 	}
