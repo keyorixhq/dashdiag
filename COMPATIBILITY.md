@@ -155,6 +155,18 @@ Stable fields per insight: `level`, `check`, `message`, `hints`, `details`.
   **exact text is not** — do not parse them.
 - `details`, when present, has a stable envelope (`type`, `title`, `columns`,
   `rows`, `kv`, `note`) and a stable set of `type` discriminators.
+- A `log_tail` details entry (the journal of a failed systemd unit) holds its
+  lines in `kv.log_tail` separated by `\n` (control bytes are removed inside
+  each line, the line breaks are kept). A message repeated in the tail appears
+  once, as its latest line followed by `  (repeated N times)`. Two additive,
+  optional keys say how the unit ended: `kv.result` (systemd `Result`, e.g.
+  `exit-code`) and `kv.exit_status` (`ExecMainStatus`). They are absent when
+  `systemctl show` failed and in bundles captured before they were added.
+- `processes.runnable` (additive, `omitempty`): how many processes were in
+  state R when the scan read them. Absent when not measured (a scan cut short
+  by its timeout, older reports). `processes.total` is unchanged and still
+  counts every process in the listing; the terminal row now says
+  `510 processes, 3 runnable` (it said `510 running`, which was the total).
 - `unverified` (added in this release) is `true` when `level` reflects a
   downgrade because the underlying data could NOT be read/measured this run
   (permission denied, an unreadable file, a collector error) — not a genuine

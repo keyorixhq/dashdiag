@@ -347,3 +347,25 @@ func TestPrintSummaryInfoOnlyNotDropped(t *testing.T) {
 		t.Errorf("INFO-only insight must still be printed, not dropped by the healthy short-circuit, got %q", out)
 	}
 }
+
+// TestRenderDetailsLogTail_UnitState: the unit's Result/ExecMainStatus is
+// printed above the journal lines, one line per journal line follows, and a
+// Details without them (an older bundle) prints only the log.
+func TestRenderDetailsLogTail_UnitState(t *testing.T) {
+	r := NewRenderer(output.ModePlain)
+	d := &models.Details{
+		Type: "log_tail",
+		KV:   map[string]string{"log_tail": "a\nb\nc\n", "result": "exit-code", "exit_status": "1"},
+	}
+	out := captureStdout(t, func() { r.renderDetails(d) })
+	if !strings.Contains(out, "   result: exit-code, exit status 1\n   a\n   b\n   c\n") {
+		t.Errorf("unexpected log_tail rendering:\n%q", out)
+	}
+	if strings.Contains(out, "exit_status") {
+		t.Errorf("state keys printed as raw KV: %q", out)
+	}
+	old := &models.Details{Type: "log_tail", KV: map[string]string{"log_tail": "a\nb\n"}}
+	if out := captureStdout(t, func() { r.renderDetails(old) }); strings.Contains(out, "result") || strings.Count(out, "\n") != 2 {
+		t.Errorf("older Details rendering: %q", out)
+	}
+}

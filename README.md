@@ -89,7 +89,7 @@ LVM          ✅  1 VG
 Network      ✅  bond0 1Gbps  gw <1 ms
 Bonding      ✅  bond0  2/2 slaves up  active-backup
 Systemd      ✅  boot 30s
-Processes    ✅  304 running
+Processes    ✅  304 processes, 2 runnable
 FDLimits     ✅  1k open
 Entropy      ✅  256/256 bits
 Clock        ✅  ±0 ms
