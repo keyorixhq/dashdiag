@@ -1550,15 +1550,18 @@ func checkCgroupV2(cg models.CgroupV2Info) []models.Insight {
 			))
 		}
 
-		// Memory usage near limit
+		// Memory usage near limit. memory.current includes page cache, which
+		// fills any limit and is reclaimed first, so a full limit alone is not
+		// a problem and never CRIT here: the CgroupMemory check judges whether
+		// the limit hurts (nothing reclaimable left AND the group stalling).
 		if s.HasMemLimit && s.MemUsedPct > 90 {
-			out = append(out, insight("CRIT", "Cgroup",
+			out = append(out, insight("WARN", "Cgroup",
 				fmt.Sprintf("%s memory %.0f%% of limit (%.0f/%.0f MB)",
 					s.Name, s.MemUsedPct, s.MemCurrentMB, s.MemLimitMB),
 				[]string{
-					fmt.Sprintf("to inspect: cat /sys/fs/cgroup/%s/memory.current", safeSliceName),
+					fmt.Sprintf("to inspect: cat /sys/fs/cgroup/%s/memory.stat", safeSliceName),
 					fmt.Sprintf("to inspect: cat /sys/fs/cgroup/%s/memory.events", safeSliceName),
-					"note: at 100% the kernel will OOM-kill processes in this slice",
+					cgroupMemCacheNote,
 				},
 			))
 		} else if s.HasMemLimit && s.MemUsedPct > 75 {
@@ -1625,10 +1628,10 @@ func checkCgroupUnits(units []models.CgroupUnit) []models.Insight {
 		}
 
 		if u.HasMemLimit && u.MemUsedPct > 90 {
-			out = append(out, insight("CRIT", "Cgroup",
+			out = append(out, insight("WARN", "Cgroup",
 				fmt.Sprintf("%s memory %.0f%% of limit (%.0f/%.0f MB)",
 					u.Name, u.MemUsedPct, u.MemCurrentMB, u.MemLimitMB),
-				hint,
+				append(hint, cgroupMemCacheNote),
 			))
 		} else if u.HasMemLimit && u.MemUsedPct > 75 {
 			out = append(out, insight("WARN", "Cgroup",
