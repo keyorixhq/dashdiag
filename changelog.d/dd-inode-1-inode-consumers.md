@@ -1,0 +1,6 @@
+### Fixed
+- A filesystem that runs out of inodes now points at the cause. The `dsd health` details list directories by file count with their share of the used inodes and descend to the directory that explains the total, instead of the largest directories by size. A count that hit the time or entry limit shows as "more than N" and is listed first.
+- The largest-directories table (space findings) lists a directory `du` could not finish in the time limit first, as "too big to measure in the time limit", instead of counting it among the entries that could not be measured.
+- The "could not be measured" note says what happened: permission denied, vanished, or the time limit. "run as root" is shown only for permission denied on a run that is not root.
+- `dsd disk` shows one verdict for a filesystem: the row follows the worse of the space and inode level with the thresholds `dsd health` uses (a filesystem at 100% of inodes was "OK" over "WARN inodes at 100%" while `dsd health` said CRIT), and the closing line counts the critical findings.
+- An inode CRIT hint explains that "No space left on device" with free space means inodes, how to find the consumers, and that ext4 cannot gain inodes without growing or recreating the filesystem.
