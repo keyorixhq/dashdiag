@@ -74,6 +74,7 @@ func FuzzConfigLoadFailClosed(f *testing.F) {
 	f.Add("not: [valid: yaml") // malformed
 	f.Add("")
 	f.Add("42")
+	f.Add("0:\n ? " + dottedKey(3000) + "\n") // very deep dotted key, refused by maxKeyDepth
 
 	f.Fuzz(func(t *testing.T, yaml string) {
 		dir := t.TempDir()
