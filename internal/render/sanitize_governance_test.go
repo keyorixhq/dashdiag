@@ -167,6 +167,11 @@ var sanitizeGovernanceExemptions = map[string]string{
 	// already calls output.SanitizeControl on every Insight field it prints.
 	"watchdiff.go:insightSignature": "return value is an internal map key for tick dedup, never printed",
 
+	// groupJSONFailedUnits copies decoded JSONInsights into models.Insight and
+	// back around analysis.GroupFailedUnits; it prints nothing. Its only caller,
+	// RenderReportText, sanitizes every Check/Message/Hint it writes.
+	"report_text.go:groupJSONFailedUnits": "field copy around analysis.GroupFailedUnits, not a sink — RenderReportText sanitizes what it prints",
+
 	// ComputeTopCatch is a pure selector (picks the winning Correlation/
 	// Insight and copies its Summary/Message and Action/Hints[0] into a
 	// TopCatch value) — not a sink itself. Every actual sink sanitizes on

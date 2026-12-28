@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/keyorixhq/dashdiag/internal/analysis"
 	"github.com/keyorixhq/dashdiag/internal/collectors"
 	"github.com/keyorixhq/dashdiag/internal/drilldown"
 	"github.com/keyorixhq/dashdiag/internal/models"
@@ -164,6 +165,11 @@ func printProcessesReport(ctx context.Context, info *models.ProcessInfo, mode ou
 	fmt.Println("\nTop Processes by Memory:")
 	if d, err := drilldown.TopProcessesByRSS(ctx, 10); err == nil && d != nil {
 		printProcessTable(d)
+	}
+	// The same sentence `dsd health` prints as an INFO finding (the name is
+	// process-chosen text: sanitized like every insight message).
+	if line, _, ok := analysis.LargestProcessLine(*info); ok {
+		fmt.Println("  " + output.SanitizeControl(line))
 	}
 
 	fmt.Println()

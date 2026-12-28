@@ -108,6 +108,7 @@ func (c *ProcessesCollector) collectLinux(ctx context.Context) (*models.ProcessI
 	// no error anywhere: the counts below would be a valid-looking undercount.
 	info.ListRestricted = procVisibilityRestricted(dirs)
 	selfPID := os.Getpid()
+	var largest []largestCandidate
 	// runnable counts processes in state R from the same stat read; it is only
 	// reported when the scan covered every listed process (see below).
 	runnable := 0
@@ -126,10 +127,15 @@ func (c *ProcessesCollector) collectLinux(ctx context.Context) (*models.ProcessI
 			continue
 		}
 		name, state, ppid, err := parseProcStat(data)
-		if err == nil && state == "R" && pidFromDir(dir) != selfPID {
+		if err != nil {
+			continue
+		}
+		if state == "R" && pidFromDir(dir) != selfPID {
 			runnable++ // dsd itself is always running while it reads this
 		}
-		if err != nil || (state != "Z" && state != "D") {
+		// Same stat line, no extra read: resident size for ProcessInfo.Largest.
+		largest = considerLargest(largest, pidFromDir(dir), name, data)
+		if state != "Z" && state != "D" {
 			continue
 		}
 		// Skip kernel threads — they legitimately run in D state
@@ -173,6 +179,11 @@ func (c *ProcessesCollector) collectLinux(ctx context.Context) (*models.ProcessI
 	}
 	if scanned {
 		info.Runnable = &runnable
+	}
+	// A scan cut short may have missed the largest process, and a restricted
+	// listing hides other users' processes: report none in both cases.
+	if ctx.Err() == nil && !info.ListRestricted {
+		info.Largest = largestProcess(largest)
 	}
 	return info, nil //nolint:nilerr // the only error here is ctx cancellation inside the scan loop; the runner reports the collector timeout, and the counts cover what was scanned
 }

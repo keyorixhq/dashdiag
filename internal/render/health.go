@@ -195,7 +195,7 @@ func levelToStatusKey(level string) string {
 func (r *Renderer) PrintAllMock(results []runner.Result, insights []models.Insight, inlineFn func(string) string) {
 	sorted := sortedResults(results)
 	for _, res := range sorted {
-		ins := insightForResult(res.Name, insights)
+		ins := insightForResult(res.Name, rowInsights(res.Name, insights))
 		level := "OK"
 		msg := ""
 		if ins != nil {
@@ -234,7 +234,7 @@ func (r *Renderer) PrintAll(results []runner.Result, insights []models.Insight) 
 // its worst insight message or its OK inline data) plus any detail block. Extracted
 // from PrintAll so the layered renderer reuses the exact same row formatting.
 func (r *Renderer) printRow(res runner.Result, insights []models.Insight) {
-	ins := insightForResult(res.Name, insights)
+	ins := insightForResult(res.Name, rowInsights(res.Name, insights))
 	level := "OK"
 	msg := ""
 	if ins != nil {
@@ -259,6 +259,16 @@ func (r *Renderer) printRow(res runner.Result, insights []models.Insight) {
 	if ins != nil && ins.Details != nil && (r.mode == output.ModeHuman || r.mode == output.ModePlain) {
 		r.renderDetails(ins.Details)
 	}
+}
+
+// rowInsights is the insight list a row picks its finding from: on the Systemd
+// row, three or more plain failed units read as one grouped finding (see
+// analysis.GroupFailedUnits), the same one the summary prints.
+func rowInsights(name string, insights []models.Insight) []models.Insight {
+	if name == renderCatSystemd {
+		return analysis.GroupFailedUnits(insights)
+	}
+	return insights
 }
 
 // healthLayer groups collectors by level of abstraction for `--layered` output.
@@ -1601,8 +1611,10 @@ func (r *Renderer) PrintSummary(insights []models.Insight, elapsed time.Duration
 		return exitCodeFromInsights(insights)
 	}
 
+	// The verdict, exit code and coverage below read every insight; only the
+	// printed list folds many plain failed units into one finding.
 	var crits, warns, infos []models.Insight
-	for _, ins := range insights {
+	for _, ins := range analysis.GroupFailedUnits(insights) {
 		switch ins.Level {
 		case "CRIT":
 			crits = append(crits, ins)

@@ -126,7 +126,7 @@ func ComputeTopCatch(insights []models.Insight, corrs []analysis.Correlation) *T
 // false when there's no CRIT/WARN this run, in which case the caller should
 // print the Verdict.TopCatchNone form instead.
 func TopCatchLine(insights []models.Insight) (tc *TopCatch, ok bool) {
-	t := ComputeTopCatch(insights, analysis.Correlate(insights))
+	t := ComputeTopCatch(analysis.GroupFailedUnits(insights), analysis.Correlate(insights))
 	if t == nil {
 		return nil, false
 	}
@@ -161,7 +161,7 @@ func (r *Renderer) PrintTopCatch(insights []models.Insight, corrs []analysis.Cor
 	if r.mode == output.ModeJSON || r.mode == output.ModeYAML {
 		return
 	}
-	tc := ComputeTopCatch(insights, corrs)
+	tc := ComputeTopCatch(analysis.GroupFailedUnits(insights), corrs)
 	if tc == nil {
 		fmt.Fprintf(os.Stdout, "Top catch: %s\n", Verdict(nil, insights).TopCatchNone(checksTotal))
 		return
