@@ -153,6 +153,7 @@ var modelRegistry = []any{
 	models.LVMVG{},
 	models.LaunchdInfo{},
 	models.LaunchdService{},
+	models.LargestProcess{},
 	models.LivePatchInfo{},
 	models.LoadSpike{},
 	models.LogsInfo{},

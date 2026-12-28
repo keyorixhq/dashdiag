@@ -1096,6 +1096,9 @@ func checkProcesses(proc models.ProcessInfo, thresh Thresholds) []models.Insight
 			[]string{"to inspect: ps aux | grep ' D '"},
 		))
 	}
+	if in, ok := largestProcessInsight(proc); ok {
+		out = append(out, in)
+	}
 	return out
 }
 

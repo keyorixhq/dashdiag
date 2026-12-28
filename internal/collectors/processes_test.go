@@ -164,7 +164,12 @@ func FuzzParseProcStat(f *testing.F) {
 	f.Add([]byte(""))
 	f.Add([]byte("garbage"))
 	f.Add([]byte("123 (my process with spaces) D 0 123 123 0 -1 0"))
+	f.Add([]byte("77 (a) (b) c)) S 1 77 77 0 -1 4194304 0 0 0 0 10 5 0 0 20 0 4 0 12345 1000000 8388608 18446744073709551615"))
+	f.Add([]byte("78 (x) S 1 78 78 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 1 1 18446744073709551615"))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		parseProcStat(data) //nolint:errcheck
+		parseStatRSSPages(data)
+		parseStatusRssAnon(data)
+		considerLargest(nil, 1, "x", data)
 	})
 }

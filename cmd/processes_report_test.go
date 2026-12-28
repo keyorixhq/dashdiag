@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/keyorixhq/dashdiag/internal/analysis"
 	"github.com/keyorixhq/dashdiag/internal/models"
 	"github.com/keyorixhq/dashdiag/internal/output"
 )
@@ -161,5 +162,30 @@ func TestWatchProcesses(t *testing.T) {
 	})
 	if !strings.Contains(out, "Zombie Processes") {
 		t.Errorf("watchProcesses should render one report before exiting, got: %q", out)
+	}
+}
+
+// `dsd processes` prints the same largest-process sentence `dsd health` reports
+// as an INFO finding, and nothing when health says nothing.
+func TestPrintProcessesReportLargestMatchesHealth(t *testing.T) {
+	info := &models.ProcessInfo{Total: 300, Largest: &models.LargestProcess{
+		PID: 123, Name: "core.test", RssAnonBytes: 59 << 30, MemTotalBytes: 128 << 30}}
+	want, _, ok := analysis.LargestProcessLine(*info)
+	if !ok {
+		t.Fatal("fixture should qualify")
+	}
+	out := captureStdout(t, func() {
+		printProcessesReport(context.Background(), info, output.ModePlain, 0, cleanVerdict())
+	})
+	if !strings.Contains(out, want) {
+		t.Errorf("report lacks %q:\n%s", want, out)
+	}
+
+	info.ListRestricted = true
+	out = captureStdout(t, func() {
+		printProcessesReport(context.Background(), info, output.ModePlain, 0, cleanVerdict())
+	})
+	if strings.Contains(out, "largest process") {
+		t.Errorf("restricted view printed a largest process:\n%s", out)
 	}
 }
