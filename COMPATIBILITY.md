@@ -215,6 +215,21 @@ Stable fields per insight: `level`, `check`, `message`, `hints`, `details`.
   and in reports and bundles from older versions. `dsd health` adds an `INFO`
   `Processes` insight when `rss_anon_bytes` is at least 32 GiB and at least 20%
   of `mem_total_bytes`; it never changes the level or the exit code.
+- `processes.tracked` (additive, omitted when empty): `boot_id`, `uptime_s`,
+  `mem_total_bytes` and `procs`, the up to 5 largest processes by resident size,
+  each with `pid`, `name` (never the command line), `start_s` (start time in
+  seconds since boot), `rss_bytes` and `rss_anon_bytes` (omitted when not
+  readable). Omitted when the boot id, uptime or MemTotal cannot be read, when
+  the process list is restricted or the scan was cut short, on macOS, and in
+  reports, bundles and saved baselines from older versions. A plain
+  `dsd health` compares it with the previous run's saved baseline of the same
+  host and adds an `INFO` `Processes` insight ("NAME (pid N) grew from 59.0 GB
+  to 83.1 GB in 32 min") only for the same process (same boot id, pid and start
+  time) that grew by at least 4 GiB and 25%, now holds at least 10% of RAM, was
+  at least an hour old at the previous run, with the runs at least 10 minutes
+  apart. The insight is in that run's output and JSON but not in the saved
+  baseline, so `--diff` does not show it as a change. It never changes the
+  level or the exit code. Replay, `dsd share`, capture and watch do not compare.
 
 ### 4. Exit codes
 

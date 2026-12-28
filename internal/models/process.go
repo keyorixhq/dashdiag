@@ -31,6 +31,33 @@ type ProcessInfo struct {
 	// process did, when RssAnon could not be read, when the scan was cut short,
 	// on macOS, and in reports that predate it.
 	Largest *LargestProcess `json:"largest,omitempty"`
+	// Tracked is the few processes with the most resident memory, kept in the
+	// saved snapshot so the next `dsd health` can tell whether one of them grew.
+	// Names only, never command lines. Nil when the boot id, uptime or MemTotal
+	// could not be read, when the list is restricted or the scan was cut short,
+	// on macOS, and in reports that predate it.
+	Tracked *ProcessSnapshot `json:"tracked,omitempty"`
+}
+
+// ProcessSnapshot says which boot, and at what moment (seconds since boot), the
+// tracked processes were measured. A process is the same one in two snapshots
+// only when the boot id, the pid and the start time all match.
+type ProcessSnapshot struct {
+	BootID        string           `json:"boot_id"`
+	UptimeSec     int64            `json:"uptime_s"`
+	MemTotalBytes uint64           `json:"mem_total_bytes"`
+	Procs         []TrackedProcess `json:"procs"`
+}
+
+// TrackedProcess is one tracked process. StartSec is field 22 of the stat file
+// in whole seconds after boot. RssAnonBytes is 0 when the kernel does not
+// report RssAnon.
+type TrackedProcess struct {
+	PID          int    `json:"pid"`
+	Name         string `json:"name"`
+	StartSec     int64  `json:"start_s"`
+	RSSBytes     uint64 `json:"rss_bytes"`
+	RssAnonBytes uint64 `json:"rss_anon_bytes,omitempty"`
 }
 
 // LargestProcessMinBytes is the resident size from which the process scan reads

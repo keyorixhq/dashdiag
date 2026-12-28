@@ -86,7 +86,7 @@ func (c *ProcessesCollector) collectLinux(ctx context.Context) (*models.ProcessI
 	// no error anywhere: the counts below would be a valid-looking undercount.
 	info.ListRestricted = procVisibilityRestricted(dirs)
 	selfPID := os.Getpid()
-	var largest []largestCandidate
+	var top []procCandidate
 	for _, dir := range dirs {
 		// internal-collectors-27-03: dirs can hold up to maxCappedDirEntries
 		// (200k) PIDs on a busy host — without a ctx check here, this loop (and
@@ -103,8 +103,9 @@ func (c *ProcessesCollector) collectLinux(ctx context.Context) (*models.ProcessI
 		if err != nil {
 			continue
 		}
-		// Same stat line, no extra read: resident size for ProcessInfo.Largest.
-		largest = considerLargest(largest, pidFromDir(dir), name, data)
+		// Same stat line, no extra read: resident size and start time for
+		// ProcessInfo.Largest and ProcessInfo.Tracked.
+		top = considerTop(top, pidFromDir(dir), name, data)
 		if state != "Z" && state != "D" {
 			continue
 		}
@@ -146,10 +147,10 @@ func (c *ProcessesCollector) collectLinux(ctx context.Context) (*models.ProcessI
 			info.HungProcs = append(info.HungProcs, ps)
 		}
 	}
-	// A scan cut short may have missed the largest process, and a restricted
+	// A scan cut short may have missed the largest processes, and a restricted
 	// listing hides other users' processes: report none in both cases.
 	if ctx.Err() == nil && !info.ListRestricted {
-		info.Largest = largestProcess(largest)
+		info.Largest, info.Tracked = topProcesses(top)
 	}
 	return info, nil //nolint:nilerr // the only error here is ctx cancellation inside the scan loop; the runner reports the collector timeout, and the counts cover what was scanned
 }
