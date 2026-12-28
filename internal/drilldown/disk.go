@@ -2,11 +2,14 @@ package drilldown
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/keyorixhq/dashdiag/internal/models"
 )
@@ -31,39 +34,84 @@ func LargestDirs(ctx context.Context, mount string) (*models.Details, error) {
 		// raw value for sorting (parse human size)
 		rawKB int64
 	}
-	var entries []entry
-	skipped := 0
-	for _, child := range children {
+	// Each child gets its own result slot so the du runs can go in parallel: one
+	// huge child must not eat the whole drill-down budget and make every child
+	// after it look unmeasurable.
+	type slot struct {
+		e     entry
+		state int
+	}
+	slots := make([]slot, len(children))
+	sem := make(chan struct{}, duParallel)
+	var wg sync.WaitGroup
+	for i, child := range children {
 		full := filepath.Join(mount, child.Name())
-		// -x: do not cross filesystem boundaries. Without it, a child that is a
-		// separate mount (e.g. /mnt on a host where /mnt/data is a different disk)
-		// reports the entire remote filesystem's size instead of its mountpoint
-		// overhead, making it appear as a giant consumer of the scanned filesystem.
-		// "--": full is mount joined with a directory entry name; keep it an operand.
-		out, err := runCmd(ctx, "du", "-xsh", "--", full)
-		if err != nil {
-			// A permission-denied child (another user's home dir, a service's
-			// private data dir) is silently invisible here — count it rather
-			// than dropping it with no trace, so the largest-dirs table can't
-			// misrepresent smaller readable dirs as the top disk consumers
-			// while the real hog is an unreadable one.
-			skipped++
+		slots[i].e.path = full
+		select {
+		case sem <- struct{}{}:
+		case <-ctx.Done():
+			slots[i].state = duNotReached
 			continue
 		}
-		fields := strings.Fields(out)
-		if len(fields) < 1 {
-			continue
+		wg.Add(1)
+		go func(i int, full string) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			if ctx.Err() != nil {
+				slots[i].state = duNotReached
+				return
+			}
+			// -x: do not cross filesystem boundaries. Without it, a child that is a
+			// separate mount (e.g. /mnt on a host where /mnt/data is a different disk)
+			// reports the entire remote filesystem's size instead of its mountpoint
+			// overhead, making it appear as a giant consumer of the scanned filesystem.
+			// "--": full is mount joined with a directory entry name; keep it an operand.
+			out, err := runCmd(ctx, "du", "-xsh", "--", full)
+			if err != nil {
+				slots[i].state = classifyDuFailure(ctx, full)
+				return
+			}
+			fields := strings.Fields(out)
+			if len(fields) < 1 {
+				slots[i].state = duSkipped
+				return
+			}
+			slots[i].e.size = fields[0]
+			slots[i].e.rawKB = parseDuSize(fields[0])
+		}(i, full)
+	}
+	wg.Wait()
+
+	var entries []entry
+	var timedOut []string
+	notReached, denied, failed := 0, 0, 0
+	for _, s := range slots {
+		switch s.state {
+		case duOK:
+			entries = append(entries, s.e)
+		case duTimedOut:
+			timedOut = append(timedOut, s.e.path)
+		case duNotReached:
+			notReached++
+		case duDenied:
+			denied++
+		case duFailed:
+			failed++
 		}
-		size := fields[0]
-		entries = append(entries, entry{size: size, path: full, rawKB: parseDuSize(size)})
 	}
 
 	sort.Slice(entries, func(i, j int) bool { return entries[i].rawKB > entries[j].rawKB })
 	if len(entries) > 8 {
 		entries = entries[:8]
 	}
+	sort.Strings(timedOut)
 
-	rows := make([][]string, 0, len(entries))
+	// A child du could not finish in the time limit is the likeliest big
+	// consumer, so it leads the table instead of vanishing into a count.
+	rows := make([][]string, 0, len(timedOut)+len(entries))
+	for _, p := range timedOut {
+		rows = append(rows, []string{"unknown", p + " — too big to measure in the time limit"})
+	}
 	for _, e := range entries {
 		rows = append(rows, []string{e.size, e.path})
 	}
@@ -74,15 +122,60 @@ func LargestDirs(ctx context.Context, mount string) (*models.Details, error) {
 		Columns: []string{"SIZE", "PATH"},
 		Rows:    rows,
 	}
-	if skipped > 0 {
-		d.Note = fmt.Sprintf("%d entr%s could not be measured (often a permission-denied subdirectory) and may be hidden from this list — run as root for full visibility",
-			skipped, pluralIes(skipped))
-	}
+	d.Note = measureNote(denied, failed, notReached)
 	// Filenames are attacker-writable by any local user who can create a file
 	// under the drilled-down mount and can embed control/ANSI-escape bytes
 	// (up to 255 bytes on Linux) — strip them before the path reaches the
 	// rendered table.
 	return sanitizeDetails(d), nil
+}
+
+// Outcome of one du child in LargestDirs.
+const (
+	duOK         = iota
+	duTimedOut   // du started and was cut off by the time limit
+	duNotReached // the time limit passed before du could start
+	duDenied
+	duFailed
+	duSkipped // du succeeded with empty output: dropped silently
+)
+
+// duParallel is how many du children LargestDirs runs at once.
+const duParallel = 4
+
+// geteuid is os.Geteuid as a package var so a test can act as root or not.
+var geteuid = os.Geteuid
+
+// classifyDuFailure says why du failed for one child: the time limit, a
+// permission problem, or something else (vanished, not a directory).
+func classifyDuFailure(ctx context.Context, full string) int {
+	if ctx.Err() != nil {
+		return duTimedOut
+	}
+	if _, err := os.ReadDir(full); err != nil && errors.Is(err, fs.ErrPermission) {
+		return duDenied
+	}
+	return duFailed
+}
+
+// measureNote words what could not be measured, by real cause. The "run as
+// root" hint belongs to permission-denied only, and only when not already root.
+func measureNote(denied, failed, notReached int) string {
+	var parts []string
+	if denied > 0 {
+		s := fmt.Sprintf("%d entr%s could not be measured: permission denied", denied, pluralIes(denied))
+		if geteuid() != 0 {
+			s += " (run as root for full visibility)"
+		}
+		parts = append(parts, s)
+	}
+	if failed > 0 {
+		parts = append(parts, fmt.Sprintf("%d entr%s could not be measured: unreadable or vanished during the scan", failed, pluralIes(failed)))
+	}
+	if notReached > 0 {
+		parts = append(parts, fmt.Sprintf("%d entr%s not measured: the time limit passed first", notReached, pluralIes(notReached)))
+	}
+	return strings.Join(parts, "; ")
 }
 
 func pluralIes(n int) string {
