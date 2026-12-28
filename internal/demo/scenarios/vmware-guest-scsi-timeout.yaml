@@ -35,7 +35,7 @@ rows:
   - name: "Systemd"
     inline: "boot 18s"
   - name: "Processes"
-    inline: "214 running"
+    inline: "214 processes"
   - name: "Hardening"
     level: WARN
     message: "SSH allows password authentication — key-based auth recommended"

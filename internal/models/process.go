@@ -15,7 +15,12 @@ type ProcessState struct {
 }
 
 type ProcessInfo struct {
-	Total        int            `json:"total"` // total running processes
+	Total int `json:"total"` // all processes in the listing (every state, not only running ones)
+	// Runnable is how many processes were in state R (running or waiting for a
+	// CPU) when the scan read them, dsd itself not counted. nil when it was not
+	// measured: a scan cut short by its timeout, or a report saved before this
+	// field existed.
+	Runnable     *int           `json:"runnable,omitempty"`
 	ZombieCount  int            `json:"zombie_count"`
 	HungCount    int            `json:"hung_count"`
 	ZombieProcs  []ProcessState `json:"zombie_procs"`

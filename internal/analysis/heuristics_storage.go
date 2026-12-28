@@ -1269,7 +1269,7 @@ func checkDisk(disk models.DiskInfo, thresh Thresholds) []models.Insight {
 			if l := levelPct(fs.InodesUsedPct, thresh.DiskWarnPct, thresh.DiskCritPct); l != "" {
 				out = append(out, insight(l, "Disk",
 					fmt.Sprintf("inode usage at %.0f%% on %s", fs.InodesUsedPct, fs.Mount),
-					[]string{"to inspect: df -i", fmt.Sprintf("to inspect: find %s -xdev -printf '%%h\\n' | sort | uniq -c | sort -rn | head -20", safeMount)},
+					inodeHints(l, fs, safeMount),
 				))
 			}
 		}
@@ -1309,6 +1309,38 @@ func checkDisk(disk models.DiskInfo, thresh Thresholds) []models.Insight {
 	}
 	out = append(out, checkDiskExtras(disk)...)
 	return out
+}
+
+// DiskPctLevel classifies a used percentage ("CRIT", "WARN" or "") by the
+// default disk thresholds, the ones dsd health scores space and inodes with, so
+// dsd disk shows the same level.
+func DiskPctLevel(pct float64) string {
+	return levelPct(pct, DefaultDiskWarnPct, DefaultDiskCritPct)
+}
+
+// inodeHints are the hints of an inode finding. For a CRIT they also explain the
+// symptom (ENOSPC with free space), how to find the consumers, and what the
+// filesystem type allows. A filesystem with no fixed inode count (btrfs) never
+// reaches here: its inode percentage stays 0.
+func inodeHints(level string, fs models.FilesystemInfo, safeMount string) []string {
+	hints := []string{
+		"to inspect: df -i",
+		fmt.Sprintf("to inspect: find %s -xdev -printf '%%h\\n' | sort | uniq -c | sort -rn | head -20", safeMount),
+	}
+	if level != "CRIT" {
+		return hints
+	}
+	hints = append(hints,
+		"note: 'No space left on device' while df -h shows free space means the inodes ran out, not the space",
+		fmt.Sprintf("to inspect: du --inodes -x %s 2>/dev/null | sort -n | tail -20  (GNU du; the table above counts files per directory)", safeMount),
+	)
+	switch strings.ToLower(fs.FSType) {
+	case "ext2", "ext3", "ext4":
+		hints = append(hints, "note: ext4 cannot get more inodes without growing the filesystem or recreating it (mkfs.ext4 -i / -N); delete the files instead")
+	case "xfs", "btrfs":
+		hints = append(hints, "note: xfs and btrfs allocate inodes dynamically; running out means the space limit for inodes (xfs imaxpct) or the space itself, not a fixed table")
+	}
+	return hints
 }
 
 // checkDiskGrowth flags a filesystem whose backing device (partition / LV) is

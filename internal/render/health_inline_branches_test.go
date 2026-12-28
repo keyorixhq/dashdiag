@@ -124,8 +124,17 @@ func TestInlineProcessesBranches(t *testing.T) {
 	if got := inlineProcesses(models.ProcessInfo{ZombieCount: 2, HungCount: 1, Total: 100}); got != "2 zombie  1 hung" {
 		t.Errorf("zombie/hung priority: got %q", got)
 	}
-	if got := inlineProcesses(models.ProcessInfo{Total: 100}); got != "100 running" {
+	// Total is every process in every state: it must not read as "running".
+	// A saved report without the runnable count prints the total alone.
+	if got := inlineProcesses(models.ProcessInfo{Total: 100}); got != "100 processes" {
 		t.Errorf("total only: got %q", got)
+	}
+	three, zero := 3, 0
+	if got := inlineProcesses(models.ProcessInfo{Total: 100, Runnable: &three}); got != "100 processes, 3 runnable" {
+		t.Errorf("with runnable: got %q", got)
+	}
+	if got := inlineProcesses(models.ProcessInfo{Total: 100, Runnable: &zero}); got != "100 processes, 0 runnable" {
+		t.Errorf("measured zero runnable: got %q", got)
 	}
 	if got := inlineProcesses(models.ProcessInfo{}); got != "" {
 		t.Errorf("all zero: got %q, want empty", got)

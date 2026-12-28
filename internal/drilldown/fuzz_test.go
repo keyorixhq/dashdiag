@@ -81,3 +81,34 @@ func FuzzParseUnitFromMessage(f *testing.F) {
 		}
 	})
 }
+
+// FuzzCollapseJournalRepeats: the collapsed tail never has more lines than
+// asked for, every line it prints comes from the input (plus a repeat count),
+// and parseUnitResult only ever returns plain tokens.
+func FuzzCollapseJournalRepeats(f *testing.F) {
+	f.Add("Dec 28 10:00:00 app[1]: same\nDec 28 10:00:01 app[2]: same\nDec 28 10:00:02 app[3]: other\n", 2)
+	f.Add("Result=exit-code\nExecMainStatus=1\n", 1)
+	f.Add("Result=\x1b[31m\nExecMainStatus=1;rm\n\r\n", 0)
+	f.Fuzz(func(t *testing.T, out string, n int) {
+		n %= 64
+		got := collapseJournalRepeats(out, n)
+		lines := strings.Split(strings.TrimSuffix(got, "\n"), "\n")
+		if got != "" && n > 0 && len(lines) > n {
+			t.Fatalf("%d lines for n=%d", len(lines), n)
+		}
+		for _, l := range lines {
+			if i := strings.LastIndex(l, "  (repeated "); i >= 0 {
+				l = l[:i]
+			}
+			if !strings.Contains(out, l) {
+				t.Fatalf("line %q not from the input", l)
+			}
+		}
+		r, s := parseUnitResult(out)
+		for _, v := range []string{r, s} {
+			if v != "" && !isUnitShowToken(v) {
+				t.Fatalf("parseUnitResult returned %q", v)
+			}
+		}
+	})
+}

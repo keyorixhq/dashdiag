@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"strings"
 	"testing"
 )
 
@@ -59,11 +60,17 @@ func TestFailedUnitLogs_NoJournalctlViaSwap(t *testing.T) {
 
 func TestFailedUnitLogs_Success(t *testing.T) {
 	swapLookPath(t, func(string) (string, error) { return "/usr/bin/journalctl", nil })
+	var calls []string
 	swapRunCmd(t, func(_ context.Context, name string, args ...string) (string, error) {
-		if name != "journalctl" {
-			t.Fatalf("unexpected command: %s %v", name, args)
+		calls = append(calls, name+" "+strings.Join(args, " "))
+		switch name {
+		case "journalctl":
+			return "Jul 10 00:00:00 sshd[1]: Failed\nJul 10 00:00:01 sshd[2]: Failed\r\nJul 10 00:00:02 sshd[3]: bye \x1b[2J\n", nil
+		case "systemctl":
+			return "Result=exit-code\nExecMainStatus=255\n", nil
 		}
-		return "Jul 10 00:00:00 host sshd[1]: Failed\n", nil
+		t.Fatalf("unexpected command: %s %v", name, args)
+		return "", nil
 	})
 
 	d, err := FailedUnitLogs(context.Background(), "sshd.service", 20)
@@ -75,6 +82,40 @@ func TestFailedUnitLogs_Success(t *testing.T) {
 	}
 	if d.Type != "log_tail" || d.KV["log_tail"] == "" {
 		t.Errorf("Details = %+v, want a populated log_tail KV entry", d)
+	}
+	// One journal read and one systemctl show: the extra command stays one.
+	if len(calls) != 2 || !strings.HasPrefix(calls[0], "journalctl -u sshd.service -n100 ") ||
+		calls[1] != "systemctl show -p Result,ExecMainStatus -- sshd.service" {
+		t.Errorf("commands = %q, want one bounded journalctl read and one systemctl show", calls)
+	}
+	want := "Jul 10 00:00:01 sshd[2]: Failed  (repeated 2 times)\nJul 10 00:00:02 sshd[3]: bye [2J\n"
+	if got := d.KV["log_tail"]; got != want {
+		t.Errorf("log_tail = %q, want %q (lines kept, repeats counted, CR/ESC gone)", got, want)
+	}
+	if d.KV["result"] != "exit-code" || d.KV["exit_status"] != "255" {
+		t.Errorf("unit state = %q/%q, want exit-code/255", d.KV["result"], d.KV["exit_status"])
+	}
+}
+
+// TestFailedUnitLogs_NoUnitState: systemctl show failing (or a bundle captured
+// before dsd ran it) leaves the log as it was and adds no state keys.
+func TestFailedUnitLogs_NoUnitState(t *testing.T) {
+	swapLookPath(t, func(string) (string, error) { return "/usr/bin/journalctl", nil })
+	swapRunCmd(t, func(_ context.Context, name string, _ ...string) (string, error) {
+		if name == "systemctl" {
+			return "", errors.New("systemctl: failed")
+		}
+		return "Jul 10 00:00:00 sshd[1]: one\nJul 10 00:00:01 sshd[1]: two\n", nil
+	})
+	d, err := FailedUnitLogs(context.Background(), "sshd.service", 20)
+	if err != nil || d == nil {
+		t.Fatalf("got (%+v, %v)", d, err)
+	}
+	if _, ok := d.KV["result"]; ok {
+		t.Errorf("KV = %q, want no result key when systemctl show failed", d.KV)
+	}
+	if strings.Count(d.KV["log_tail"], "\n") != 2 {
+		t.Errorf("log_tail = %q, want two lines", d.KV["log_tail"])
 	}
 }
 
