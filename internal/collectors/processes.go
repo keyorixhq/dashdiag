@@ -86,12 +86,17 @@ func (c *ProcessesCollector) collectLinux(ctx context.Context) (*models.ProcessI
 	// no error anywhere: the counts below would be a valid-looking undercount.
 	info.ListRestricted = procVisibilityRestricted(dirs)
 	selfPID := os.Getpid()
+	// runnable counts processes in state R from the same stat read; it is only
+	// reported when the scan covered every listed process (see below).
+	runnable := 0
+	scanned := true
 	for _, dir := range dirs {
 		// internal-collectors-27-03: dirs can hold up to maxCappedDirEntries
 		// (200k) PIDs on a busy host — without a ctx check here, this loop (and
 		// the goroutine running it) outlives both the caller's cancellation and
 		// the collector's own advertised Timeout().
 		if err := ctx.Err(); err != nil {
+			scanned = false
 			break
 		}
 		data, err := readFile(filepath.Join(dir, "stat")) // #nosec G304 -- root is hardcoded to /proc; dir is from glob("/proc/[0-9]*"), not user input
@@ -99,6 +104,9 @@ func (c *ProcessesCollector) collectLinux(ctx context.Context) (*models.ProcessI
 			continue
 		}
 		name, state, ppid, err := parseProcStat(data)
+		if err == nil && state == "R" && pidFromDir(dir) != selfPID {
+			runnable++ // dsd itself is always running while it reads this
+		}
 		if err != nil || (state != "Z" && state != "D") {
 			continue
 		}
@@ -140,6 +148,9 @@ func (c *ProcessesCollector) collectLinux(ctx context.Context) (*models.ProcessI
 			info.HungProcs = append(info.HungProcs, ps)
 		}
 	}
+	if scanned {
+		info.Runnable = &runnable
+	}
 	return info, nil //nolint:nilerr // the only error here is ctx cancellation inside the scan loop; the runner reports the collector timeout, and the counts cover what was scanned
 }
 
@@ -174,6 +185,7 @@ func (c *ProcessesCollector) collectDarwin(ctx context.Context) (*models.Process
 	}
 
 	selfPID := os.Getpid()
+	runnable := 0
 
 	for _, line := range lines[1:] {
 		fields := strings.Fields(line)
@@ -183,6 +195,9 @@ func (c *ProcessesCollector) collectDarwin(ctx context.Context) (*models.Process
 		pid, _ := strconv.Atoi(fields[0])
 		ppid, _ := strconv.Atoi(fields[1])
 		stat := fields[2]
+		if strings.HasPrefix(stat, "R") && pid != selfPID {
+			runnable++
+		}
 		if !strings.HasPrefix(stat, "Z") && !strings.HasPrefix(stat, "D") {
 			continue
 		}
@@ -215,6 +230,7 @@ func (c *ProcessesCollector) collectDarwin(ctx context.Context) (*models.Process
 			info.HungProcs = append(info.HungProcs, ps)
 		}
 	}
+	info.Runnable = &runnable
 	return info, nil
 }
 

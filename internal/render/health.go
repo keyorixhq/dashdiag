@@ -838,8 +838,14 @@ func inlineProcesses(data any) string {
 	if p.ZombieCount > 0 || p.HungCount > 0 {
 		return fmt.Sprintf("%d zombie  %d hung", p.ZombieCount, p.HungCount)
 	}
+	// Total counts every process in the listing, whatever its state: say
+	// "processes", not "running". The runnable count is added only when the
+	// collector measured it (absent in older saved reports).
 	if p.Total > 0 {
-		return fmt.Sprintf("%d running", p.Total)
+		if p.Runnable != nil {
+			return fmt.Sprintf("%d processes, %d runnable", p.Total, *p.Runnable)
+		}
+		return fmt.Sprintf("%d processes", p.Total)
 	}
 	return ""
 }
@@ -1553,6 +1559,9 @@ func (r *Renderer) renderDetails(d *models.Details) {
 	}
 
 	if d.Type == "log_tail" {
+		if state := unitStateLine(d.KV); state != "" {
+			fmt.Fprintf(os.Stdout, "%s%s\n", indent, StyleDim.Render(state))
+		}
 		if tail, ok := d.KV["log_tail"]; ok {
 			for line := range strings.SplitSeq(strings.TrimSpace(tail), "\n") {
 				fmt.Fprintf(os.Stdout, "%s%s\n", indent, StyleDim.Render(output.SanitizeControl(line)))
@@ -1567,6 +1576,24 @@ func (r *Renderer) renderDetails(d *models.Details) {
 	if d.Note != "" {
 		fmt.Fprintf(os.Stdout, "%s%s\n", indent, StyleDim.Render("note: "+output.SanitizeControl(d.Note)))
 	}
+}
+
+// unitStateLine is the "how did the unit end" line a failed-unit journal tail
+// carries next to the log (drilldown.FailedUnitLogs: systemd Result and
+// ExecMainStatus), or "" when the Details has neither, as in a bundle captured
+// before dsd read them.
+func unitStateLine(kv map[string]string) string {
+	result := output.SanitizeControl(kv["result"])
+	status := output.SanitizeControl(kv["exit_status"])
+	switch {
+	case result != "" && status != "":
+		return fmt.Sprintf("result: %s, exit status %s", result, status)
+	case result != "":
+		return "result: " + result
+	case status != "":
+		return "exit status " + status
+	}
+	return ""
 }
 
 func (r *Renderer) PrintSummary(insights []models.Insight, elapsed time.Duration) int {
