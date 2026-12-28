@@ -1341,16 +1341,19 @@ func checkPressure(p models.PressureInfo) []models.Insight {
 }
 
 func checkHugePages(h models.HugePagesInfo) []models.Insight {
+	var out []models.Insight
 	if h.StatusReason != "" {
-		// /proc/meminfo could not be read — distinct from a genuinely healthy
-		// host with huge pages simply not configured, which also leaves
-		// Configured==0 and THPEnabled==false.
-		return []models.Insight{unverifiedInsight(models.ReasonCollectorError, "INFO", "HugePages", h.StatusReason, nil)}
+		// /proc/meminfo could not be read, or the THP mode could not be parsed
+		// — distinct from a genuinely healthy host with huge pages simply not
+		// configured, which also leaves Configured==0 and THPEnabled==false.
+		out = append(out, unverifiedInsight(models.ReasonCollectorError, "INFO", "HugePages", h.StatusReason, nil))
+		if !h.Available {
+			return out // meminfo unreadable: nothing else is trustworthy
+		}
 	}
 	if h.Configured == 0 && !h.THPEnabled {
-		return nil // not configured, not relevant
+		return out // not configured, not relevant (or only the unverified note)
 	}
-	var out []models.Insight
 
 	// Static huge pages configured but mostly unused — wasted locked RAM
 	if h.Configured > 0 {

@@ -42,8 +42,13 @@ func (c *HugePagesCollector) Collect(_ context.Context) (interface{}, error) {
 		} else if strings.Contains(thpStr, "[madvise]") {
 			info.THPEnabled = true
 			info.THPMode = "madvise"
-		} else {
+		} else if strings.Contains(thpStr, "[never]") {
 			info.THPMode = "never"
+		} else {
+			// The file read but names no active mode (empty, truncated or
+			// garbled). Reporting "never" here would make a host with THP on
+			// look healthy, so say the THP setting was not verified.
+			info.StatusReason = "THP mode in /sys/kernel/mm/transparent_hugepage/enabled unparseable — THP status not verified"
 		}
 	}
 
