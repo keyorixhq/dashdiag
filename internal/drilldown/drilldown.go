@@ -113,12 +113,24 @@ func sanitizeDetails(d *models.Details) *models.Details {
 	if d.KV != nil {
 		clean := make(map[string]string, len(d.KV))
 		for k, v := range d.KV {
+			if d.Type == logTailType && k == logTailType {
+				// A journal tail is many lines: sanitize each line on its own and
+				// keep the "\n" between them, or the renderer (which splits on
+				// "\n") prints the whole tail as one glued line. Every other KV
+				// value is a single field and keeps the strict form.
+				clean[k] = output.SanitizeLines(v)
+				continue
+			}
 			clean[output.SanitizeControl(k)] = output.SanitizeControl(v)
 		}
 		d.KV = clean
 	}
 	return d
 }
+
+// logTailType is the Details.Type of a journal tail, and the KV key that holds
+// its text (see FailedUnitLogs and render.renderDetails).
+const logTailType = "log_tail"
 
 func dispatchLive(ctx context.Context, ins models.Insight, results []runner.Result) (d *models.Details) {
 	dctx, cancel := context.WithTimeout(ctx, drilldownTimeout)

@@ -65,3 +65,23 @@ func isBidiFormatting(r rune) bool {
 	}
 	return false
 }
+
+// SanitizeLines is SanitizeControl for a value whose line breaks are part of
+// its meaning (a journal tail): it splits s on "\n", sanitizes every line on
+// its own and joins them with "\n" again. SanitizeControl alone would remove
+// the "\n" too and glue the whole tail into one line. Everything else
+// SanitizeControl removes is still removed inside each line — ESC, a carriage
+// return (so a "\r\n" ending or a CR that would overwrite the start of the
+// line on a terminal), C1 bytes, NEL, form/vertical feeds and the bidi runes —
+// so the only line break that survives is a plain "\n", which every renderer
+// splits on and prints as its own indented line.
+func SanitizeLines(s string) string {
+	if !strings.Contains(s, "\n") {
+		return SanitizeControl(s)
+	}
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		lines[i] = SanitizeControl(l)
+	}
+	return strings.Join(lines, "\n")
+}
