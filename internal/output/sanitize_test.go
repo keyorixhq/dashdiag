@@ -84,3 +84,16 @@ func TestSanitizeControl(t *testing.T) {
 		})
 	}
 }
+
+// TestSanitizeLinesKeepsLineBreaks: the line breaks of a multi-line value
+// survive; ESC, CR, NEL, bidi overrides and C1 bytes inside a line do not.
+func TestSanitizeLinesKeepsLineBreaks(t *testing.T) {
+	in := "one\x1b[31m\r\ntwo\u202e\u0085three\x9b\nfour"
+	want := "one[31m\ntwothree�\nfour"
+	if got := SanitizeLines(in); got != want {
+		t.Errorf("SanitizeLines(%q) = %q, want %q", in, got, want)
+	}
+	if got := SanitizeLines("single\rline"); got != "singleline" {
+		t.Errorf("single line: %q", got)
+	}
+}

@@ -1553,6 +1553,9 @@ func (r *Renderer) renderDetails(d *models.Details) {
 	}
 
 	if d.Type == "log_tail" {
+		if state := unitStateLine(d.KV); state != "" {
+			fmt.Fprintf(os.Stdout, "%s%s\n", indent, StyleDim.Render(state))
+		}
 		if tail, ok := d.KV["log_tail"]; ok {
 			for line := range strings.SplitSeq(strings.TrimSpace(tail), "\n") {
 				fmt.Fprintf(os.Stdout, "%s%s\n", indent, StyleDim.Render(output.SanitizeControl(line)))
@@ -1567,6 +1570,24 @@ func (r *Renderer) renderDetails(d *models.Details) {
 	if d.Note != "" {
 		fmt.Fprintf(os.Stdout, "%s%s\n", indent, StyleDim.Render("note: "+output.SanitizeControl(d.Note)))
 	}
+}
+
+// unitStateLine is the "how did the unit end" line a failed-unit journal tail
+// carries next to the log (drilldown.FailedUnitLogs: systemd Result and
+// ExecMainStatus), or "" when the Details has neither, as in a bundle captured
+// before dsd read them.
+func unitStateLine(kv map[string]string) string {
+	result := output.SanitizeControl(kv["result"])
+	status := output.SanitizeControl(kv["exit_status"])
+	switch {
+	case result != "" && status != "":
+		return fmt.Sprintf("result: %s, exit status %s", result, status)
+	case result != "":
+		return "result: " + result
+	case status != "":
+		return "exit status " + status
+	}
+	return ""
 }
 
 func (r *Renderer) PrintSummary(insights []models.Insight, elapsed time.Duration) int {
