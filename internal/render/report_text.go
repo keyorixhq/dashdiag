@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/keyorixhq/dashdiag/internal/analysis"
 	"github.com/keyorixhq/dashdiag/internal/models"
 	"github.com/keyorixhq/dashdiag/internal/output"
 )
@@ -24,8 +25,8 @@ func RenderReportText(o JSONOutput) string {
 		orDash(o.Verdict), o.Counts.Crit, o.Counts.Warn, o.Counts.Info, len(o.Checks))
 
 	// Insights worst-first (CRIT, WARN, INFO), then by check name for stability.
-	ins := make([]JSONInsight, len(o.Insights))
-	copy(ins, o.Insights)
+	// Many plain failed units read as one finding, as in the terminal summary.
+	ins := groupJSONFailedUnits(o.Insights)
 	sort.SliceStable(ins, func(i, j int) bool {
 		si, sj := severityOrder(ins[i].Level), severityOrder(ins[j].Level)
 		if si != sj {
@@ -145,4 +146,26 @@ func WithDecodeDisclosure(o JSONOutput) JSONOutput {
 	o.Insights = append([]JSONInsight{note}, o.Insights...)
 	o.Counts.Info++
 	return o
+}
+
+// groupJSONFailedUnits applies analysis.GroupFailedUnits to the insights of a
+// decoded report and returns a new slice (the report itself is not changed).
+func groupJSONFailedUnits(in []JSONInsight) []JSONInsight {
+	ms := make([]models.Insight, len(in))
+	for i, j := range in {
+		ms[i] = models.Insight{Check: j.Check, Level: j.Level, Message: j.Message, Hints: j.Hints,
+			Details: j.Details, Unverified: j.Unverified, NeedsRoot: j.NeedsRoot, UnverifiedReason: j.UnverifiedReason}
+	}
+	grouped := analysis.GroupFailedUnits(ms)
+	if len(grouped) == len(ms) {
+		out := make([]JSONInsight, len(in))
+		copy(out, in)
+		return out
+	}
+	out := make([]JSONInsight, 0, len(grouped))
+	for _, m := range grouped {
+		out = append(out, JSONInsight{Check: m.Check, Level: m.Level, Message: m.Message, Hints: m.Hints,
+			Details: m.Details, Unverified: m.Unverified, NeedsRoot: m.NeedsRoot, UnverifiedReason: m.UnverifiedReason})
+	}
+	return out
 }

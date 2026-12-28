@@ -195,6 +195,18 @@ Stable fields per insight: `level`, `check`, `message`, `hints`, `details`.
   now also set when the termination probe was not recorded, `network.interfaces_unreadable`
   also when the I/O counters could not be read, and a macOS `FDLimits` sysctl failure is
   now a collector error (previously an empty result).
+- Failed systemd units stay **one insight per unit** in `insights[]` (`unit X has
+  failed`), and `checks[].raw.failed_units` stays complete. Only the text views
+  (terminal summary and Systemd row, `--report` markdown, `dsd share` text and
+  markdown, HTML, `dsd decode`, the text Top catch line) fold three or more plain
+  failed units into one finding: `14 units have failed: a, b, c, d, e, ...
+  (+9 more)`, with `systemctl --failed` / `journalctl -u <unit>` hints. Units with
+  their own message or a rule that reads them by name (boot filesystem units,
+  zfs-import, D-Bus, mdmonitor, kdump) keep their own finding. JSON stays per
+  unit because the correlation rules, the baseline, `--diff`, story, fleet,
+  compare, Nagios and metrics all match or count single units, and a JSON
+  consumer can address each unit. Level and exit code are unchanged. The JSON
+  `top_catch` still names one unit.
 
 ### 4. Exit codes
 

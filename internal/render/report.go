@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/keyorixhq/dashdiag/internal/analysis"
 	"github.com/keyorixhq/dashdiag/internal/baseline"
 	"github.com/keyorixhq/dashdiag/internal/models"
 	"github.com/keyorixhq/dashdiag/internal/output"
@@ -235,7 +236,9 @@ func pluralY(n int) string {
 func filterActionable(insights []models.Insight) []models.Insight {
 	rank := map[string]int{"CRIT": 0, "WARN": 1, "INFO": 2}
 	var out []models.Insight
-	for _, ins := range insights {
+	// Every caller is a text report: many plain failed units read as one
+	// finding there (analysis.GroupFailedUnits).
+	for _, ins := range analysis.GroupFailedUnits(insights) {
 		if _, ok := rank[ins.Level]; ok {
 			out = append(out, ins)
 		}
