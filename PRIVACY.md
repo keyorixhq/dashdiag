@@ -53,7 +53,7 @@ files, and nothing else on disk:
 | Path | Written by | Contents |
 |---|---|---|
 | `~/.dsd/state.json` | every run | Local counters and flags for tips and streaks: total runs, shown milestones, tip index and date, streak lengths, last run date, last dsd version seen, `command_counts` (how many times each dsd command ran), the counters `error_exits` and `piped_runs` (present in the file; the current code never increments them, so they stay 0), hook-installed and trial-offered flags, legacy NPS fields (never sent anywhere). No system data, no hostnames, no IPs. About 0.5 KB. |
-| `~/.dsd/baselines/<host>-<YYYYMMDD-HHMMSS>.json` | every `dsd health` run | A full snapshot of that run, one file per run: **the hostname** and the raw data of every check that ran (which can include IP addresses and other system details). Tens of KB each. |
+| `~/.dsd/baselines/<host>-<YYYYMMDD-HHMMSS>.json` | every `dsd health` run | A full snapshot of that run, one file per run: **the hostname** and the raw data of every check that ran (which can include IP addresses and other system details). The Processes check keeps the names, pids, start times and memory sizes of up to 5 of the largest processes (names only, never command lines), so the next run can tell whether the same process grew. Tens of KB each. |
 | `~/.dsd/baselines/<host>-latest.json` | every `dsd health` run | Copy of the newest snapshot, same contents. Used for `--diff`. |
 | `~/.dsd/baselines/<host>-prev.json` | from the second run on | The previous `-latest.json`, same kind of contents. |
 
