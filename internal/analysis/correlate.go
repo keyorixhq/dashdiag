@@ -26,6 +26,7 @@ const (
 	corrCatOOMUpper   = "OOM"
 	corrCatNetwork    = "Network"
 	corrCatGPU        = "GPU"
+	corrCatCgroupMem  = "CgroupMemory"
 )
 
 // Correlation is a diagnosed cause inferred from multiple simultaneous signals.
@@ -52,6 +53,9 @@ func Correlate(insights []models.Insight) []Correlation {
 		out = append(out, c)
 	}
 	if c, ok := ruleHardOOM(idx); ok {
+		out = append(out, c)
+	}
+	if c, ok := ruleCgroupMemoryThrash(idx); ok {
 		out = append(out, c)
 	}
 	if c, ok := ruleIOUnderMemoryPressure(idx); ok {
@@ -622,7 +626,7 @@ func ruleClockSkewTLSAuth(idx map[string]indexEntry) (Correlation, bool) {
 //     not merely unmeasured)
 func ruleContainerCgroupOOM(idx map[string]indexEntry) (Correlation, bool) {
 	dockerCrit := exact(idx, corrCatDocker, "CRIT")
-	cgroupCrit := exact(idx, "Cgroup", "CRIT")
+	cgroupCrit := exact(idx, "Cgroup", "CRIT") || atLeast(idx, corrCatCgroupMem, "WARN")
 	hostMemOK := confirmedNot(idx, corrCatMemory, "CRIT")
 
 	if !dockerCrit || !cgroupCrit || !hostMemOK {
@@ -635,6 +639,38 @@ func ruleContainerCgroupOOM(idx map[string]indexEntry) (Correlation, bool) {
 		Summary: "A container hit its own cgroup memory limit while the host still has RAM — the container's limit is too low; adding host memory won't fix it",
 		Action:  "raise the container's limit (docker update --memory / k8s resources.limits), or find its leak",
 		Checks:  []string{corrCatDocker, "Cgroup"},
+	}, true
+}
+
+// ruleCgroupMemoryThrash fires when a memory-limited container, VM or service
+// is out of memory and stalling while processes hang or IO stalls: the host's
+// memory can look fine, nothing is OOM-killed, and the cause is that one
+// group. The CgroupMemory finding already names it (and how many of the hung
+// processes are in it), so it is the summary.
+//
+// Required signals:
+//   - CgroupMemory CRIT
+//   - Processes, Pressure or IO at WARN or above
+func ruleCgroupMemoryThrash(idx map[string]indexEntry) (Correlation, bool) {
+	e, ok := idx[strings.ToLower(corrCatCgroupMem)]
+	if !ok || e.level != "CRIT" {
+		return Correlation{}, false
+	}
+	checks := []string{corrCatCgroupMem}
+	for _, c := range []string{corrCatProcesses, "Pressure", corrCatIO} {
+		if atLeast(idx, c, "WARN") {
+			checks = append(checks, c)
+		}
+	}
+	if len(checks) == 1 {
+		return Correlation{}, false
+	}
+	return Correlation{
+		Name:    "Memory-Limit Thrashing",
+		Level:   "CRIT",
+		Summary: e.message,
+		Action:  "raise that group's memory limit (see the CgroupMemory hints), then find what fills it",
+		Checks:  checks,
 	}, true
 }
 
