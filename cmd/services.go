@@ -65,6 +65,10 @@ func runServices(cmd *cobra.Command, _ []string) error {
 		return result.Err
 	}
 	recordResultSeverity([]runner.Result{result})
+	if result.Err != nil {
+		// A config that exists but could not be used is not "nothing configured".
+		fmt.Fprintf(os.Stderr, "dsd: services not checked: %s\n", output.SanitizeControl(result.Err.Error()))
+	}
 
 	if mode == output.ModeJSON {
 		data, err := json.MarshalIndent(info, "", "  ")
@@ -77,7 +81,9 @@ func runServices(cmd *cobra.Command, _ []string) error {
 	}
 
 	if len(info.Results) == 0 {
-		printServicesEmpty(mode)
+		if result.Err == nil {
+			printServicesEmpty(mode)
+		}
 		return nil
 	}
 

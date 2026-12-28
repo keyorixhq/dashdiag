@@ -145,7 +145,7 @@ func implicitConfigSafe(path string) (bool, error) {
 }
 
 func Load(cfgFile string) (*Config, error) {
-	v := viper.New()
+	v := newViper()
 	implicitPath := cfgFile == ""
 	if cfgFile != "" {
 		v.SetConfigFile(cfgFile)
