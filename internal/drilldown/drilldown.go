@@ -154,7 +154,12 @@ func dispatchLive(ctx context.Context, ins models.Insight, results []runner.Resu
 		d, err = TopProcessesBySwap(dctx, 10)
 	case "Disk":
 		mount := parseMountFromMessage(ins.Message)
-		d, err = LargestDirs(dctx, mount)
+		if strings.HasPrefix(ins.Message, "inode usage") {
+			// Space is the wrong unit for an inode finding: list by file count.
+			d, err = InodeConsumers(dctx, mount)
+		} else {
+			d, err = LargestDirs(dctx, mount)
+		}
 	case "IO":
 		d, err = TopProcessesByIO(dctx, 5)
 	case "Network":
