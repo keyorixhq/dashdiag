@@ -218,17 +218,21 @@ func parseCgroupMemStat(content string) cgroupMemStat {
 		if len(f) != 2 {
 			continue
 		}
-		n, err := strconv.ParseUint(f[1], 10, 64)
-		if err != nil {
-			continue
-		}
 		switch f[0] {
-		case "anon":
-			s.anon, seenAnon = int64(min(n, 1<<62)), true
-		case "file":
-			s.file, seenFile = int64(min(n, 1<<62)), true
+		case "anon", "file":
+			n, err := strconv.ParseInt(f[1], 10, 64)
+			if err != nil || n < 0 {
+				continue
+			}
+			if f[0] == "anon" {
+				s.anon, seenAnon = n, true
+			} else {
+				s.file, seenFile = n, true
+			}
 		case "workingset_refault", "workingset_refault_anon", "workingset_refault_file":
-			s.refaults += n
+			if n, err := strconv.ParseUint(f[1], 10, 64); err == nil {
+				s.refaults += n
+			}
 		}
 	}
 	s.known = seenAnon && seenFile

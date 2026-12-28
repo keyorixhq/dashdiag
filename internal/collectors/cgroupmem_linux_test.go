@@ -37,6 +37,11 @@ func (f *cgroupFakeSource) ReadFile(path string) ([]byte, error) {
 
 func (f *cgroupFakeSource) Glob(pattern string) ([]string, error) { return f.globs[pattern], nil }
 
+// Cached computes, as source.Live does; a Recorder wrapping this source records it.
+func (f *cgroupFakeSource) Cached(_ string, produce func() ([]byte, error)) ([]byte, error) {
+	return produce()
+}
+
 const cgTestDockerID = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 // newCgroupFixture models a host with: an LXC container out of memory and
@@ -239,6 +244,9 @@ func TestParseCgroupMemStat(t *testing.T) {
 	}
 	if s := parseCgroupMemStat("anon 10\n"); s.known {
 		t.Errorf("without file the stat is not known: %+v", s)
+	}
+	if s := parseCgroupMemStat("anon 99999999999999999999\nfile -1\n"); s.known {
+		t.Errorf("out-of-range or negative sizes must not be taken: %+v", s)
 	}
 }
 
