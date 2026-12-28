@@ -58,7 +58,7 @@ func localeSafeCmd(ctx context.Context, name string, args ...string) (*exec.Cmd,
 var activeSource atomic.Pointer[source.Source]
 
 func init() {
-	s := source.Source(source.Live{Exec: localeSafeExec})
+	s := source.Source(source.Watch{Inner: source.Live{Exec: localeSafeExec}})
 	activeSource.Store(&s)
 }
 
@@ -79,7 +79,7 @@ func curSource() source.Source { return *activeSource.Load() }
 // prevent (see replay_optin_linux_test.go). Only Live/Recorder sources are
 // subject to the network gate; Replay always proceeds into Cached().
 func sourceIsReplaying() bool {
-	_, ok := curSource().(*source.Replay)
+	_, ok := source.Unwrap(curSource()).(*source.Replay)
 	return ok
 }
 
@@ -116,18 +116,23 @@ func sampleGapWait(ctx context.Context, d time.Duration) error {
 
 // SetSource swaps the active input backend and returns the previous one so the
 // caller can restore it (defer collectors.SetSource(prev)).
+//
+// The active source is always wrapped in a source.Watch, so every failed read
+// or exec is recorded on the collector run that made it (source.Begin, see
+// runner.runOne); the caller passes and gets back the unwrapped source.
 func SetSource(s source.Source) source.Source {
-	prev := activeSource.Swap(&s)
+	w := source.Source(source.Watch{Inner: source.Unwrap(s)})
+	prev := activeSource.Swap(&w)
 	if prev == nil {
 		return nil
 	}
-	return *prev
+	return source.Unwrap(*prev)
 }
 
 // ActiveSource returns the current input backend. `dsd capture --raw` wraps it in
 // a source.Recorder so the recorder tees the live, locale-safe exec/read path
 // rather than a bare source.Live that would lose LC_ALL=C.
-func ActiveSource() source.Source { return curSource() }
+func ActiveSource() source.Source { return source.Unwrap(curSource()) }
 
 // localeSafeExec is the live exec backend: LC_ALL=C, the same force-kill-after-
 // cancel semantics runCmd always had, and stdout+stderr+exit captured into a

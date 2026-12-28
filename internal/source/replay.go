@@ -193,6 +193,7 @@ func (rp *Replay) run(name string, args []string, countGap bool) (Result, error)
 // "not recorded". On any other source it is src.Run. It does not make the
 // probe's answer part of the bundle; it only keeps replay from running it.
 func RunProbe(ctx context.Context, src Source, name string, args ...string) (Result, error) {
+	src = Unwrap(src) // a probe is never a failed input of its collector
 	if rp, ok := src.(*Replay); ok {
 		return rp.run(name, args, false)
 	}
@@ -203,6 +204,7 @@ func RunProbe(ctx context.Context, src Source, name string, args ...string) (Res
 // (collectors' size hint before a read, which older bundles never recorded): a
 // Replay does not count that miss as a recording gap.
 func StatProbe(src Source, path string) (FileMeta, error) {
+	src = Unwrap(src) // a probe is never a failed input of its collector
 	if rp, ok := src.(*Replay); ok {
 		return rp.stat(path, false)
 	}
@@ -214,6 +216,7 @@ func StatProbe(src Source, path string) (FileMeta, error) {
 // miss as a recording gap, so the caller can fall back to what an older
 // bundle did record instead of marking its collector "not recorded".
 func GlobProbe(src Source, pattern string) ([]string, error) {
+	src = Unwrap(src) // a probe is never a failed input of its collector
 	if rp, ok := src.(*Replay); ok {
 		return rp.glob(pattern, false)
 	}
@@ -222,6 +225,7 @@ func GlobProbe(src Source, pattern string) ([]string, error) {
 
 // ReadFileProbe is src.ReadFile with the same gap rule as GlobProbe.
 func ReadFileProbe(src Source, path string) ([]byte, error) {
+	src = Unwrap(src) // a probe is never a failed input of its collector
 	if rp, ok := src.(*Replay); ok {
 		return rp.readFile(path, false)
 	}

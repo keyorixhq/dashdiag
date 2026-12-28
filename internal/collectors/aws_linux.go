@@ -182,7 +182,7 @@ func enaSRDActive(out string) bool {
 // than the live system, so timing-dependent behaviour (the delta sample sleep) can
 // be skipped — replay can't reproduce live throttling timing.
 func isReplaySource() bool {
-	_, ok := curSource().(*source.Replay)
+	_, ok := source.Unwrap(curSource()).(*source.Replay)
 	return ok
 }
 

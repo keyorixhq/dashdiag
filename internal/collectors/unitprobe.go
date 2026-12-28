@@ -21,7 +21,7 @@ func init() { platform.UnitActiveSeam = unitActiveViaReplay }
 // recorded answer matches the captured host's real state.
 func unitActiveViaReplay(ctx context.Context, unit string) (active, served bool) {
 	src := curSource()
-	if _, ok := src.(*source.Replay); !ok {
+	if _, ok := source.Unwrap(src).(*source.Replay); !ok {
 		return false, false
 	}
 	res, err := source.RunProbe(ctx, src, "systemctl", "is-active", "--", unit)
