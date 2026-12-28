@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/keyorixhq/dashdiag/internal/models"
+	"github.com/keyorixhq/dashdiag/internal/source"
 )
 
 type ProcessesCollector struct{}
@@ -54,6 +55,27 @@ func readWchan(pid int) string {
 		return ""
 	}
 	return strings.TrimSpace(string(data))
+}
+
+// readProcCgroupV2 returns the cgroup v2 path of pid ("/lxc/123/ns/init.scope")
+// from /proc/<pid>/cgroup, or "" on cgroup v1, a vanished process or a replay
+// bundle captured before this read existed (ReadFileProbe: not a recording
+// gap). Capped: the path is untrusted (a delegated container names its own
+// sub-cgroups) and is only shown after the analysis-side safety check.
+func readProcCgroupV2(pid int) string {
+	data, err := source.ReadFileProbe(curSource(), fmt.Sprintf("/proc/%d/cgroup", pid))
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if p, ok := strings.CutPrefix(line, "0::"); ok {
+			if len(p) > 512 {
+				p = p[:512]
+			}
+			return p
+		}
+	}
+	return ""
 }
 
 func readComm(pid int) string {
@@ -144,6 +166,7 @@ func (c *ProcessesCollector) collectLinux(ctx context.Context) (*models.ProcessI
 			info.ZombieProcs = append(info.ZombieProcs, ps)
 		case "D":
 			ps.WChan = readWchan(pid)
+			ps.Cgroup = readProcCgroupV2(pid)
 			info.HungCount++
 			info.HungProcs = append(info.HungProcs, ps)
 		}

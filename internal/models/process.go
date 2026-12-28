@@ -9,6 +9,9 @@ type ProcessState struct {
 	CPU        float64 `json:"cpu"`
 	MemMB      float64 `json:"mem_mb"`
 	WChan      string  `json:"wchan,omitempty"`
+	// Cgroup is the cgroup v2 path of a hung (D-state) process, so a stall can
+	// be traced to the container or service it happens in. Untrusted text.
+	Cgroup string `json:"cgroup,omitempty"`
 }
 
 type ProcessInfo struct {

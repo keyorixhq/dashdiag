@@ -55,6 +55,7 @@ var globExemptions = map[string]string{
 	// cgroupfs
 	"internal/collectors/health_deep_linux.go:candidateCgroupUnitDirs": rsCgrp,
 	"internal/collectors/health_deep_linux.go:collectCgroupV2":         rsCgrp,
+	"internal/collectors/cgroupmem_linux.go:sampleCgroupMemory":        rsCgrp,
 
 	// config / log directories that are world-readable by default, or already guarded
 	"internal/baseline/security_baseline.go:hashSSHConfigFiles":        "/etc/ssh/sshd_config.d is 0755 root by package default; the documented contract of this function is that unreadable files are omitted from the hash map",
