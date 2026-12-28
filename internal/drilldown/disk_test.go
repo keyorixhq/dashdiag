@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestLargestDirsHonestAboutUnreadableChild guards a false-OK-by-omission bug:
@@ -222,5 +223,56 @@ func TestParseDuSize_Ordering(t *testing.T) {
 	// 1G must be 1024^3 bytes.
 	if got := parseDuSize("1G"); got != 1024*1024*1024 {
 		t.Errorf("parseDuSize(1G) = %d, want %d", got, 1024*1024*1024)
+	}
+}
+
+// TestLargestDirsTimedOutChildLeadsTable: a child whose du ran out of the time
+// limit must appear first as too big to measure, not vanish into a count, and
+// the small children must still be measured (du runs in parallel).
+func TestLargestDirsTimedOutChildLeadsTable(t *testing.T) {
+	dir := t.TempDir()
+	for _, n := range []string{"big", "small", "tiny"} {
+		if err := os.MkdirAll(filepath.Join(dir, n), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	swapRunCmd(t, func(ctx context.Context, _ string, args ...string) (string, error) {
+		p := args[len(args)-1]
+		if strings.HasSuffix(p, "big") {
+			<-ctx.Done()
+			return "", ctx.Err()
+		}
+		return "4.0K\t" + p + "\n", nil
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	d, err := LargestDirs(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Rows) != 3 {
+		t.Fatalf("want 3 rows (big + 2 measured), got %v", d.Rows)
+	}
+	if !strings.HasSuffix(d.Rows[0][1], "big — too big to measure in the time limit") {
+		t.Errorf("timed-out child must lead the table: %v", d.Rows[0])
+	}
+	if strings.Contains(d.Note, "run as root") || strings.Contains(d.Note, "could not be measured") {
+		t.Errorf("a timeout is not a permission problem: %q", d.Note)
+	}
+}
+
+// TestMeasureNoteRootHint: the root hint only for permission-denied, and only
+// when the run is not root.
+func TestMeasureNoteRootHint(t *testing.T) {
+	swapGeteuid(t, 0)
+	if n := measureNote(2, 0, 0); !strings.Contains(n, "permission denied") || strings.Contains(n, "run as root") {
+		t.Errorf("root run must not be told to run as root: %q", n)
+	}
+	swapGeteuid(t, 1000)
+	if n := measureNote(2, 0, 0); !strings.Contains(n, "permission denied") || !strings.Contains(n, "run as root") {
+		t.Errorf("non-root permission denied must carry the hint: %q", n)
+	}
+	if n := measureNote(0, 3, 4); strings.Contains(n, "run as root") || strings.Contains(n, "permission") {
+		t.Errorf("failures and timeouts must not blame permissions: %q", n)
 	}
 }

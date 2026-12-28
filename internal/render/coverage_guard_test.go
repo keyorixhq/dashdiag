@@ -108,6 +108,7 @@ var coverageRegistry = map[string]presenceRow{
 	"HWRaidCollector":          {presenceBoth, "hwraid_linux.go hwraid_notlinux.go"},
 	"HardwareCollector":        {presenceAlways, "hardware_linux.go hardware_other.go"},
 	"HealthDeepCollector":      {presenceAvailable, "health_deep_linux.go health_deep_other.go"},
+	"CgroupMemoryCollector":    {presenceAvailable, "cgroupmem_linux.go cgroupmem_notlinux.go"},
 	"HugePagesCollector":       {presenceAvailable, "hugepages_linux.go hugepages_notlinux.go"},
 	"IOCollector":              {presenceAlways, "io.go"},
 	"IPMICollector":            {presenceAvailable, "ipmi_linux.go ipmi_notlinux.go"},

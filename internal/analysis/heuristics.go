@@ -58,6 +58,13 @@ func ApplyThresholds(results []runner.Result, thresh Thresholds, _ platform.Clou
 		case models.CPUInfo:
 			d.HostCPULimitMHz = prescan.vmwareCPULimitMHz
 			results[i].Data = d
+		case *models.CgroupMemoryInfo:
+			if d != nil {
+				d.Context = prescan.cgroupMem
+			}
+		case models.CgroupMemoryInfo:
+			d.Context = prescan.cgroupMem
+			results[i].Data = d
 		}
 	}
 
@@ -265,6 +272,7 @@ type prescanResult struct {
 	zfsPoolsPresent   bool // host imports ZFS pools of its own (§O.2 import-unit severity)
 	swapActive        bool // swap is configured AND in use (gates vm.swappiness check)
 	vmwareCPULimitMHz int  // host-imposed VMware CPU cap, MHz (§N.4 steal attribution); 0 = none/unknown
+	cgroupMem         models.CgroupMemContext
 }
 
 // prescanContext walks the collector results once to extract context shared
@@ -283,6 +291,7 @@ func prescanContext(results []runner.Result, thresh *Thresholds) prescanResult {
 		if r.Err != nil {
 			continue
 		}
+		prescanCgroupMemContext(&p.cgroupMem, r.Data)
 		switch d := r.Data.(type) {
 		case models.PackagesInfo:
 			if d.PackageManager != "" {
@@ -1098,6 +1107,10 @@ func applyOneExtended(data any, thresh Thresholds) []models.Insight { //nolint:f
 		return checkHBA(d)
 	case *models.HBAInfo:
 		return checkHBA(*d)
+	case models.CgroupMemoryInfo:
+		return checkCgroupMemory(d)
+	case *models.CgroupMemoryInfo:
+		return checkCgroupMemory(*d)
 	case models.PressureInfo:
 		return checkPressure(d)
 	case *models.PressureInfo:

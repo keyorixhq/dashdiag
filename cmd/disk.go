@@ -82,7 +82,11 @@ func printDiskReport(info *models.DiskInfo, lvmInfo *models.LVMInfo, mode output
 	issues := countDiskIssues(info, lvmInfo)
 	switch {
 	case issues > 0:
-		fmt.Println(render.StyleWarn.Render(fmt.Sprintf("%s%d disk concern(s) found%s", asciiOr("warn", "⚠️  ", mode), issues, timing)))
+		crit := ""
+		if v.Crit > 0 {
+			crit = fmt.Sprintf(" (%d critical)", v.Crit)
+		}
+		fmt.Println(render.StyleWarn.Render(fmt.Sprintf("%s%d disk concern(s) found%s%s", asciiOr("warn", "⚠️  ", mode), issues, crit, timing)))
 	case diskHasUnverifiedReads(info, lvmInfo):
 		// Reads failed (ZFS/LVM, commonly non-root) — the checks that DID run found
 		// nothing, but some couldn't run. Never worded as healthy (the false-OK dsd
@@ -246,22 +250,46 @@ func printDiskFilesystems(info *models.DiskInfo, mode output.OutputMode) {
 		// design — show the row (transparent) but never a fault icon, matching the
 		// verdict (#382). Otherwise the usage/inode thresholds apply.
 		imageFS := analysis.IsInherentlyReadOnlyFS(fs.FSType)
-		icon := asciiOr("ok", iconOK, mode)
-		if !imageFS && fs.UsedPct >= analysis.DefaultDiskCritPct {
-			icon = asciiOr("fail", iconFail, mode)
-		} else if !imageFS && fs.UsedPct >= analysis.DefaultDiskWarnPct {
-			icon = asciiOr("warn", iconWarnSp, mode)
+		// One verdict per filesystem: the row follows the worse of the space and
+		// the inode level, by the same thresholds dsd health scores both with.
+		spaceLvl, inodeLvl := "", ""
+		if !imageFS {
+			spaceLvl = analysis.DiskPctLevel(fs.UsedPct)
+			inodeLvl = analysis.DiskPctLevel(fs.InodesUsedPct)
 		}
+		icon := diskLevelIcon(worseLevel(spaceLvl, inodeLvl), mode)
 		roNote := ""
 		if fs.ReadOnly {
 			roNote = " [ro]"
 		}
 		fmt.Printf("  %s  %-22s %-6s %.1fG / %.1fG  (%.0f%%)%s\n",
 			icon, output.SanitizeControl(fs.Mount), fs.FSType, fs.UsedGB, fs.TotalGB, fs.UsedPct, roNote)
-		if !imageFS && fs.InodesUsedPct >= analysis.DefaultDiskWarnPct {
-			fmt.Printf("       %s  inodes at %.0f%%\n", asciiOr("warn", iconWarnSp, mode), fs.InodesUsedPct)
+		if inodeLvl != "" {
+			fmt.Printf("       %s  inodes at %.0f%% (%s)\n", diskLevelIcon(inodeLvl, mode), fs.InodesUsedPct, inodeLvl)
 		}
 	}
+}
+
+// worseLevel returns the more severe of two "CRIT"/"WARN"/"" levels.
+func worseLevel(a, b string) string {
+	if a == "CRIT" || b == "CRIT" {
+		return "CRIT"
+	}
+	if a == "WARN" || b == "WARN" {
+		return "WARN"
+	}
+	return ""
+}
+
+// diskLevelIcon is the row icon for a "CRIT"/"WARN"/"" level.
+func diskLevelIcon(level string, mode output.OutputMode) string {
+	switch level {
+	case "CRIT":
+		return asciiOr("fail", iconFail, mode)
+	case "WARN":
+		return asciiOr("warn", iconWarnSp, mode)
+	}
+	return asciiOr("ok", iconOK, mode)
 }
 
 func printDiskIO(info *models.DiskInfo) {
