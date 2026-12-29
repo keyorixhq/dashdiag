@@ -204,3 +204,36 @@ func TestIsHugePagesConfigured(t *testing.T) {
 		}
 	})
 }
+
+// TestHugePagesCollector_Collect_THPUnparseable is the regression test for the
+// false-OK found by the capture-replay mutation fuzzer: a THP sysfs file that
+// reads fine but names no active mode (empty or truncated) must be reported as
+// not verified, never as THP "never" (which lets a THP-always host read OK).
+func TestHugePagesCollector_Collect_THPUnparseable(t *testing.T) {
+	for name, content := range map[string]string{
+		"empty":      "",
+		"truncated":  "[alw",
+		"no-bracket": "always madvise never\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			withFixtureSource(t, func(b *source.Bundle) {
+				b.PutFile("/proc/meminfo", []byte(meminfoNoHugePages))
+				b.PutFile("/sys/kernel/mm/transparent_hugepage/enabled", []byte(content))
+			})
+			raw, err := NewHugePagesCollector().Collect(context.Background())
+			if err != nil {
+				t.Fatalf("Collect error: %v", err)
+			}
+			info := raw.(*models.HugePagesInfo) //nolint:errcheck // type asserted in sibling test
+			if info.StatusReason == "" {
+				t.Errorf("unparseable THP file %q must set StatusReason, got %+v", content, info)
+			}
+			if info.THPMode == "never" {
+				t.Errorf("unparseable THP file %q must not be reported as mode never", content)
+			}
+			if !info.Available {
+				t.Error("meminfo parsed, Available should stay true")
+			}
+		})
+	}
+}

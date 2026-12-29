@@ -46,6 +46,14 @@ var neverSilentChecks = []neverSilentCheck{
 		wantSubstr: "could not be read",
 	},
 	{
+		name:    "checkHugePages: THP mode file read but unparseable",
+		checkFn: "checkHugePages",
+		run: func() []models.Insight {
+			return checkHugePages(models.HugePagesInfo{Available: true, StatusReason: "THP mode unparseable — THP status not verified"})
+		},
+		wantSubstr: "not verified",
+	},
+	{
 		name:    "checkAppArmorDenials: journalctl scan itself failed",
 		checkFn: "checkAppArmorDenials",
 		run: func() []models.Insight {
