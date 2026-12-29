@@ -4,6 +4,10 @@ package collectors
 
 import (
 	"context"
+	"fmt"
+	"io/fs"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -203,4 +207,90 @@ func TestIsHugePagesConfigured(t *testing.T) {
 			t.Error("expected false when HugePages_Total line is missing")
 		}
 	})
+}
+
+// TestHugePagesCollector_Collect_THPUnparseable is the regression test for the
+// false-OK found by the capture-replay mutation fuzzer: a THP sysfs file that
+// reads fine but names no active mode (empty or truncated) must be reported as
+// not verified, never as THP "never" (which lets a THP-always host read OK).
+func TestHugePagesCollector_Collect_THPUnparseable(t *testing.T) {
+	for name, content := range map[string]string{
+		"empty":      "",
+		"truncated":  "[alw",
+		"no-bracket": "always madvise never\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			withFixtureSource(t, func(b *source.Bundle) {
+				b.PutFile("/proc/meminfo", []byte(meminfoNoHugePages))
+				b.PutFile("/sys/kernel/mm/transparent_hugepage/enabled", []byte(content))
+			})
+			raw, err := NewHugePagesCollector().Collect(context.Background())
+			if err != nil {
+				t.Fatalf("Collect error: %v", err)
+			}
+			info := raw.(*models.HugePagesInfo) //nolint:errcheck // type asserted in sibling test
+			if info.StatusReason == "" {
+				t.Errorf("unparseable THP file %q must set StatusReason, got %+v", content, info)
+			}
+			if info.THPMode == "never" {
+				t.Errorf("unparseable THP file %q must not be reported as mode never", content)
+			}
+			if !info.Available {
+				t.Error("meminfo parsed, Available should stay true")
+			}
+		})
+	}
+}
+
+// thpFailSource serves a fixture but fails the THP mode read with err.
+type thpFailSource struct {
+	source.Source
+	err error
+}
+
+func (s thpFailSource) ReadFile(path string) ([]byte, error) {
+	if path == "/sys/kernel/mm/transparent_hugepage/enabled" {
+		return nil, s.err
+	}
+	return s.Source.ReadFile(path)
+}
+
+// TestHugePagesCollector_Collect_THPReadFails: a THP mode file that exists but
+// cannot be read must be reported as not verified and name the file; only an
+// absent file (kernel without THP) stays silent.
+func TestHugePagesCollector_Collect_THPReadFails(t *testing.T) {
+	const thp = "/sys/kernel/mm/transparent_hugepage/enabled"
+	for name, tc := range map[string]struct {
+		err        error
+		unverified bool
+	}{
+		"permission": {&fs.PathError{Op: "open", Path: thp, Err: fs.ErrPermission}, true},
+		"io-error":   {&fs.PathError{Op: "read", Path: thp, Err: syscall.EIO}, true},
+		"replay-gap": {fmt.Errorf("%w: ReadFile %s", source.ErrNotRecorded, thp), true},
+		"absent":     {&fs.PathError{Op: "open", Path: thp, Err: fs.ErrNotExist}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := source.NewBundle()
+			b.PutFile("/proc/meminfo", []byte(meminfoNoHugePages))
+			prev := SetSource(thpFailSource{Source: source.NewReplay(b), err: tc.err})
+			t.Cleanup(func() { SetSource(prev) })
+			raw, err := NewHugePagesCollector().Collect(context.Background())
+			if err != nil {
+				t.Fatalf("Collect error: %v", err)
+			}
+			info := raw.(*models.HugePagesInfo) //nolint:errcheck // type asserted in sibling test
+			if got := info.StatusReason != ""; got != tc.unverified {
+				t.Fatalf("StatusReason = %q, want unverified=%v", info.StatusReason, tc.unverified)
+			}
+			if tc.unverified && !strings.Contains(info.StatusReason, thp) {
+				t.Errorf("StatusReason %q must name %s", info.StatusReason, thp)
+			}
+			if info.THPMode != "" || info.THPEnabled {
+				t.Errorf("failed read must not set a THP mode, got %+v", info)
+			}
+			if !info.Available {
+				t.Error("meminfo parsed, Available should stay true")
+			}
+		})
+	}
 }

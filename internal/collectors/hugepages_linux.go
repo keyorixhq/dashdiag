@@ -4,11 +4,14 @@ package collectors
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/keyorixhq/dashdiag/internal/models"
+	"github.com/keyorixhq/dashdiag/internal/source"
 )
 
 // HugePagesCollector reads huge page config from /proc/meminfo and THP sysfs.
@@ -42,9 +45,19 @@ func (c *HugePagesCollector) Collect(_ context.Context) (interface{}, error) {
 		} else if strings.Contains(thpStr, "[madvise]") {
 			info.THPEnabled = true
 			info.THPMode = "madvise"
-		} else {
+		} else if strings.Contains(thpStr, "[never]") {
 			info.THPMode = "never"
+		} else {
+			// The file read but names no active mode (empty, truncated or
+			// garbled). Reporting "never" here would make a host with THP on
+			// look healthy, so say the THP setting was not verified.
+			info.StatusReason = "THP mode in /sys/kernel/mm/transparent_hugepage/enabled unparseable — THP status not verified"
 		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		// Absent means a kernel built without THP: nothing to report. Any other
+		// failure (permission, I/O error, replay gap) leaves the THP mode
+		// unknown, and saying nothing would let a THP-always host read OK.
+		info.StatusReason = "/sys/kernel/mm/transparent_hugepage/enabled could not be read (" + readErrClass(err) + ") — THP status not verified"
 	}
 
 	return &info, nil
@@ -96,4 +109,19 @@ func parseHugePagesMeminfo(content string) models.HugePagesInfo {
 		info.ReservedGB = float64(info.Configured) * float64(info.PageSizeKB) / (1024 * 1024)
 	}
 	return info
+}
+
+// readErrClass names why a read failed, in words a report line can carry without
+// repeating the raw error text.
+func readErrClass(err error) string {
+	switch {
+	case errors.Is(err, fs.ErrPermission):
+		return "permission denied"
+	case errors.Is(err, source.ErrNotRecorded):
+		return "not recorded in the replay bundle"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timed out"
+	default:
+		return "read error"
+	}
 }
