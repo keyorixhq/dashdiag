@@ -1,8 +1,10 @@
 {
-  "Auth": "OK",
+  "Auth": "INFO",
   "CPU Load": "OK",
+  "CgroupMemory": "INFO",
   "Clock": "CRIT",
-  "Disk": "OK",
+  "DBus": "INFO",
+  "Disk": "INFO",
   "Entropy": "OK",
   "FDLimits": "OK",
   "Firewall": "INFO",
@@ -10,7 +12,7 @@
   "HugePages": "INFO",
   "IO": "OK",
   "KernelSec": "INFO",
-  "Logs": "OK",
+  "Logs": "INFO",
   "Memory": "OK",
   "Network": "CRIT",
   "OOM": "INFO",
@@ -20,6 +22,7 @@
   "Sessions": "OK",
   "Swap": "OK",
   "Sysctl": "OK",
+  "Systemd": "INFO",
   "VLAN": "ERROR",
   "VMware": "WARN"
 }
