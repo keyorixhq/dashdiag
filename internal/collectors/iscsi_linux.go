@@ -40,6 +40,8 @@ func (c *ISCSICollector) Collect(ctx context.Context) (interface{}, error) {
 		}
 		// open-iscsi ships by default on Ubuntu/Debian with zero targets logged in,
 		// so an empty initiator is "absent" (matches the VLAN gate), not a phantom OK.
+		// The failed command was understood (no session dirs), so it is not a failed input.
+		source.Resolved(source.CmdInput("iscsiadm", []string{"-m", "session", "-P", "1"}))
 		return nil, nil
 	}
 

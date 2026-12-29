@@ -159,3 +159,47 @@ func TestNoRunNoRecord(t *testing.T) {
 	t.Parallel()
 	_, _ = newFailWatch().ReadFile("/denied") // outside any run: must not panic or leak
 }
+
+func TestWatchRecordsACommandThatFailedWithoutAnswer(t *testing.T) {
+	for name, tc := range map[string]struct {
+		res  Result
+		want Class // "" = nothing recorded
+	}{
+		"failed, only stderr":     {Result{ExitCode: 1, Stderr: []byte("Input/output error\n")}, ClassExec},
+		"failed, not permitted":   {Result{ExitCode: 1, Stderr: []byte("dmesg: read kernel buffer failed: Operation not permitted\n")}, ClassPermission},
+		"failed, denied":          {Result{ExitCode: 1, Stderr: []byte("/etc/ssh/sshd_config.d/x.conf: Permission denied\n")}, ClassPermission},
+		"no match, silent":        {Result{ExitCode: 1}, ""},
+		"non-zero with an answer": {Result{ExitCode: 3, Stdout: []byte("inactive\n")}, ""},
+		"ok":                      {Result{Stdout: []byte("x\n")}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := Watch{Inner: runResult{tc.res}}
+			run := Begin()
+			res, err := w.Run(context.Background(), "tool", "-a")
+			got := run.End()
+			if err != nil || res.ExitCode != tc.res.ExitCode {
+				t.Fatalf("Watch must pass the result through unchanged, got %+v, %v", res, err)
+			}
+			want := []Failure{{Input: "cmd tool -a", Class: tc.want}}
+			if tc.want == "" {
+				want = nil
+			}
+			if fmt.Sprint(got) != fmt.Sprint(want) {
+				t.Fatalf("recorded %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+type runResult struct{ res Result }
+
+func (r runResult) ReadFile(string) ([]byte, error)   { return nil, nil }
+func (r runResult) Glob(string) ([]string, error)     { return nil, nil }
+func (r runResult) ReadDir(string) ([]string, error)  { return nil, nil }
+func (r runResult) Readlink(string) (string, error)   { return "", nil }
+func (r runResult) Stat(string) (FileMeta, error)     { return FileMeta{}, nil }
+func (r runResult) Statfs(string) (StatfsInfo, error) { return StatfsInfo{}, nil }
+func (r runResult) Cached(string, func() ([]byte, error)) ([]byte, error) {
+	return nil, nil
+}
+func (r runResult) Run(context.Context, string, ...string) (Result, error) { return r.res, nil }

@@ -230,8 +230,31 @@ func (w Watch) Cached(key string, produce func() ([]byte, error)) ([]byte, error
 
 func (w Watch) Run(ctx context.Context, name string, args ...string) (Result, error) {
 	res, err := w.Inner.Run(ctx, name, args...)
-	note(CmdInput(name, args), err)
+	noted := err
+	if err == nil && CommandFailed(res) {
+		noted = errCommandFailed
+		if deniedMessage(res.Stderr) {
+			noted = fs.ErrPermission // dmesg, sshd -T and friends as a non-root user
+		}
+	}
+	note(CmdInput(name, args), noted)
 	return res, err
+}
+
+// errCommandFailed is noted (never returned) for a command that ran and failed.
+var errCommandFailed = &exec.Error{Name: "command", Err: errors.New("exited non-zero with only an error message")}
+
+// CommandFailed reports whether a command that ran gave no answer: a non-zero
+// exit, nothing on stdout and an error message on stderr. Any other non-zero
+// exit is data (grep found nothing, systemctl is-active printed "inactive").
+func CommandFailed(res Result) bool {
+	return res.ExitCode != 0 && len(bytes.TrimSpace(res.Stdout)) == 0 && len(bytes.TrimSpace(res.Stderr)) > 0
+}
+
+// deniedMessage reports whether a failed command's stderr is the C library's
+// EPERM or EACCES text, so the failure is classed as permission (needs_root).
+func deniedMessage(stderr []byte) bool {
+	return bytes.Contains(stderr, []byte("Operation not permitted")) || bytes.Contains(stderr, []byte("Permission denied"))
 }
 
 // CmdInput is the Failure.Input of a command.

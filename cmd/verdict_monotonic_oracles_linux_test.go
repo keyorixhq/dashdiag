@@ -142,10 +142,8 @@ func TestMonoBoundary(t *testing.T) {
 // Quarantined, not weakened: the entry is an expected failure, and the oracle fails if the
 // gap ever stops being silent so the entry is removed. Classification: HARDENING (see the
 // DDMONO1 report); not a security finding.
-var monoDropGapQuarantine = map[string]string{
-	"cpu-temp-c":         "thermal sensor glob not recorded reads as 'no thermal data on this platform'",
-	"smart-media-errors": "smartctl -A not recorded while smartctl -H is recorded leaves the drive health at PASSED",
-}
+// Empty since DD-NOSWALLOW-1: a failed input now leaves its check Unverified.
+var monoDropGapQuarantine = map[string]string{}
 
 func monoCombinationViolations(t testing.TB, ks []monoKnob) (viol []string, cross []string) {
 	var golden []monoKnob
