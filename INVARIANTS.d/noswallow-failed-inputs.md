@@ -1,0 +1,6 @@
+# No swallowed read errors (failed inputs)
+
+- Every collector reads through `source.Watch` (`collectors.SetSource` wraps any source in one). A read or command that fails with permission denied, a timeout, an I/O error, a replay gap, or a command that exits non-zero with only an error message, is recorded on the collector's run (`runner.Result.Failed`); an absent file or tool, and an interface that refuses the operation (EINVAL, ENODEV, ENXIO, EOPNOTSUPP), is not.
+- A check with a failed input and no finding of its own (WARN, CRIT or Unverified) gets one Unverified INFO naming the input and its class (`analysis.failedInputInsights`). The reason follows the class: needs_root (non-root permission), unreadable, timeout, collector_error (failed command), not_recorded (replay gap).
+- An input may be declared tolerated only per collector and input, with a reason of at least five words (`analysis.toleratedInputs`). The list only shrinks: `TestToleratedInputsStillApply` fails a row the collector no longer records as failed.
+- Guards: `TestPlantedSwallowingCollectorIsNotVerified` (a collector on no list that swallows its read error), the DDAUDIT-2 fault matrix (`TestDDAuditUnverifiedHonesty`, every registered collector and input, each fault mode), and `cmd/ddaudit_exclusions_linux_test.go`, whose rows may only be removed.

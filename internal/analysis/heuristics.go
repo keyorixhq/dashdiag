@@ -101,6 +101,7 @@ func ApplyThresholds(results []runner.Result, thresh Thresholds, _ platform.Clou
 					nil)}
 			}
 		}
+		got = failedInputInsights(r, got)
 		insights = append(insights, got...)
 	}
 	insights = dedupeSELinuxDenials(insights)

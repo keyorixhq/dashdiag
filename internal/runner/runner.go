@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/keyorixhq/dashdiag/internal/debug"
+	"github.com/keyorixhq/dashdiag/internal/source"
 )
 
 // collectGrace is how long the runner waits, after a collector's deadline fires,
@@ -34,6 +35,12 @@ type Result struct {
 	// the bundle never recorded (source.ErrNotRecorded), so what it could not
 	// check is a recording gap, not a host finding.
 	NotRecorded bool
+	// Failed lists the inputs this run asked for and did not get (permission,
+	// timeout, I/O error, failed command, replay gap; never an absent file or
+	// tool), recorded by the source.Watch every collector reads through. A
+	// check with a failed input and no finding is not verified
+	// (analysis.ApplyThresholds), unless the input is declared tolerated.
+	Failed []source.Failure
 }
 
 // GapCount, when set (by `dsd replay`), returns how many inputs the replay source
@@ -106,8 +113,9 @@ func runOne(ctx context.Context, c Collector) Result {
 				done <- sanitizeResult(Result{Name: c.Name(), Err: fmt.Errorf("collector %s panicked: %v", c.Name(), rec)})
 			}
 		}()
+		run := source.Begin()
 		data, err := c.Collect(tctx)
-		done <- sanitizeResult(Result{Name: c.Name(), Data: data, Err: err})
+		done <- sanitizeResult(Result{Name: c.Name(), Data: data, Err: err, Failed: run.End()})
 	}()
 
 	var r Result

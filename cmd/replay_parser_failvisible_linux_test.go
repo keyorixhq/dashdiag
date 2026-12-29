@@ -165,7 +165,7 @@ func pfvRun(s pfvSeam, text string) pfvVerdict {
 			if in.Check != ck {
 				continue
 			}
-			if in.Unverified {
+			if in.Unverified && !failedInputGapNote(in) {
 				v.unk++
 			} else if sv := pfvSev(in.Level); sv > v.sev {
 				v.sev = sv
@@ -173,6 +173,13 @@ func pfvRun(s pfvSeam, text string) pfvVerdict {
 		}
 	}
 	return v
+}
+
+// failedInputGapNote is the note ApplyThresholds adds for an input the bundle
+// never recorded. The seam bundles are minimal, so such a note says the bundle
+// is incomplete, not that the parser made the noise visible: it is not counted.
+func failedInputGapNote(in models.Insight) bool {
+	return in.UnverifiedReason == models.ReasonNotRecorded && strings.Contains(in.Message, " not verified — could not read ")
 }
 
 // visibleVs: the run is visibly unparsed when it carries more "could not

@@ -44,6 +44,13 @@ golden pins those to **`KernelSec=INFO`, `Hardening=INFO`, `OOM=INFO`,
 `Firewall=INFO`** — the honest "couldn't measure" verdicts. A collector that
 regresses to OK there flips INFO→OK and fails the golden.
 
+### Inputs these bundles never recorded
+
+Both bundles were recorded by an older `dsd`. Today's collectors read inputs that
+those versions never read, so replay reports the affected checks as
+"not verified" (INFO) instead of OK. The goldens pin that INFO: a check that goes
+back to OK here has swallowed a missing input again.
+
 ### Regenerating the golden (only after an *intended* verdict change)
 
 ```bash
