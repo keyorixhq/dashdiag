@@ -118,6 +118,29 @@ the normal `go test ./...` job:
 - `errorlint` and `nilerr` are enabled in `.golangci.yml`; every `nilerr`
   site carries a `nolint:nilerr` with the reason the failure is carried elsewhere.
 
+### DD-NOSWALLOW-1: the named-and-forgotten form, closed by construction
+
+The guards above catch an error that is discarded (`x, _ :=`). They do not catch an
+error that is named and then forgotten: `if b, err := read(p); err == nil { ... }`
+with no `else`. The HugePages THP read was such a case: the file existed, the read
+failed, and the check read OK. A static guard for this form would flag every
+optional read that is meant to be optional, so it is not extended; the guarantee is
+made at run time instead:
+
+- Every read and command goes through `source.Watch`, which records each failed
+  input (permission, timeout, I/O error, failed command, replay gap; not an absent
+  file or tool) on the collector run that asked for it, including reads made on
+  goroutines the collector started (`runner.Result.Failed`).
+- `analysis.ApplyThresholds` gives a check with a failed input and no finding one
+  Unverified INFO that names the input. A collector does not need a sentinel field
+  for this, and a new collector gets it without registering anywhere.
+- An input a collector can do without is declared in `analysis.toleratedInputs`
+  (collector, input, class, reason). The list only shrinks
+  (`TestToleratedInputsStillApply`).
+- The DDAUDIT-2 fault matrix fails every input of every registered collector, one
+  at a time, and `TestPlantedSwallowingCollectorIsNotVerified` keeps a collector
+  that swallows its read error and is on no list from reading OK.
+
 The ranked list below is kept as the historical record of what was found and how
 it was prioritised.
 
