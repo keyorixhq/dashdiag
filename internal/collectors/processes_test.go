@@ -170,6 +170,8 @@ func FuzzParseProcStat(f *testing.F) {
 		parseProcStat(data) //nolint:errcheck
 		parseStatRSSPages(data)
 		parseStatusRssAnon(data)
-		considerLargest(nil, 1, "x", data)
+		considerTop(nil, 1, "x", data)
+		parseUptimeSec(data)
+		parseBootID(data)
 	})
 }

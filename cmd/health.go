@@ -193,6 +193,9 @@ func runHealth(cmd *cobra.Command, _ []string) error { //nolint:funlen // Cobra 
 		IncludeCVE:      cveFlag,
 	}
 	results, insights, snap, elapsed := runHealthOnce(ctx, ctrCtx, cloudEnv, profile, mode, opts, policy)
+	// Before this run's baseline replaces the previous one (see
+	// processGrowthInsights for why the snapshot itself is left as is).
+	insights = append(insights, processGrowthInsights(results, snap)...)
 
 	weeklyFlag, _ := cmd.Flags().GetBool("weekly")
 	sdFlag, _ := cmd.Flags().GetBool("since-deploy")
