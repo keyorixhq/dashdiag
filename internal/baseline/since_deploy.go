@@ -358,6 +358,14 @@ func newestProcStartFrom(glob string, boot time.Time, maxAge time.Duration) (tim
 	return newest, newestName, nil
 }
 
+// ParseProcStart is parseProcStart for other packages: the process scan reads
+// each tracked process's start time with it, so `dsd health` and `dsd diff
+// --since-deploy` agree on what field 22 means. With boot = time.Unix(0, 0) the
+// result's Unix() is whole seconds after boot.
+func ParseProcStart(r io.Reader, boot time.Time) (time.Time, string, bool) {
+	return parseProcStart(r, boot)
+}
+
 // parseProcStart parses a single /proc/<pid>/stat record, returning the process
 // name and its start time (field 22, in clock ticks, offset from boot). ok is
 // false if the record is malformed.
