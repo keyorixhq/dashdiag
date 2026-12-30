@@ -1,0 +1,28 @@
+# gitleaks findings that are not credentials, pinned by fingerprint (commit:file:rule:line).
+# Added with the shared credential rules of .gitleaks.toml: historical findings on main,
+# each checked by value, none in use as a credential.
+
+# Local workspace files (.scratch/) committed before that directory was ignored. They are gone from
+# the tree and stay in history, which is not rewritten. Nothing new may be added under .scratch/.
+63fbae92bb354cdda96b04d1e5ff1ac07bafb353:.scratch/mc3-REPORT.md:workspace-or-agent-file:0
+63fbae92bb354cdda96b04d1e5ff1ac07bafb353:.scratch/mc4-REPORT.md:workspace-or-agent-file:0
+63fbae92bb354cdda96b04d1e5ff1ac07bafb353:.scratch/proposals/config-size-cap.patch:workspace-or-agent-file:0
+63fbae92bb354cdda96b04d1e5ff1ac07bafb353:.scratch/proposals/verify/config/config.go:workspace-or-agent-file:0
+63fbae92bb354cdda96b04d1e5ff1ac07bafb353:.scratch/proposals/verify/doc.go:workspace-or-agent-file:0
+63fbae92bb354cdda96b04d1e5ff1ac07bafb353:.scratch/proposals/verify/verify_test.go:workspace-or-agent-file:0
+63fbae92bb354cdda96b04d1e5ff1ac07bafb353:.scratch/upstream-drafts/F1-repro/main.go:workspace-or-agent-file:0
+63fbae92bb354cdda96b04d1e5ff1ac07bafb353:.scratch/upstream-drafts/F1-viper-yaml-quadratic.md:workspace-or-agent-file:0
+63fbae92bb354cdda96b04d1e5ff1ac07bafb353:.scratch/upstream-drafts/F3-ansi-strip-invalid-utf8.md:workspace-or-agent-file:0
+63fbae92bb354cdda96b04d1e5ff1ac07bafb353:.scratch/upstream-drafts/F3-repro/main.go:workspace-or-agent-file:0
+760a9ca48573884c272030929a2fc6370ae04840:.scratch/nfl1-REPORT.md:workspace-or-agent-file:0
+d8a58bcbf1454ea92b42ba4e9188e0b02540c10f:.scratch/lfd-REPORT.md:workspace-or-agent-file:0
+d8a58bcbf1454ea92b42ba4e9188e0b02540c10f:.scratch/lfd-modules.md:workspace-or-agent-file:0
+d8a58bcbf1454ea92b42ba4e9188e0b02540c10f:.scratch/records/gopsutil-1.md:workspace-or-agent-file:0
+d8a58bcbf1454ea92b42ba4e9188e0b02540c10f:.scratch/records/x-ansi-1.md:workspace-or-agent-file:0
+d8a58bcbf1454ea92b42ba4e9188e0b02540c10f:.scratch/records/x-ansi-2.md:workspace-or-agent-file:0
+
+# Test fixtures of the source sanitizer and a collector spec test: credential-shaped inputs that the
+# tests expect to be redacted. They exist only in these test files.
+df88bb4241bdcd2e450272509d17178dbef8d4f8:internal/source/sanitize_test.go:url-embedded-password:74
+a093906b4bf9ced6d77fbfebca9f6992a05aa9ce:internal/source/sanitize_test.go:generic-api-key:84
+2363d9b05f034a3c7ecab095a00f35c2da081921:internal/collectors/wontfix_spec_test.go:env-password-assignment:96
