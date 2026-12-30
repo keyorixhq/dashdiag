@@ -11,6 +11,306 @@ hardware/decision) · **GATED** (demand-gated, build only on pull).
 
 ---
 
+## B. ARM real-hardware validation — BLOCKED (needs aarch64 server)
+
+Software pass done (2026-06-10); Graviton2 confirmed CPU id + health clean.
+Container-unverifiable paths remain (BUGS.md ARM section, PLATFORM_COVERAGE.md):
+
+1. Thermal — /sys/class/hwmon SoC sensors
+2. DMI/SMBIOS — real system product name (`dsd inventory`)
+3. SMART on real NVMe/SAS; EDAC/ECC; IPMI/BMC
+4. cpufreq governors / per-core scaling on many-core Ampere
+5. Ampere SoC implementer id (0x41 vs 0xc0) — pin a fixture from real Altra (status 2026-12-30: pinned in cpuinfo_test.go, Neoverse-N1 Altra/Graviton2 and AmpereOne 0xc0; a capture from a real Altra is not recorded)
+
+Unblock paths: offered Ampere Altra box, Oracle always-free Ampere, or RPi
+(partial — covers thermal/cpufreq, not IPMI/EDAC). One SSH session closes the
+whole class; keep as a single validation checklist, not five tasks.
+
+---
+
+## D. Deferred architecture / features — BLOCKED on decision or demand
+
+| Item | Ref | Gate |
+|---|---|---|
+| state.Store + JSONL storage (drift / history) | Gap Spec 9, ADR-0001 | BUILT — `internal/store/` (JSONLStore + Prune + DiffChecks + ReadAll); `dsd health --persist` appends + auto-prunes to 365/host; `dsd history`; `dsd diff --last` (#840 + #842 + #843) |
+| platform.Profile | Spec 8 | BUILT (checked 2026-12-30: `internal/platform/profile.go`, used by `cmd/` and the collectors); was: Architectural, deferred |
+| `dsd capture --cve`, `--timeline` | session notes | BUILT (checked 2026-12-30: flags at `cmd/capture.go:71,73`); was: Demand |
+| containerd standalone detection | session notes | BUILT (checked 2026-12-30: `cmd/containerd.go`); was: Demand, low priority |
+| `--share`/`--push` backend (sanitization lives here, not in capture) | ADR-0002 D6, SHARE_DESIGN.md | Pilot/demand |
+
+---
+
+## E. Recurring audit plays (not tasks — repeatable sweeps)
+
+These found BUG-040–052; re-run after any collector/heuristic change:
+
+1. **False-OK sweep** — "couldn't verify" must never render as OK/green.
+   7 grep-able anti-patterns in agent memory `false-ok-bug-class`. **Now partially
+   automated:** the non-root subclass (a privileged tool degrading to a false
+   OK/CRIT unprivileged — BUG-064/066/067/070) is CI-guarded by the **non-root
+   verdict invariant** job (#527, `scripts/check-nonroot-invariant.sh`): runs
+   `dsd health` root + non-root and fails if any check escalates non-root. Still
+   re-run the manual sweep for the root-path false-OKs it can't see.
+2. **Stale-signal recency gate** — cumulative counters (NRestarts, pstore)
+   reported as current. Ask "where else?" — BUG-047/049 hid one file away.
+3. **Sibling divergence diff** — same fact, two code paths, two verdicts
+   (BUG-050 `cmd/disk.go` vs health thresholds). Diff cmd/* against analysis/.
+   **Now CI-guarded:** the deterministic **cmd↔health consistency** test
+   (#528/#530, `cmd/cmd_health_consistency_test.go`) pins every standalone
+   command's verdict (gpu/kvm/docker/net/k8s/security) to its `dsd health`
+   counterpart on the same model — it's what surfaced + fixed BUG-072 (`dsd
+   security` undercounting SSH hardening). `dsd security` now derives its verdict
+   from `checkSecurity` directly (#532), so that pair can't drift by construction.
+4. **Zero-vs-unreported ambiguity** — a numeric `0` for "attribute/sensor not
+   exposed" renders identically to a measured `0`. Distinct from the false-OK
+   sweep (#1): here the *verdict* is usually correct, but the displayed/JSON
+   value is ambiguous. Lineage: the GPU all-zero false-OK (§F, #c784f68) was the
+   verdict-breaking end of this; the cosmetic end is benign-but-misleading.
+   Observed 2026-06-16 on pve01 (row 20): the LiteOn SSD exposes no SMART attr
+   194/9, so `dsd hardware --json` shows `temp_c:0, power_on_h:0` — accurate
+   ("not reported"), verdict correct (`SMART: PASSED` is driven by the health
+   bit, not the zeros), but a consumer can't tell 0 from unsupported. **Not a bug
+   to blind-fix:** the honest representation (null / a `supported` flag / omit)
+   changes the `--json` shape, which is the **frozen 1.0 contract** — needs a
+   deliberate schema decision, not a patch. Audit scope when picked up: temp_c,
+   power_on_h, wear_pct, reallocated/pending across drives; CPU/GPU temps; any
+   sensor field that can legitimately be absent. Low priority. **2026-06-18
+   escalation:** the VMware virtual NVMe (§L) is the verdict-breaking end of this
+   class re-surfacing — when the read returns *implausible* values rather than
+   absent ones, the zeros (non-root) or the garbage (root) drive a false CRIT.
+   §E.4's "honest representation needs a schema decision" still holds for the
+   benign cosmetic case; §L is the not-benign case and is READY to fix now.
+5. **Non-systemd / musl assumptions** — collectors that shell `systemctl`/
+   `journalctl` (or assume glibc tooling) mis-verdict or crash on OpenRC/busybox/
+   musl: BUG-051 (DBus/journald phantom warnings), BUG-054 (systemctl fix-hints on
+   Alpine), BUG-071 (OOM `dmesg --time-format` rejected by busybox dmesg). **Now
+   CI-guarded:** the `alpine-musl-smoke` job (#551, `scripts/alpine-smoke.sh`) runs
+   `dsd health` in `alpine:latest` and asserts no panic / valid JSON / no non-root
+   escalation — the surface every other CI job (systemd+glibc) never touched. When
+   adding a collector that calls a systemd/glibc tool, confirm the busybox/OpenRC
+   fallback and let this job exercise it.
+
+---
+
+## N. VMware live-guest probe checklist — PARTIALLY CLOSED (live session 2026-06-26; active-limit items remain tenant-blocked)
+
+> **2026-06-26 live session** (real VCD guest `ubuntumin`, ssh andrei@5.35.120.132:2222;
+> memory `vmware-vcd-tenant-guest`):
+> - ✅ **§N.1/§N.2 settled** — collector bails to `stat_available:false` on probe failure,
+>   heuristic gates on it (logic-proven + already unit-tested); confirmed live the read
+>   works non-root. No zero-vs-unread false-negative.
+> - ✅ **At-rest detection confirmed on real hardware** — cpu/mem limit, balloon
+>   cross-checked byte-exact vs `vmware-toolbox-cmd stat`; emulated NICs; SCSI timeouts.
+> - ✅ **§L sibling found+fixed** (PR #538, `dsd hardware` thermal false-CRIT — see §L).
+> - 🆕 **NEW bug found+fixed (PR #539):** dsd false-WARNed on a NON-BINDING limit —
+>   cpu_limit auto-scaled to == capacity (2 vCPU × 2993 MHz; steal stayed 0 under load),
+>   mem_limit 2048 ≥ RAM 1919. Now INFO "non-binding" when provably ≥ capacity; WARN
+>   otherwise. §O "right reading, wrong context" class.
+> - 🔴 **§N.3 / §N.4 ACTIVE remain BLOCKED — tenant constraint, now DEFINITIVE:** the VCD
+>   "Edit Compute" role exposes NO Reservation/Limit/Shares fields, and limits **auto-scale
+>   with capacity** (added a 2nd vCPU → cpu_limit auto-went 3000→6000, stayed non-binding).
+>   So steal/balloon cannot be induced here. §N.4 feature is unit-proven (#536) + at-rest
+>   live-confirmed; active validation needs **admin vSphere or our own lab**, NOT this tenant.
+>   Don't re-attempt the add-vCPU workaround — proven dead end.
+> - 🟡 **Hot-add diagnosis** explored + SHELVED — guest-side detection ambiguous on small
+>   VMs (single NUMA node expected regardless); low-confidence, not worth building.
+> - ⬜ **§N.5 (PVSCSI readable-SMART)** not done this session (smartmontools now installed;
+>   NVMe path validated, the SATA/PVSCSI sd*-drive SMART parse still to confirm).
+
+Items identified during the 2026-06-18 VCD session that need a *live VMware guest*
+to validate and weren't closable then — either gated by tenant role (couldn't edit
+reservation/limit fields) or simply not exercised before access lapsed. Grouped
+here by shared blocker: one VMware guest (own vSphere, a pilot's env, or a
+re-provisioned tenant **with admin rights**) closes the whole class in one session.
+Most have a plausible bug at the end — they're §E.4 / silent-failure probes, not
+just coverage.
+
+1. **open-vm-tools removed → do host-limit fields read "unknown" or a misleading 0?**
+   (the sharpest one.) `mem_limit_mb`/`cpu_limit_mhz`/`balloon_mb` are read through
+   the tools stat channel. Remove open-vm-tools (`apt remove open-vm-tools`) and
+   re-run: the limit fields should go **absent/unknown**, NOT `0`. If they read `0`
+   and the VMware heuristic interprets that as "no limit set" rather than "couldn't
+   read", that's a §E.4 zero-vs-unreported false-negative — dsd would silently stop
+   reporting a real host limit the moment tools are absent. Reversible: reinstall.
+2. **Tools stopped/absent — collector-side detection on real hardware.** The
+   *heuristic* paths are unit-tested (`vmware_test.go`: ToolsInstalled:false → WARN,
+   ToolsRunning:false → WARN). Not exercised live: the *collector* readers
+   `vmwareToolsRunning()` (/proc comm scan) and `vmwareToolsInstalled()` (binary
+   probe) against a genuinely stopped/removed install. `systemctl stop vmtoolsd`,
+   re-run, confirm `tools_running:false` actually surfaces. (Low — readers are
+   simple; a fake-/proc collector test would also cover it.)
+3. **Active ballooning (`balloon_mb > 0`).** GATED 2026-06-18 — couldn't lower the
+   memory limit below allocated RAM from `user_adm`. With limit-edit rights: set
+   mem limit < allocated, drive in-guest memory demand, confirm `balloon_mb` goes
+   non-zero AND dsd attributes it to **host reclamation** (a host condition) vs
+   in-guest memory pressure. Conflating the two would be a real diagnostic bug.
+4. **Active CPU-limit throttle (`steal_pct > 0`).** GATED 2026-06-18 — the 3000 MHz
+   limit on a 1-vCPU guest is ~1 full core, never throttled under `stress-ng --cpu 1`
+   (steal stayed 0, dsd correctly OK — no false alarm). With limit-edit rights: set
+   cpu limit < 1 core, load the guest, confirm steal goes non-zero AND dsd connects
+   high steal to the known `cpu_limit_mhz` as "host-throttled" rather than reporting
+   bare high CPU and missing the *why*.
+5. **PVSCSI-attached SMART parse path.** §L validated that *implausible* NVMe SMART
+   is rejected; separately, the PVSCSI controller branch (`pvscsi_loaded` detection
+   confirmed working) has not had a drive with a *readable, plausible* SMART log
+   attached through it. Attach a disk on the Paravirtual controller with real SMART
+   and confirm the parse path is clean (not just the rejection path).
+6. **vMotion / snapshot artifacts.** If a pilot env exposes live migration: post-
+   vMotion clock skew and guest stun-time. dsd's Clock check would be the surface;
+   untested against a real migration event. Demand/opportunity-gated.
+
+Provenance: full capture set in
+`dashdiag-private/marketing/marketing-assets/vmware-vcd-20260618-data/`. The
+detection-at-rest half of items 1/3/4 is confirmed working; the active/absent half
+is what's unverified.
+
+---
+
+## Housekeeping
+
+- **Open question: the architecture's import-layering rules (the
+  "Permitted imports" table) live only in the local-only, gitignored
+  `CLAUDE.md`, not in any repo-tracked file.** No linter or test enforces
+  it either — confirmed 2026-08-16 while investigating gap D of
+  `VERIFICATION-2026-08.md` (dashdiag-private). Consequence: the table has
+  drifted from actual imports at least twice (found two stale/missing rows
+  in the same session, one of which had already silently exceeded its own
+  documented import list with no objection). A documentation-only,
+  gitignored contract can't be enforced in CI, can't be reviewed in a PR
+  (nobody sees the diff), and isn't visible on a fresh clone — which is
+  exactly why it drifted unnoticed. **Open question: should the
+  permitted-imports table (or an equivalent machine-checkable layering
+  rule) move into a repo-tracked file** (e.g. `docs/ARCHITECTURE.md`, or a
+  generated/linted config), so it can actually be enforced and reviewed?
+  Not resolved here — needs a decision, not a fix.
+- **VMware Cloud Director T1 node** — 2026-06-18: first VMware-hypervisor guest
+  (vcd-msk-3 tenant, Ubuntu 22.04, 192.168.30.10 behind Edge DNAT 5.35.120.132:2222).
+  Six controller families exercised in one run via hot-added 1 GB disks:
+  Paravirtual (PVSCSI), LSI Parallel (boot), LSI SAS, SATA, IDE, NVMe. Findings →
+  §L (NVMe false-CRIT, the headline) + Systemd timeout entry; passing results:
+  PVSCSI detection, empty-disk handling, and **root/non-root privilege-degradation
+  honesty** (Hardening/KernelSec/Logs all degrade with explicit reason strings,
+  no silent green). Add row to PLATFORM_COVERAGE.md (VCD/vSphere axis, NVMe-garbage
+  path documented). VM left powered off in VCD to stop the PAYG meter; disks/config
+  persist for revisit (PVSCSI-SMART parser re-test if §L fix needs a live target).
+- **VMware coverage boundary — host-limit *active* paths GATED by tenant role.**
+  The `user_adm` role on the vcd-msk-3 tenant exposes allocated memory/CPU but
+  **not** the reservation/limit fields, so the limits can't be lowered below what
+  the guest can reach, and a shared tenant gives no control over host memory/CPU
+  pressure. Net: the *active* host-throttle conditions are not inducible here.
+  - **Confirmed working (at-rest + no-throttle):** dsd correctly *detects* the
+    limits exist (`cpu_limit_mhz:3000`, `mem_limit_mb:2048`, `balloon_loaded:true`,
+    `balloon_mb:0`) and correctly does **not** false-alarm when they aren't being
+    hit — under `stress-ng --cpu 1` the 3000 MHz limit on a 1-vCPU guest was never
+    reached, `steal_pct` stayed 0, CPU check stayed OK. No false throttle alarm.
+  - **GATED (needs limit-edit rights or a host you control):** active ballooning
+    (`balloon_mb>0` → does dsd WARN and attribute it to *host reclamation* vs
+    in-guest pressure?) and active CPU throttle (limit < 1 core → `steal_pct>0` →
+    does dsd connect high steal to the known cpu_limit as "host-throttled"?). These
+    are the §L-class "behave under the real condition" tests; the detection-at-rest
+    half passes, the active half is unverified. Re-test on pve01 (own limits) or in
+    a pilot's own vSphere where reservation/limit editing is available.
+- **Methodology — root/non-root pair is now a standing check.** The 2026-06-18
+  diff proved its worth: the NVMe false-CRIT (§L) was *invisible* in a non-root
+  run (hidden behind "can't read") and only exposed under root. Every privileged
+  collector gets a root + non-root run; non-root must degrade to an explicit
+  "couldn't measure", never to OK. Fold into CLAUDE.md test matrix alongside the
+  locale-safety and amd64-guest-on-ARM rules.
+- **pve01 hardware-collector T1** — ✅ done 2026-06-16: HP ProDesk 600 G2 SFF
+  (i7-6700 Skylake), PLATFORM_COVERAGE row 20. Fresh current-`main` dsd deployed
+  and validated (hardware-smoke 6 pass / 1 skip). Confirmed the real **WD 1.8TB
+  rotational HDD** SMART reads correctly on current code (temp 51°C, 36563h, attrs
+  9/194) and types as HDD; SSD/HDD discrimination verified in `dsd disk`; verdicts
+  sound. No defects found — the SSD temp=0/power-on=0 is accurate "not reported"
+  (drive exposes no such attrs), logged as cosmetic under §E.4. No ECC/EDAC or
+  IPMI (consumer SFF), so §B/server-grade gaps remain open.
+- ~~BUGS.md: "Summary — Bugs by Category" + "Testbed Coverage" blocks are
+  duplicated with diverging counts (13 vs 14) — delete the older pair.~~ ✅ DONE
+  (2026-07-04) — removed the stale 13-bug pair, kept the current 14-bug one.
+
+---
+
+## S. Tenant-health command (`dsd guest`) — ✅ SHIPPED (container/VM auto-detect); v2 + cloud fold-in deferred
+
+`dsd guest` (#559) unifies the per-platform guest commands into one auto-detecting
+**tenant** command: container (Docker/Podman/LXC/k8s) → VM (VMware #555 / KVM #557) →
+bare metal. Resolves the **innermost** layer first (a container on a VM reports as the
+container, noting the VM beneath when DMI is visible — masked in hardened/OrbStack
+containers, degrades honestly). Two-block guest-vs-host framing; verdict shares the
+`dsd health` heuristic (cmd↔health guards added, §E). `dsd vmware`/`dsd kvm-guest` are
+now `Hidden` specializations (out of `--help`, still functional; Cobra suggests
+`guest`). Container view flags the "why is my container slow/dying" signals — cgroup
+CPU-throttle (`nr_throttled/nr_periods`) + OOM-kills (`memory.events`). Live-validated:
+a throttled Docker container (throttle 100% correctly flagged), real Proxmox VM 101
+(healthy), bare-metal Mac. Pairing rule: `dsd kvm` = you run the hypervisor; `dsd guest`
+= you're inside one.
+
+**Open / deferred:**
+- **v2 — multi-layer descent** (deferred, agreed): a container *on* a VM — attribute the
+  constraint to the right owner (your cgroup quota vs the VM being CPU-starved by the
+  hypervisor; container → VM → hypervisor → hardware, each layer's owner labelled). Same
+  engine as the layered health view below. Demand/usability-driven.
+- **Cloud guests fold-in**: extend `dsd guest` to AWS/Azure/GCP (collectors already
+  exist — they fold into `dsd health` only today). Demand-gated (§C).
+- **CRX / vSphere Pods (vSphere with Tanzu)** — DEMAND-GATED, build only if a customer
+  runs it. CRX is VMware's live Photon-based micro-VM runtime for vSphere Pods (one
+  container per paravirtual micro-VM). `dsd guest` likely already gives partial coverage
+  (a vSphere Pod = container cgroups inside a VMware-DMI paravirtual VM, both of which it
+  detects) — **validate on a real vSphere-Pod env before building anything bespoke**.
+  Project Bonneville + Photon Platform explicitly OUT (EOL/discontinued, ~zero install
+  base). The current VCD-tenant pilot is traditional IaaS, NOT Tanzu — so this is not its
+  stack.
+- **`dsd health --layered`** (#556, ✅ MERGED 2026-06-28 as the opt-in `--layered`
+  flag): groups the flat health report into Hardware / Platform / OS layers led by a
+  severity tally; KVMGuest/VMware/KVM-host/PVE/clouds sit in the Platform layer.
+  Boundaries retuned so every health-registered collector maps to a layer (closed a gap
+  where DBus + others fell into "Other"); CI-guarded. Non-breaking, `--json` untouched.
+  Possible future follow-up (no demand yet): make it the default (`--flat` to opt out).
+- **`dsd pve` node/guests/cluster tiering**: the Proxmox node-**operator** view (vs the
+  guest/tenant view above) — "this node / your guests / cluster" tiers. NOT vmware's
+  you-vs-provider split (a PVE node IS the provider). Proxmox = VMware-refugee market;
+  deprioritized vs the VMware pilot.
+- **#503 — GPU APU verification**: needs the user's AMD laptop (no cloud substitute) —
+  the last unverified check from the v1.10.0 regression pass.
+
+---
+
+## Closed sections (index, reconciled 2026-12-30)
+
+Every section below was checked against merged PRs / code on main. The full text of each stays below this index unchanged.
+
+- ZC. k8s OS-layer kubelet/containerd detection k3s-only: #684 (BUG-096) + #686 merged.
+- ZB. k0s validation + dsd blind to k0s clusters: #682 (BUG-095) merged.
+- ZA. kubeadm validation + `sudo dsd` can't reach the API: #680 (BUG-094) merged.
+- Z. RKE2 "beyond k3s" validation + `EtcdIsVoter` false-CRIT: #667 + #679 (BUG-093) merged.
+- Y. Host service collectors detect containerized processes: #677 (BUG-092) merged.
+- X. NixOS full validation + `/nix/store` ro-bind false-WARN: #673 + #675 merged.
+- R. Oracle Linux real-VMware validation + RHEL-family deep checks: #649-#653, #655 merged.
+- A. Fix-hint platform correctness: #218, #611, #644, #646, #647 merged.
+- C. Cloud-depth collectors: status was stale: AWS #443/#453, Azure #444/#450/#454, GCP #452 all merged; open live-validation debt is in BACKLOG.md.
+- F. GPU sensor-read false-OK: #383 merged.
+- G. Debian/Ubuntu OVAL version-awareness: status BLOCKED was wrong: #816 merged 2026-07-15, CompareDpkg wired into the OVAL scan (internal/cvedata/oval_debian.go:454).
+- H. `dsd replay` not fully hermetic: #339-#349 merged.
+- H (history). `dsd replay` not fully hermetic: #339, #349, #351, #586, #595, #599, #601 merged.
+- I. `checks[]` array has no stable ordering: #348 merged.
+- Locale safety: validated 2026-06-16, no open work; #82 merged.
+- J. SMART wear%: 231/233 guard present at internal/collectors/hardware_linux.go:237-241.
+- K. Disk false-CRIT on read-only image filesystems: #382 merged.
+- L. NVMe SMART implausible-value → false end-of-life CRIT (VMware virtual NVMe): #392 + #538 merged.
+- Systemd failed-unit listing: #363 + #698 merged.
+- M. D-Bus false-CRIT: #393 merged.
+- O. "Correct reading, wrong context" false-CRITs on Proxmox hosts: #428 merged; BUG-099 in BUGS.md.
+- P. K8s-on-VMware vertical: #271 + #421 merged.
+- Q. SATA/SAS SMART implausible-value → false drive-failure CRIT: #435 merged.
+- R. GPU thermal implausible-value → false "thermal throttling" CRIT: #383 + #436 merged.
+- S. Package security-scan starves on a cold cache → false-negative: #469, #476, #477 merged.
+- T. RHEL 10 subscription undetected + RHUI false-alarm: #479 merged.
+- U. zypper security scan false-negatives under the global zypp lock: #480, #481, #655 merged.
+- W. Storage-HA collector audit 2026-06-28: #598, #600, #602, #603, #604, #606, #612 merged.
+- V. Audit + fleet sweep 2026-06-28: #555-#583 (12 PRs) merged.
+
+---
+
 ## ZC. k8s OS-layer kubelet/containerd detection k3s-only — ✅ DONE (2026-07-01)
 
 Beyond-k3s OS-layer hardening pass (`dsd k8s --deep`) on the running rigs. Found + fixed
@@ -175,30 +475,13 @@ BUGS.md BUG-083.
 only reasoned-about via Devuan's runit-package-on-sysvinit *trap* (runit pkg present
 but sysvinit is PID1); Void is the first guest where **runit is actually PID1**. Did a
 full scratch install (live ISO → scripted `xbps` chroot) onto **pve01 VM 105
-`void-test`** (192.168.10.46) and ran the two-pass (root + non-root): **CLEAN, no
+`void-test`** (lab VM) and ran the two-pass (root + non-root): **CLEAN, no
 false-OK**. Remedy hints correctly emit `sv status chronyd` / `sv restart sshd` (runit),
 no leaked systemd. root vs non-root differ only on Firewall (WARN→INFO) and OOM
 (OK→INFO) — both degrade honestly toward INFO. Hermetic capture replays faithfully at
 `~/proj/dashdiag-captures/void-runit-20260630.tar.gz`. Rig is now in the CLAUDE.md test
 matrix; memory `void-linux-validation-vm`. No code change — the #644/#646 init work
 already handled runit; this closes the "runit-as-PID1 never tested on real Void" gap.
-
----
-
-## B. ARM real-hardware validation — BLOCKED (needs aarch64 server)
-
-Software pass done (2026-06-10); Graviton2 confirmed CPU id + health clean.
-Container-unverifiable paths remain (BUGS.md ARM section, PLATFORM_COVERAGE.md):
-
-1. Thermal — /sys/class/hwmon SoC sensors
-2. DMI/SMBIOS — real system product name (`dsd inventory`)
-3. SMART on real NVMe/SAS; EDAC/ECC; IPMI/BMC
-4. cpufreq governors / per-core scaling on many-core Ampere
-5. Ampere SoC implementer id (0x41 vs 0xc0) — pin a fixture from real Altra
-
-Unblock paths: offered Ampere Altra box, Oracle always-free Ampere, or RPi
-(partial — covers thermal/cpufreq, not IPMI/EDAC). One SSH session closes the
-whole class; keep as a single validation checklist, not five tasks.
 
 ---
 
@@ -209,70 +492,6 @@ Fully specced in BACKLOG.md (AWS Nitro core ~5–6 checks, Azure Hyper-V core
 customer pulls a specific check, build that check only; the customer reveals
 which of the core list matters next. Basic cloud *detection* is already
 validated (AWS + Azure captures, NVMe-timeout insight).
-
----
-
-## D. Deferred architecture / features — BLOCKED on decision or demand
-
-| Item | Ref | Gate |
-|---|---|---|
-| state.Store + JSONL storage (drift / history) | Gap Spec 9, ADR-0001 | BUILT — `internal/store/` (JSONLStore + Prune + DiffChecks + ReadAll); `dsd health --persist` appends + auto-prunes to 365/host; `dsd history`; `dsd diff --last` (#840 + #842 + #843) |
-| platform.Profile | Spec 8 | Architectural, deferred |
-| `dsd capture --cve`, `--timeline` | session notes | Demand |
-| containerd standalone detection | session notes | Demand, low priority |
-| `--share`/`--push` backend (sanitization lives here, not in capture) | ADR-0002 D6, SHARE_DESIGN.md | Pilot/demand |
-
----
-
-## E. Recurring audit plays (not tasks — repeatable sweeps)
-
-These found BUG-040–052; re-run after any collector/heuristic change:
-
-1. **False-OK sweep** — "couldn't verify" must never render as OK/green.
-   7 grep-able anti-patterns in agent memory `false-ok-bug-class`. **Now partially
-   automated:** the non-root subclass (a privileged tool degrading to a false
-   OK/CRIT unprivileged — BUG-064/066/067/070) is CI-guarded by the **non-root
-   verdict invariant** job (#527, `scripts/check-nonroot-invariant.sh`): runs
-   `dsd health` root + non-root and fails if any check escalates non-root. Still
-   re-run the manual sweep for the root-path false-OKs it can't see.
-2. **Stale-signal recency gate** — cumulative counters (NRestarts, pstore)
-   reported as current. Ask "where else?" — BUG-047/049 hid one file away.
-3. **Sibling divergence diff** — same fact, two code paths, two verdicts
-   (BUG-050 `cmd/disk.go` vs health thresholds). Diff cmd/* against analysis/.
-   **Now CI-guarded:** the deterministic **cmd↔health consistency** test
-   (#528/#530, `cmd/cmd_health_consistency_test.go`) pins every standalone
-   command's verdict (gpu/kvm/docker/net/k8s/security) to its `dsd health`
-   counterpart on the same model — it's what surfaced + fixed BUG-072 (`dsd
-   security` undercounting SSH hardening). `dsd security` now derives its verdict
-   from `checkSecurity` directly (#532), so that pair can't drift by construction.
-4. **Zero-vs-unreported ambiguity** — a numeric `0` for "attribute/sensor not
-   exposed" renders identically to a measured `0`. Distinct from the false-OK
-   sweep (#1): here the *verdict* is usually correct, but the displayed/JSON
-   value is ambiguous. Lineage: the GPU all-zero false-OK (§F, #c784f68) was the
-   verdict-breaking end of this; the cosmetic end is benign-but-misleading.
-   Observed 2026-06-16 on pve01 (row 20): the LiteOn SSD exposes no SMART attr
-   194/9, so `dsd hardware --json` shows `temp_c:0, power_on_h:0` — accurate
-   ("not reported"), verdict correct (`SMART: PASSED` is driven by the health
-   bit, not the zeros), but a consumer can't tell 0 from unsupported. **Not a bug
-   to blind-fix:** the honest representation (null / a `supported` flag / omit)
-   changes the `--json` shape, which is the **frozen 1.0 contract** — needs a
-   deliberate schema decision, not a patch. Audit scope when picked up: temp_c,
-   power_on_h, wear_pct, reallocated/pending across drives; CPU/GPU temps; any
-   sensor field that can legitimately be absent. Low priority. **2026-06-18
-   escalation:** the VMware virtual NVMe (§L) is the verdict-breaking end of this
-   class re-surfacing — when the read returns *implausible* values rather than
-   absent ones, the zeros (non-root) or the garbage (root) drive a false CRIT.
-   §E.4's "honest representation needs a schema decision" still holds for the
-   benign cosmetic case; §L is the not-benign case and is READY to fix now.
-5. **Non-systemd / musl assumptions** — collectors that shell `systemctl`/
-   `journalctl` (or assume glibc tooling) mis-verdict or crash on OpenRC/busybox/
-   musl: BUG-051 (DBus/journald phantom warnings), BUG-054 (systemctl fix-hints on
-   Alpine), BUG-071 (OOM `dmesg --time-format` rejected by busybox dmesg). **Now
-   CI-guarded:** the `alpine-musl-smoke` job (#551, `scripts/alpine-smoke.sh`) runs
-   `dsd health` in `alpine:latest` and asserts no panic / valid JSON / no non-root
-   escalation — the surface every other CI job (systemd+glibc) never touched. When
-   adding a collector that calls a systemd/glibc tool, confirm the busybox/OpenRC
-   fallback and let this job exercise it.
 
 ---
 
@@ -741,80 +960,6 @@ active→clean.
 
 ---
 
-## N. VMware live-guest probe checklist — PARTIALLY CLOSED (live session 2026-06-26; active-limit items remain tenant-blocked)
-
-> **2026-06-26 live session** (real VCD guest `ubuntumin`, ssh andrei@5.35.120.132:2222;
-> memory `vmware-vcd-tenant-guest`):
-> - ✅ **§N.1/§N.2 settled** — collector bails to `stat_available:false` on probe failure,
->   heuristic gates on it (logic-proven + already unit-tested); confirmed live the read
->   works non-root. No zero-vs-unread false-negative.
-> - ✅ **At-rest detection confirmed on real hardware** — cpu/mem limit, balloon
->   cross-checked byte-exact vs `vmware-toolbox-cmd stat`; emulated NICs; SCSI timeouts.
-> - ✅ **§L sibling found+fixed** (PR #538, `dsd hardware` thermal false-CRIT — see §L).
-> - 🆕 **NEW bug found+fixed (PR #539):** dsd false-WARNed on a NON-BINDING limit —
->   cpu_limit auto-scaled to == capacity (2 vCPU × 2993 MHz; steal stayed 0 under load),
->   mem_limit 2048 ≥ RAM 1919. Now INFO "non-binding" when provably ≥ capacity; WARN
->   otherwise. §O "right reading, wrong context" class.
-> - 🔴 **§N.3 / §N.4 ACTIVE remain BLOCKED — tenant constraint, now DEFINITIVE:** the VCD
->   "Edit Compute" role exposes NO Reservation/Limit/Shares fields, and limits **auto-scale
->   with capacity** (added a 2nd vCPU → cpu_limit auto-went 3000→6000, stayed non-binding).
->   So steal/balloon cannot be induced here. §N.4 feature is unit-proven (#536) + at-rest
->   live-confirmed; active validation needs **admin vSphere or our own lab**, NOT this tenant.
->   Don't re-attempt the add-vCPU workaround — proven dead end.
-> - 🟡 **Hot-add diagnosis** explored + SHELVED — guest-side detection ambiguous on small
->   VMs (single NUMA node expected regardless); low-confidence, not worth building.
-> - ⬜ **§N.5 (PVSCSI readable-SMART)** not done this session (smartmontools now installed;
->   NVMe path validated, the SATA/PVSCSI sd*-drive SMART parse still to confirm).
-
-Items identified during the 2026-06-18 VCD session that need a *live VMware guest*
-to validate and weren't closable then — either gated by tenant role (couldn't edit
-reservation/limit fields) or simply not exercised before access lapsed. Grouped
-here by shared blocker: one VMware guest (own vSphere, a pilot's env, or a
-re-provisioned tenant **with admin rights**) closes the whole class in one session.
-Most have a plausible bug at the end — they're §E.4 / silent-failure probes, not
-just coverage.
-
-1. **open-vm-tools removed → do host-limit fields read "unknown" or a misleading 0?**
-   (the sharpest one.) `mem_limit_mb`/`cpu_limit_mhz`/`balloon_mb` are read through
-   the tools stat channel. Remove open-vm-tools (`apt remove open-vm-tools`) and
-   re-run: the limit fields should go **absent/unknown**, NOT `0`. If they read `0`
-   and the VMware heuristic interprets that as "no limit set" rather than "couldn't
-   read", that's a §E.4 zero-vs-unreported false-negative — dsd would silently stop
-   reporting a real host limit the moment tools are absent. Reversible: reinstall.
-2. **Tools stopped/absent — collector-side detection on real hardware.** The
-   *heuristic* paths are unit-tested (`vmware_test.go`: ToolsInstalled:false → WARN,
-   ToolsRunning:false → WARN). Not exercised live: the *collector* readers
-   `vmwareToolsRunning()` (/proc comm scan) and `vmwareToolsInstalled()` (binary
-   probe) against a genuinely stopped/removed install. `systemctl stop vmtoolsd`,
-   re-run, confirm `tools_running:false` actually surfaces. (Low — readers are
-   simple; a fake-/proc collector test would also cover it.)
-3. **Active ballooning (`balloon_mb > 0`).** GATED 2026-06-18 — couldn't lower the
-   memory limit below allocated RAM from `user_adm`. With limit-edit rights: set
-   mem limit < allocated, drive in-guest memory demand, confirm `balloon_mb` goes
-   non-zero AND dsd attributes it to **host reclamation** (a host condition) vs
-   in-guest memory pressure. Conflating the two would be a real diagnostic bug.
-4. **Active CPU-limit throttle (`steal_pct > 0`).** GATED 2026-06-18 — the 3000 MHz
-   limit on a 1-vCPU guest is ~1 full core, never throttled under `stress-ng --cpu 1`
-   (steal stayed 0, dsd correctly OK — no false alarm). With limit-edit rights: set
-   cpu limit < 1 core, load the guest, confirm steal goes non-zero AND dsd connects
-   high steal to the known `cpu_limit_mhz` as "host-throttled" rather than reporting
-   bare high CPU and missing the *why*.
-5. **PVSCSI-attached SMART parse path.** §L validated that *implausible* NVMe SMART
-   is rejected; separately, the PVSCSI controller branch (`pvscsi_loaded` detection
-   confirmed working) has not had a drive with a *readable, plausible* SMART log
-   attached through it. Attach a disk on the Paravirtual controller with real SMART
-   and confirm the parse path is clean (not just the rejection path).
-6. **vMotion / snapshot artifacts.** If a pilot env exposes live migration: post-
-   vMotion clock skew and guest stun-time. dsd's Clock check would be the surface;
-   untested against a real migration event. Demand/opportunity-gated.
-
-Provenance: full capture set in
-`dashdiag-private/marketing/marketing-assets/vmware-vcd-20260618-data/`. The
-detection-at-rest half of items 1/3/4 is confirmed working; the active/absent half
-is what's unverified.
-
----
-
 ## O. "Correct reading, wrong context" false-CRITs on Proxmox hosts — ✅ DONE (4 fixed, fix/proxmox-context-falsecrits-O; O.4 BUG-099, 2026-07-10)
 
 A coherent new bug *class*, distinct from §L/§M. There the bug was a failed or
@@ -1166,110 +1311,3 @@ tdnf, #567/#570/#577/#581 boot/storage guards, the root-vs-non-root invariant.
   in a container (prior-boot kernel forensics don't apply). Live-validated.
 
 ---
-
-## Housekeeping
-
-- **Open question: the architecture's import-layering rules (the
-  "Permitted imports" table) live only in the local-only, gitignored
-  `CLAUDE.md`, not in any repo-tracked file.** No linter or test enforces
-  it either — confirmed 2026-08-16 while investigating gap D of
-  `VERIFICATION-2026-08.md` (dashdiag-private). Consequence: the table has
-  drifted from actual imports at least twice (found two stale/missing rows
-  in the same session, one of which had already silently exceeded its own
-  documented import list with no objection). A documentation-only,
-  gitignored contract can't be enforced in CI, can't be reviewed in a PR
-  (nobody sees the diff), and isn't visible on a fresh clone — which is
-  exactly why it drifted unnoticed. **Open question: should the
-  permitted-imports table (or an equivalent machine-checkable layering
-  rule) move into a repo-tracked file** (e.g. `docs/ARCHITECTURE.md`, or a
-  generated/linted config), so it can actually be enforced and reviewed?
-  Not resolved here — needs a decision, not a fix.
-- **VMware Cloud Director T1 node** — 2026-06-18: first VMware-hypervisor guest
-  (vcd-msk-3 tenant, Ubuntu 22.04, 192.168.30.10 behind Edge DNAT 5.35.120.132:2222).
-  Six controller families exercised in one run via hot-added 1 GB disks:
-  Paravirtual (PVSCSI), LSI Parallel (boot), LSI SAS, SATA, IDE, NVMe. Findings →
-  §L (NVMe false-CRIT, the headline) + Systemd timeout entry; passing results:
-  PVSCSI detection, empty-disk handling, and **root/non-root privilege-degradation
-  honesty** (Hardening/KernelSec/Logs all degrade with explicit reason strings,
-  no silent green). Add row to PLATFORM_COVERAGE.md (VCD/vSphere axis, NVMe-garbage
-  path documented). VM left powered off in VCD to stop the PAYG meter; disks/config
-  persist for revisit (PVSCSI-SMART parser re-test if §L fix needs a live target).
-- **VMware coverage boundary — host-limit *active* paths GATED by tenant role.**
-  The `user_adm` role on the vcd-msk-3 tenant exposes allocated memory/CPU but
-  **not** the reservation/limit fields, so the limits can't be lowered below what
-  the guest can reach, and a shared tenant gives no control over host memory/CPU
-  pressure. Net: the *active* host-throttle conditions are not inducible here.
-  - **Confirmed working (at-rest + no-throttle):** dsd correctly *detects* the
-    limits exist (`cpu_limit_mhz:3000`, `mem_limit_mb:2048`, `balloon_loaded:true`,
-    `balloon_mb:0`) and correctly does **not** false-alarm when they aren't being
-    hit — under `stress-ng --cpu 1` the 3000 MHz limit on a 1-vCPU guest was never
-    reached, `steal_pct` stayed 0, CPU check stayed OK. No false throttle alarm.
-  - **GATED (needs limit-edit rights or a host you control):** active ballooning
-    (`balloon_mb>0` → does dsd WARN and attribute it to *host reclamation* vs
-    in-guest pressure?) and active CPU throttle (limit < 1 core → `steal_pct>0` →
-    does dsd connect high steal to the known cpu_limit as "host-throttled"?). These
-    are the §L-class "behave under the real condition" tests; the detection-at-rest
-    half passes, the active half is unverified. Re-test on pve01 (own limits) or in
-    a pilot's own vSphere where reservation/limit editing is available.
-- **Methodology — root/non-root pair is now a standing check.** The 2026-06-18
-  diff proved its worth: the NVMe false-CRIT (§L) was *invisible* in a non-root
-  run (hidden behind "can't read") and only exposed under root. Every privileged
-  collector gets a root + non-root run; non-root must degrade to an explicit
-  "couldn't measure", never to OK. Fold into CLAUDE.md test matrix alongside the
-  locale-safety and amd64-guest-on-ARM rules.
-- **pve01 hardware-collector T1** — ✅ done 2026-06-16: HP ProDesk 600 G2 SFF
-  (i7-6700 Skylake), PLATFORM_COVERAGE row 20. Fresh current-`main` dsd deployed
-  and validated (hardware-smoke 6 pass / 1 skip). Confirmed the real **WD 1.8TB
-  rotational HDD** SMART reads correctly on current code (temp 51°C, 36563h, attrs
-  9/194) and types as HDD; SSD/HDD discrimination verified in `dsd disk`; verdicts
-  sound. No defects found — the SSD temp=0/power-on=0 is accurate "not reported"
-  (drive exposes no such attrs), logged as cosmetic under §E.4. No ECC/EDAC or
-  IPMI (consumer SFF), so §B/server-grade gaps remain open.
-- ~~BUGS.md: "Summary — Bugs by Category" + "Testbed Coverage" blocks are
-  duplicated with diverging counts (13 vs 14) — delete the older pair.~~ ✅ DONE
-  (2026-07-04) — removed the stale 13-bug pair, kept the current 14-bug one.
-
----
-
-## S. Tenant-health command (`dsd guest`) — ✅ SHIPPED (container/VM auto-detect); v2 + cloud fold-in deferred
-
-`dsd guest` (#559) unifies the per-platform guest commands into one auto-detecting
-**tenant** command: container (Docker/Podman/LXC/k8s) → VM (VMware #555 / KVM #557) →
-bare metal. Resolves the **innermost** layer first (a container on a VM reports as the
-container, noting the VM beneath when DMI is visible — masked in hardened/OrbStack
-containers, degrades honestly). Two-block guest-vs-host framing; verdict shares the
-`dsd health` heuristic (cmd↔health guards added, §E). `dsd vmware`/`dsd kvm-guest` are
-now `Hidden` specializations (out of `--help`, still functional; Cobra suggests
-`guest`). Container view flags the "why is my container slow/dying" signals — cgroup
-CPU-throttle (`nr_throttled/nr_periods`) + OOM-kills (`memory.events`). Live-validated:
-a throttled Docker container (throttle 100% correctly flagged), real Proxmox VM 101
-(healthy), bare-metal Mac. Pairing rule: `dsd kvm` = you run the hypervisor; `dsd guest`
-= you're inside one.
-
-**Open / deferred:**
-- **v2 — multi-layer descent** (deferred, agreed): a container *on* a VM — attribute the
-  constraint to the right owner (your cgroup quota vs the VM being CPU-starved by the
-  hypervisor; container → VM → hypervisor → hardware, each layer's owner labelled). Same
-  engine as the layered health view below. Demand/usability-driven.
-- **Cloud guests fold-in**: extend `dsd guest` to AWS/Azure/GCP (collectors already
-  exist — they fold into `dsd health` only today). Demand-gated (§C).
-- **CRX / vSphere Pods (vSphere with Tanzu)** — DEMAND-GATED, build only if a customer
-  runs it. CRX is VMware's live Photon-based micro-VM runtime for vSphere Pods (one
-  container per paravirtual micro-VM). `dsd guest` likely already gives partial coverage
-  (a vSphere Pod = container cgroups inside a VMware-DMI paravirtual VM, both of which it
-  detects) — **validate on a real vSphere-Pod env before building anything bespoke**.
-  Project Bonneville + Photon Platform explicitly OUT (EOL/discontinued, ~zero install
-  base). The current VCD-tenant pilot is traditional IaaS, NOT Tanzu — so this is not its
-  stack.
-- **`dsd health --layered`** (#556, ✅ MERGED 2026-06-28 as the opt-in `--layered`
-  flag): groups the flat health report into Hardware / Platform / OS layers led by a
-  severity tally; KVMGuest/VMware/KVM-host/PVE/clouds sit in the Platform layer.
-  Boundaries retuned so every health-registered collector maps to a layer (closed a gap
-  where DBus + others fell into "Other"); CI-guarded. Non-breaking, `--json` untouched.
-  Possible future follow-up (no demand yet): make it the default (`--flat` to opt out).
-- **`dsd pve` node/guests/cluster tiering**: the Proxmox node-**operator** view (vs the
-  guest/tenant view above) — "this node / your guests / cluster" tiers. NOT vmware's
-  you-vs-provider split (a PVE node IS the provider). Proxmox = VMware-refugee market;
-  deprioritized vs the VMware pilot.
-- **#503 — GPU APU verification**: needs the user's AMD laptop (no cloud substitute) —
-  the last unverified check from the v1.10.0 regression pass.
