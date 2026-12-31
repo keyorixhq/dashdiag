@@ -32,6 +32,7 @@ IMAGE=Ubuntu2404                      # x86 gen2
 ADMIN=azureuser
 DATA_DISK_GB=16                       # ReadWrite-cached on purpose: re-exercises the Azure host-caching WARN
 GO_VER=1.27.4
+GO_SHA256=7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840   # linux-amd64 tarball, from go.dev/dl; recompute when GO_VER changes
 GPU_EXT_VERSION=1.9                   # Microsoft.HpcCompute/NvidiaGpuDriverLinux; bump if a newer line is required
 
 command -v az >/dev/null || { echo "az not found — run in Azure Cloud Shell (Bash)."; exit 1; }
@@ -83,7 +84,7 @@ cat > "$CLOUDINIT" <<EOF
 package_update: true
 packages: [git, chrony]
 runcmd:
-  - [ bash, -c, "curl -fsSL https://go.dev/dl/go${GO_VER}.linux-amd64.tar.gz | tar -C /usr/local -xz" ]
+  - [ bash, -c, "curl -fsSL -o /tmp/go.tgz https://go.dev/dl/go${GO_VER}.linux-amd64.tar.gz && echo '${GO_SHA256}  /tmp/go.tgz' | sha256sum -c - && tar -C /usr/local -xzf /tmp/go.tgz" ]
   - [ bash, -c, "git clone --depth 1 https://github.com/keyorixhq/dashdiag /opt/dashdiag" ]
   - [ bash, -c, "cd /opt/dashdiag && HOME=/root /usr/local/go/bin/go build -o /usr/local/bin/dsd ./cmd/dsd && touch /var/lib/dsd-build-done" ]
 EOF

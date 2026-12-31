@@ -23,6 +23,7 @@ IMAGE="Canonical:ubuntu-24_04-lts:server-arm64:latest"   # arm64 image (x86 imag
 ADMIN=azureuser
 DATA_DISK_GB=16                                     # data disk at ReadWrite caching → host-cache check
 GO_VER=1.27.4                                      # bump if the build step 404s on the Go arm64 tarball
+GO_SHA256=3392582988a273a87ab5043ee1b2c9c17a2c3c00580bf9326c47a2e0aaaeac92   # linux-arm64 tarball, from go.dev/dl; recompute when GO_VER changes
 
 command -v az >/dev/null || { echo "az not found — run in Azure Cloud Shell (Bash)."; exit 1; }
 command -v jq >/dev/null || { echo "jq not found — run in Azure Cloud Shell (Bash)."; exit 1; }
@@ -55,7 +56,7 @@ cat > "$CLOUDINIT" <<EOF
 package_update: true
 packages: [git, chrony]
 runcmd:
-  - [ bash, -c, "curl -fsSL https://go.dev/dl/go${GO_VER}.linux-arm64.tar.gz | tar -C /usr/local -xz" ]
+  - [ bash, -c, "curl -fsSL -o /tmp/go.tgz https://go.dev/dl/go${GO_VER}.linux-arm64.tar.gz && echo '${GO_SHA256}  /tmp/go.tgz' | sha256sum -c - && tar -C /usr/local -xzf /tmp/go.tgz" ]
   - [ bash, -c, "git clone --depth 1 https://github.com/keyorixhq/dashdiag /opt/dashdiag" ]
   # HOME=/root: cloud-init runcmd has no HOME, so go can't find its module cache without it.
   # touch only on SUCCESS — a failed build must NOT signal "done" to the wait-loop (it did, once).
