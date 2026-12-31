@@ -9,9 +9,13 @@ type GPUProcess struct {
 
 // GPUDevice holds health data for a single GPU.
 type GPUDevice struct {
-	Index      int          `json:"index"`
-	Name       string       `json:"name"`
-	Vendor     string       `json:"vendor,omitempty"` // "nvidia", "amd", "intel"
+	Index  int    `json:"index"`
+	Name   string `json:"name"`
+	Vendor string `json:"vendor,omitempty"` // "nvidia", "amd", "intel"
+	// PCIAddr is the card's PCI address in sysfs form ("0000:83:00.0"); empty
+	// when it was not read (older bundles, nvidia-smi without pci.bus_id).
+	// Index stays what it was: nvidia-smi's index, or the DRM card number.
+	PCIAddr    string       `json:"pci_addr,omitempty"`
 	TempC      int          `json:"temp_c,omitempty"` // edge °C; omitted when not measured (no edge sensor, e.g. AMD Instinct)
 	UtilPct    int          `json:"util_pct"`
 	MemUsedMB  int          `json:"mem_used_mb"`
@@ -101,9 +105,19 @@ type GPUDetected struct {
 
 // GPUInfo holds data for all GPUs on the system.
 type GPUInfo struct {
-	Devices       []GPUDevice   `json:"devices"`
-	NoDriver      []GPUDetected `json:"no_driver,omitempty"` // GPUs found but driver not loaded
+	Devices  []GPUDevice   `json:"devices"`
+	NoDriver []GPUDetected `json:"no_driver,omitempty"` // GPUs found but driver not loaded
+	// Missing lists GPUs bound to their vendor driver (nvidia, amdgpu) that the
+	// driver does not serve: nvidia-smi does not list the card, or amdgpu made
+	// no DRM device for it. Unusable and unmonitored.
+	Missing       []GPUDetected `json:"missing,omitempty"`
 	DriverVersion string        `json:"driver_version,omitempty"`
 	Status        string        `json:"status,omitempty"`
 	StatusReason  string        `json:"status_reason,omitempty"`
+	// SMIUnparsed is set when nvidia-smi listed some GPUs but also printed
+	// output dsd could not read (a line not in the query format, or a non-zero
+	// exit): the first such line, sanitized and capped. The GPUs it stands
+	// for are not verified. SMIUnparsedLines counts the unreadable lines.
+	SMIUnparsed      string `json:"smi_unparsed,omitempty"`
+	SMIUnparsedLines int    `json:"smi_unparsed_lines,omitempty"`
 }

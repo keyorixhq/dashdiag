@@ -60,34 +60,7 @@ func (c *GPUCollector) Collect(ctx context.Context) (interface{}, error) {
 	smiCtx, smiCancel := context.WithTimeout(ctx, 5*time.Second)
 	defer smiCancel()
 
-	nvidiaPresent := hasNvidiaCard()
-	out, err := runCmd(smiCtx, "nvidia-smi",
-		"--query-gpu=index,name,temperature.gpu,utilization.gpu,memory.used,memory.total,power.draw,driver_version,power.limit",
-		"--format=csv,noheader,nounits")
-	if err == nil {
-		for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
-			line = strings.TrimSpace(line)
-			if line == "" {
-				continue
-			}
-			dev, driverVer, err := parseNvidiaSMILine(line)
-			if err != nil {
-				continue
-			}
-			dev.Vendor = gpuDriverNvidia
-			dev.DRMDriver = gpuDriverNvidia
-			if driverVer != "" && info.DriverVersion == "" {
-				info.DriverVersion = driverVer
-			}
-			if dev.UtilPct >= 50 || dev.TempC >= 70 {
-				dev.Processes = collectGPUProcesses(smiCtx)
-			}
-			info.Devices = append(info.Devices, dev)
-		}
-		applyNvidiaECC(smiCtx, info)
-	} else {
-		classifyNvidiaFailure(smiCtx, info, nvidiaPresent)
-	}
+	collectNvidia(smiCtx, info, hasNvidiaCard())
 	// After the NVIDIA classification, so its "%d NVIDIA GPU(s)" reason counts
 	// only NVIDIA entries.
 	info.NoDriver = append(info.NoDriver, detectAMDPCIWithoutDriver()...)
@@ -98,6 +71,7 @@ func (c *GPUCollector) Collect(ctx context.Context) (interface{}, error) {
 	// AMD — sysfs (always available, no commands needed)
 	// Works on RDNA, RDNA2, RDNA3, Van Gogh (Steam Deck APU), Polaris, Vega
 	amdDevices := collectAMDGPUs(amdCards, c.Deep)
+	info.Missing = append(info.Missing, amdBoundWithoutDRM(amdDevices)...)
 
 	// Apply the 1-second busy sample (keyed by position — amdDevices is built
 	// from amdCards in the same order).
@@ -244,7 +218,10 @@ func parseNvidiaSMILine(line string) (models.GPUDevice, string, error) {
 	}
 	trim := func(s string) string { return strings.TrimSpace(s) }
 
-	idx, _ := strconv.Atoi(trim(fields[0]))
+	idx, err := strconv.Atoi(trim(fields[0]))
+	if err != nil {
+		return models.GPUDevice{}, "", fmt.Errorf("index %q: %w", trim(fields[0]), err)
+	}
 	name := trim(fields[1])
 	temp, tempOK := naAtoi(fields[2])
 	util, _ := naAtoi(fields[3])
@@ -389,6 +366,7 @@ func collectAMDGPUs(cards []string, deep bool) []models.GPUDevice {
 			Index:     cardIndex(card),
 			Name:      amdGPUName(devPath),
 			Vendor:    "amd",
+			PCIAddr:   drmPCIAddr(devPath),
 			DRMDriver: drmDriver(devPath),
 		}
 
@@ -464,6 +442,7 @@ func collectIntelGPUs() []models.GPUDevice {
 			Index:     cardIndex(card),
 			Name:      intelGPUName(devPath),
 			Vendor:    "intel",
+			PCIAddr:   drmPCIAddr(devPath),
 			DRMDriver: drmDriver(devPath),
 		}
 		dev.TempC = readSysfsMilliC(devPath + "/hwmon/hwmon*/temp1_input")
@@ -708,9 +687,7 @@ const (
 func classifyNvidiaFailure(ctx context.Context, info *models.GPUInfo, nvidiaPresent bool) {
 	// runCmd drops the output of a failed command; re-read it with stderr (the
 	// message nvidia-smi prints on init failure) through the same source.
-	smiOut, smiErr := runCmdCombined(ctx, "nvidia-smi",
-		"--query-gpu=index,name,temperature.gpu,utilization.gpu,memory.used,memory.total,power.draw,driver_version,power.limit",
-		"--format=csv,noheader,nounits")
+	smiOut, smiErr := runCmdCombined(ctx, "nvidia-smi", nvidiaSMIArgs...)
 	msg := firstLine(smiOut)
 	if msg == "" && smiErr != nil {
 		msg = smiErr.Error() // no output at all (e.g. nvidia-smi not installed)
