@@ -103,7 +103,7 @@ func TestGPUCollect_NvidiaAllListedNoFalseMissing(t *testing.T) {
 }
 
 // MIG: --query-gpu lists physical GPUs only (MIG instances are listed by
-// nvidia-smi -L / --query-mig..., not here), so a MIG host is the plain case.
+// nvidia-smi -L and nvidia-smi mig -lgi, not here), so a MIG host is the plain case.
 // One physical GPU listed twice must not hide a missing one.
 func TestGPUCollect_NvidiaDuplicateBusIDNotTrusted(t *testing.T) {
 	withFixtureSource(t, func(b *source.Bundle) {
