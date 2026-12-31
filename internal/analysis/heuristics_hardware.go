@@ -480,24 +480,23 @@ func checkGPUDevice(dev models.GPUDevice, prefix string, steamOS bool) []models.
 			nil,
 		))
 	} else if dev.Throttling {
-		hint := "to inspect: raise the power cap or improve cooling if more performance is needed"
-		if steamOS {
+		hint := "to inspect: " + GPUPowerCapAdvice(dev)
+		switch {
+		case steamOS:
 			hint = "to fix: on Steam Deck, increase the TDP limit in Performance settings when plugged in"
+		case dev.PowerCapBelowMax():
+			hint = "to fix: " + GPUPowerCapAdvice(dev)
 		}
 		out = append(out, insight("WARN", corrCatGPU,
-			fmt.Sprintf("%s TDP throttling — at power limit (%.1fW / %.1fW)", prefix, dev.TDPCurrentW, dev.TDPLimitW),
+			fmt.Sprintf("%s TDP throttling — at power limit %s", prefix, GPUPowerText(dev)),
 			[]string{hint},
 		))
 	}
 	// VRAM pressure: one finding at the higher severity (GPUVRAMLevel skips
 	// APUs), with the vendor's own tool and advice that fits the card class.
-	if l := GPUVRAMLevel(dev); l != "" {
-		msg := fmt.Sprintf("%s %s %.0f%% — high memory pressure", prefix, gpuVRAMMarker, GPUVRAMPct(dev))
-		if dev.MemTotalMB > 0 {
-			msg = fmt.Sprintf("%s %s %.0f%% (%d/%d MB) — high memory pressure", prefix, gpuVRAMMarker, GPUVRAMPct(dev), dev.MemUsedMB, dev.MemTotalMB)
-		}
-		inspect, fix := GPUVRAMAdvice(dev)
-		out = append(out, insight(l, corrCatGPU, msg, []string{"to inspect: " + inspect, "to fix: " + fix}))
+	// GPUVRAMVerdict judges it by who holds the memory when that was read.
+	if f, ok := gpuVRAMInsight(dev, prefix); ok {
+		out = append(out, f)
 	}
 	// DPM stuck low (deep-only field) — performance capped after failed power
 	// management. Gated on UtilPct: many power profiles (laptop battery-saver,
@@ -899,3 +898,21 @@ func GPUECCChangePending(dev models.GPUDevice) bool {
 // CPUTempCritC is the CPU temperature (°C) at or above which the CPU Thermal
 // check is CRIT. Shared with `dsd cpu`'s closing line so the two cannot disagree.
 const CPUTempCritC = 95.0
+
+// gpuVRAMInsight is checkGPUDevice's VRAM finding. The message keeps
+// gpuVRAMMarker: the correlation engine keys on it.
+func gpuVRAMInsight(dev models.GPUDevice, prefix string) (models.Insight, bool) {
+	v := GPUVRAMVerdict(dev)
+	if v.Level == "" {
+		return models.Insight{}, false
+	}
+	msg := fmt.Sprintf("%s %s %.0f%% — %s", prefix, gpuVRAMMarker, GPUVRAMPct(dev), v.What)
+	if dev.MemTotalMB > 0 {
+		msg = fmt.Sprintf("%s %s %.0f%% (%d/%d MB) — %s", prefix, gpuVRAMMarker, GPUVRAMPct(dev), dev.MemUsedMB, dev.MemTotalMB, v.What)
+	}
+	hints := []string{"to inspect: " + v.Inspect}
+	if v.Fix != "" {
+		hints = append(hints, "to fix: "+v.Fix)
+	}
+	return insight(v.Level, corrCatGPU, msg, hints), true
+}

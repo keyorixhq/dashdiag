@@ -62,9 +62,12 @@ mean "untested hardware paths."
 `scripts/fake-gpu-matrix.py` runs a `dsd` binary against fake NVIDIA, AMD and
 Intel GPUs: 8-card hosts, a card bound to its driver that nvidia-smi does not
 list or that has no DRM device, unreadable nvidia-smi output, RAS errors,
-hot memory, power caps, vGPU virtual functions. Each scenario runs in its own
-mount namespace with fake `/sys/class/drm`, `/sys/bus/pci/devices` and an
-nvidia-smi stub in `/usr/local/bin`; the host is not changed. It needs root
+hot memory, power caps, vGPU virtual functions, full VRAM held by an inference
+server, by another process or by no one. Each scenario runs in its own mount
+namespace with fake `/sys/class/drm`, `/sys/class/kfd`, `/sys/bus/pci/devices`
+and an nvidia-smi stub in `/usr/local/bin`; the host is not changed. VRAM
+holders are real sleeping processes (copies of `/bin/bash` named `vllm`,
+`trainer`, …) that the script starts for the scenario and kills after it. It needs root
 and Linux (`unshare -m`), so it is not a CI step; the same cases run in CI as
 unit tests on the replay source (`internal/collectors/gpu_*_linux_test.go`).
 

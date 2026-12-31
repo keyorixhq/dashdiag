@@ -109,6 +109,9 @@ func (c *GPUCollector) Collect(ctx context.Context) (interface{}, error) {
 	}
 	info.Devices = append(info.Devices, intelDevices...)
 
+	// Last: it needs every card's VRAM figures and PCI address.
+	applyGPUHolders(ctx, info)
+
 	return info, nil
 }
 
@@ -268,9 +271,7 @@ func parseNvidiaSMILine(line string) (models.GPUDevice, string, error) {
 		TDPLimitW:   powerLimit,
 		Unreadable:  unreadable,
 	}
-	if powerLimit > 0 && power >= 0.95*powerLimit {
-		dev.Throttling = true
-	}
+	dev.SettlePower() // again once power.max_limit is read (applyNvidiaPowerMax)
 	return dev, driverVer, nil
 }
 
@@ -410,9 +411,7 @@ func collectAMDGPUs(cards []string, deep bool) []models.GPUDevice {
 			// Fall back to power1_average if no instantaneous input is exposed.
 			dev.PowerDrawW = readSysfsMicroW(devPath + "/hwmon/hwmon*/power1_average")
 		}
-		if dev.TDPLimitW > 0 && dev.TDPCurrentW >= 0.95*dev.TDPLimitW {
-			dev.Throttling = true
-		}
+		dev.SettlePower()
 
 		if deep {
 			dev.PowerDPMLevel = strings.TrimSpace(readSysfsStr(devPath + "/power_dpm_force_performance_level"))
