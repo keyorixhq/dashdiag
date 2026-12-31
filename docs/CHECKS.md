@@ -150,7 +150,7 @@ of these, or `dsd explain --search <keyword>` to find one by content.
 
 - **What it checks:** Per-mount used % and inode used % from statfs, skipping network/virtual mounts. Stale NFS/CIFS mounts are detected without blocking.
 - **Why it matters:** A full root filesystem breaks logging, package management, and most daemons. Inode exhaustion fills 'no space left' while df shows free bytes — a confusing outage if you only watch capacity.
-- **How dsd decides:** WARN at 80% used, CRIT at 90% (same for inodes). Capacity verdicts are aligned across `dsd disk` and `dsd health` from one source so they never disagree.
+- **How dsd decides:** WARN at 80% used, CRIT at 90% (same for inodes). On Linux a filesystem of at least 1 TB, other than / and /boot, that still has at least 100 GB (or for inodes one million) and 5% available, and that would not fill within 24 hours at the rate measured since the previous `dsd health` on this host, is one step lower (CRIT to WARN, WARN to INFO): it has room, it is not an emergency. The finding says how much is left, the growth, and which processes hold files open for writing; who writes never changes the level. A policy disk threshold turns this off. Capacity verdicts are aligned across `dsd disk` and `dsd health` from one source so they never disagree.
 - **Investigate:** `df -h` · `df -i` · `du -xhd1 / | sort -h | tail` · `find / -xdev -size +500M 2>/dev/null`
 - **Fix:** clear the largest offenders (logs, caches, old kernels); for inode exhaustion, delete many small files (often a runaway temp/cache dir)
 - *Aliases:* filesystem, fs, space, df

@@ -1220,7 +1220,8 @@ func checkDisk(disk models.DiskInfo, thresh Thresholds) []models.Insight {
 		// remount check below still runs (handled by its own fstype allowlist).
 		inherentRO := IsInherentlyReadOnlyFS(fs.FSType)
 		if !inherentRO {
-			if l := levelPct(fs.UsedPct, thresh.DiskWarnPct, thresh.DiskCritPct); l != "" {
+			if useL := levelPct(fs.UsedPct, thresh.DiskWarnPct, thresh.DiskCritPct); useL != "" {
+				l, room := diskRoomLevel(fs, useL, false, disk.RoomJudged, thresh)
 				hints := []string{"to inspect: df -h", fmt.Sprintf("to inspect: du -sh %s/* 2>/dev/null | sort -h | tail -20", safeMount)}
 				// /boot filling up is almost always old kernel images after upgrades.
 				// Show distro-specific cleanup command based on detected package manager.
@@ -1264,13 +1265,22 @@ func checkDisk(disk models.DiskInfo, thresh Thresholds) []models.Insight {
 				if n := len(fs.BusyProcesses); n > 0 {
 					msg += fmt.Sprintf(" — %d process(es) have files open", n)
 				}
-				out = append(out, insight(l, "Disk", msg, hints))
+				if room != "" {
+					msg += " — " + room
+				}
+				ins := insight(l, "Disk", msg, hints)
+				lowered(&ins, useL, room)
+				out = append(out, ins)
 			}
-			if l := levelPct(fs.InodesUsedPct, thresh.DiskWarnPct, thresh.DiskCritPct); l != "" {
-				out = append(out, insight(l, "Disk",
-					fmt.Sprintf("inode usage at %.0f%% on %s", fs.InodesUsedPct, fs.Mount),
-					inodeHints(l, fs, safeMount),
-				))
+			if useL := levelPct(fs.InodesUsedPct, thresh.DiskWarnPct, thresh.DiskCritPct); useL != "" {
+				l, room := diskRoomLevel(fs, useL, true, disk.RoomJudged, thresh)
+				msg := fmt.Sprintf("inode usage at %.0f%% on %s", fs.InodesUsedPct, fs.Mount)
+				if room != "" {
+					msg += " — " + room
+				}
+				ins := insight(l, "Disk", msg, inodeHints(l, fs, safeMount))
+				lowered(&ins, useL, room)
+				out = append(out, ins)
 			}
 		}
 		// A writable on-disk filesystem mounted read-only is almost always an

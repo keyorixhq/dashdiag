@@ -24,6 +24,9 @@ type diagnostic struct {
 	label   string
 	timeout time.Duration
 	cols    []runner.Collector
+	// prepare, when set, runs on the collected results before anything reads
+	// them (the exit code, --json, the report), e.g. to attach host history.
+	prepare func(results []runner.Result)
 	// jsonValue returns the value to marshal for --json (e.g. the primary info
 	// struct, or a composite). Returning a non-nil error aborts the command.
 	jsonValue func(results []runner.Result) (any, error)
@@ -52,6 +55,9 @@ func runDiagnostic(cmd *cobra.Command, d diagnostic) error {
 		results = append(results, r)
 	}
 	elapsed := p.Elapsed()
+	if d.prepare != nil {
+		d.prepare(results)
+	}
 
 	// Cross-cutting contract: propagate findings to the exit code, every time.
 	recordResultSeverity(results)

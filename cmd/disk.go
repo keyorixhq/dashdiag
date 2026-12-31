@@ -47,6 +47,8 @@ func runDisk(cmd *cobra.Command, _ []string) error {
 		label:   "Disk health",
 		timeout: 12 * time.Second,
 		cols:    cols,
+		// Same history dsd health reads, so both judge a filling volume alike.
+		prepare: func(r []runner.Result) { attachDiskHistory(r, time.Now()) },
 		jsonValue: func(r []runner.Result) (any, error) {
 			info := resultData[*models.DiskInfo](r)
 			if info == nil {
@@ -254,8 +256,7 @@ func printDiskFilesystems(info *models.DiskInfo, mode output.OutputMode) {
 		// the inode level, by the same thresholds dsd health scores both with.
 		spaceLvl, inodeLvl := "", ""
 		if !imageFS {
-			spaceLvl = analysis.DiskPctLevel(fs.UsedPct)
-			inodeLvl = analysis.DiskPctLevel(fs.InodesUsedPct)
+			spaceLvl, inodeLvl = analysis.DiskFSLevels(fs, info.RoomJudged)
 		}
 		icon := diskLevelIcon(worseLevel(spaceLvl, inodeLvl), mode)
 		roNote := ""
@@ -313,7 +314,10 @@ func countDiskIssues(info *models.DiskInfo, lvmInfo *models.LVMInfo) int {
 		if analysis.IsInherentlyReadOnlyFS(fs.FSType) {
 			continue
 		}
-		if fs.UsedPct >= analysis.DefaultDiskWarnPct || fs.InodesUsedPct >= analysis.DefaultDiskWarnPct {
+		// Same levels as the row and dsd health: a large volume with room left
+		// that dsd health lowers to INFO is not a concern here either.
+		space, inodes := analysis.DiskFSLevels(fs, info.RoomJudged)
+		if isConcernLevel(space) || isConcernLevel(inodes) {
 			n++
 		}
 	}
@@ -596,3 +600,6 @@ func diskUnverifiedHint(info *models.DiskInfo, lvmInfo *models.LVMInfo) string {
 	}
 	return "run as root"
 }
+
+// isConcernLevel reports whether a disk row level counts as a concern.
+func isConcernLevel(l string) bool { return l == "WARN" || l == "CRIT" }
