@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"html/template"
-	"os"
 	"path/filepath"
 	"time"
 )
@@ -26,7 +25,7 @@ type WaveReport struct {
 	Pairs        []WavePairRow
 	Consequences []string
 	BrandName    string
-	BrandLogo    template.URL
+	BrandBar     brandBarData
 }
 
 // WavePairRow is one source→destination pair in the pair table.
@@ -47,18 +46,8 @@ func buildWaveHTML(report WaveReport) (string, error) {
 	if report.Year == 0 {
 		report.Year = time.Now().Year()
 	}
-	b := activeBrand()
-	if b.Company != "" || b.Logo != "" {
-		report.BrandName = b.Company
-		if b.Logo != "" {
-			uri, err := logoDataURI(b.Logo)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "dsd: logo rejected: %v\n", err)
-			} else {
-				report.BrandLogo = uri
-			}
-		}
-	}
+	report.BrandBar = newBrandBar()
+	report.BrandName = report.BrandBar.Name
 	var buf bytes.Buffer
 	if err := waveHTMLTmpl.Execute(&buf, report); err != nil {
 		return "", fmt.Errorf("rendering wave report: %w", err)
@@ -82,7 +71,7 @@ func GenerateWaveHTMLReport(report WaveReport) (string, error) {
 	return path, nil
 }
 
-var waveHTMLTmpl = template.Must(template.New("wave").Parse(waveHTMLTemplate))
+var waveHTMLTmpl = template.Must(template.New("wave").Parse(waveHTMLTemplate + brandBarTemplate))
 
 const waveHTMLTemplate = `<!DOCTYPE html>
 <html lang="en">
@@ -152,7 +141,7 @@ const waveHTMLTemplate = `<!DOCTYPE html>
 <body>
 <div class="wrap">
   <header>
-    {{if or .BrandName .BrandLogo}}<div class="brandbar">{{if .BrandLogo}}<img class="brand-logo" src="{{.BrandLogo}}" alt="{{.BrandName}}">{{end}}{{if .BrandName}}<span class="brand-name">{{.BrandName}}</span>{{end}}</div>{{end}}
+    {{template "brandbar" .BrandBar}}
     <h1>{{if .Name}}{{.Name}}{{else}}Migration Wave Certification{{end}}</h1>
     <div class="meta">
       <b>Date:</b> {{.Date}} &nbsp;·&nbsp;

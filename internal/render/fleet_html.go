@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"html/template"
-	"os"
 	"path/filepath"
 	"time"
 )
@@ -28,7 +27,7 @@ type FleetReport struct {
 	Consequences     []string
 	Year             int
 	BrandName        string
-	BrandLogo        template.URL
+	BrandBar         brandBarData
 }
 
 // FleetHostRow is one row in the per-host table.
@@ -108,18 +107,8 @@ func buildFleetHTML(report FleetReport) (string, error) {
 	if report.Year == 0 {
 		report.Year = time.Now().Year()
 	}
-	b := activeBrand()
-	if b.Company != "" || b.Logo != "" {
-		report.BrandName = b.Company
-		if b.Logo != "" {
-			uri, err := logoDataURI(b.Logo)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "dsd: logo rejected: %v\n", err)
-			} else {
-				report.BrandLogo = uri
-			}
-		}
-	}
+	report.BrandBar = newBrandBar()
+	report.BrandName = report.BrandBar.Name
 	var buf bytes.Buffer
 	if err := fleetHTMLTmpl.Execute(&buf, report); err != nil {
 		return "", fmt.Errorf("rendering fleet report: %w", err)
@@ -144,7 +133,7 @@ func GenerateFleetHTMLReport(report FleetReport) (string, error) {
 	return path, nil
 }
 
-var fleetHTMLTmpl = template.Must(template.New("fleet").Parse(fleetHTMLTemplate))
+var fleetHTMLTmpl = template.Must(template.New("fleet").Parse(fleetHTMLTemplate + brandBarTemplate))
 
 const fleetHTMLTemplate = `<!DOCTYPE html>
 <html lang="en">
@@ -219,7 +208,7 @@ const fleetHTMLTemplate = `<!DOCTYPE html>
 <body>
 <div class="wrap">
   <header>
-    {{if or .BrandName .BrandLogo}}<div class="brandbar">{{if .BrandLogo}}<img class="brand-logo" src="{{.BrandLogo}}" alt="{{.BrandName}}">{{end}}{{if .BrandName}}<span class="brand-name">{{.BrandName}}</span>{{end}}</div>{{end}}
+    {{template "brandbar" .BrandBar}}
     <h1>{{if .BrandName}}Fleet Health Report{{else}}DashDiag Fleet Health Report{{end}}</h1>
     <div class="meta">
       <b>Date:</b> {{.Date}} &nbsp;·&nbsp;

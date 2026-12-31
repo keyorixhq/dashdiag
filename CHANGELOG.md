@@ -11,6 +11,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Security
+
+- **Every HTML report now discloses an external (`https://`) logo, not only the guest report.** The health, fleet and migration-wave reports printed a plain `<img>`; they now share one brand bar (`internal/render/brand.go`) with the guest report: `referrerpolicy="no-referrer"`, `loading="lazy"` and a visible note naming the third-party host that opening the report contacts. A file or `data:` logo gets no note, as before.
+- **SVG is now rejected in a `data:` logo URI too**, in any letter case and with parameters (`data:image/svg+xml;...`), with the same error as an SVG file. It already was for a file path; the documented promise ("SVG rejected") now holds for all three forms. `DATA:` and `data:IMAGE/PNG` are now read as data URIs instead of being tried as file names.
+
 ## [2.10.0] - 2026-12-27
 
 ### Behaviour changes (read before upgrading)

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"html/template"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -66,7 +65,7 @@ type htmlReportData struct {
 	CVE          *htmlCVE
 	Year         int
 	BrandName    string       // white-label company name ("" = default dsd branding)
-	BrandLogo    template.URL // self-contained logo data URI ("" = none)
+	BrandBar     brandBarData // shared brand bar (logo + disclosure), see brand.go
 }
 
 type htmlIssue struct {
@@ -140,17 +139,8 @@ func buildHTML(snap *baseline.Snapshot, insights []models.Insight, elapsed time.
 		data.TopCatch = verdict.TopCatchNone(len(snap.Checks))
 	}
 
-	if b := activeBrand(); b.Company != "" || b.Logo != "" {
-		data.BrandName = b.Company
-		if b.Logo != "" {
-			uri, err := logoDataURI(b.Logo)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "dsd: logo rejected: %v\n", err)
-			} else {
-				data.BrandLogo = uri
-			}
-		}
-	}
+	data.BrandBar = newBrandBar()
+	data.BrandName = data.BrandBar.Name
 
 	data.Verdict, data.VerdictClass, data.VerdictText = verdict.HTMLVerdict()
 
@@ -258,7 +248,7 @@ func buildHTMLCVE(cve *models.CVEAllResult) *htmlCVE {
 	}
 }
 
-var htmlReportTmpl = template.Must(template.New("report").Parse(htmlReportTemplate))
+var htmlReportTmpl = template.Must(template.New("report").Parse(htmlReportTemplate + brandBarTemplate))
 
 const htmlReportTemplate = `<!DOCTYPE html>
 <html lang="en">
@@ -352,7 +342,7 @@ const htmlReportTemplate = `<!DOCTYPE html>
 <body>
 <div class="wrap">
   <header>
-    {{if or .BrandName .BrandLogo}}<div class="brandbar">{{if .BrandLogo}}<img class="brand-logo" src="{{.BrandLogo}}" alt="{{.BrandName}}">{{end}}{{if .BrandName}}<span class="brand-name">{{.BrandName}}</span>{{end}}</div>{{end}}
+    {{template "brandbar" .BrandBar}}
     <h1>{{if .BrandName}}Health Report{{else}}DashDiag Health Report{{end}}</h1>
     <div class="meta">
       <b>Host:</b> <code>{{.Hostname}}</code> &nbsp;·&nbsp;
