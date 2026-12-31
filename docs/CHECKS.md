@@ -93,9 +93,9 @@ of these, or `dsd explain --search <keyword>` to find one by content.
 
 > Whether the system clock is disciplined by NTP.
 
-- **What it checks:** Synchronization state from timedatectl/chrony, and whether the RTC is in local time. Drift and sync source are reported.
+- **What it checks:** The kernel's synchronization flag (adjtimex), and whether the RTC is in local time. The flag says whether the clock is disciplined; it is not an offset measured against a time source.
 - **Why it matters:** Clock skew breaks TLS validation, Kerberos/AD auth, distributed databases, log correlation, and certificate checks. It causes failures that look like everything-but-the-clock.
-- **How dsd decides:** Not synchronized → CRIT, unless the RTC-in-local-time case (common dual-boot-with-Windows) is detected — then WARN, since NTP may actually be fine and the kernel is just reporting unsync.
+- **How dsd decides:** Not synchronized → WARN, saying the offset was not measured. CRIT when something dsd detected on the host depends on the clock: a Proxmox VE cluster, a Pacemaker/Corosync cluster, Ceph (MON_CLOCK_SKEW above 0.05 s), etcd (warns on 1 s peer drift) or a Kerberos KDC (300 s default skew), and CRIT when no sync state could be read at all. RTC in local time (dual-boot with Windows) → WARN. A kernel offset over ntp_offset_warn_ms / ntp_offset_crit_ms (100 / 500 ms) → WARN / CRIT. Kerberos/AD clients are not detected, so they do not raise the level.
 - **Investigate:** `timedatectl status` · `chronyc tracking` · `systemctl status chronyd systemd-timesyncd`
 - **Fix:** enable an NTP client (chrony/systemd-timesyncd); dual-boot RTC: timedatectl set-local-rtc 0
 - *Aliases:* ntp, time, chrony
@@ -227,7 +227,7 @@ of these, or `dsd explain --search <keyword>` to find one by content.
 
 - **What it checks:** Effective sshd config (sshd -T): password auth, root login, weak ciphers/MACs/KEX, plus empty passwords and account expiry. Match-block overrides are not mistaken for global policy.
 - **Why it matters:** SSH is the front door. Password auth and permitted root login are the two settings most often abused for brute-force entry; weak MACs/ciphers expose sessions to downgrade attacks.
-- **How dsd decides:** Password auth enabled, root login permitted, or weak crypto each WARN. These are policy recommendations, not failures — a deliberately password-auth host is a choice, surfaced so it's a choice and not an oversight.
+- **How dsd decides:** Root login permitted: CRIT while root may log in with a password (PermitRootLogin yes with PasswordAuthentication or KbdInteractiveAuthentication on, unless AuthenticationMethods requires publickey in every list), and CRIT whenever dsd could not read enough to rule a password out (config unreadable, sshd_config not scanned for Match blocks, or a Match block that changes root login or password auth). WARN when the configuration read shows root can log in with a key only (PermitRootLogin yes with both password paths off, or forced-commands-only). prohibit-password is not flagged. A locked root password does not lower the level. Expected on Proxmox VE and offensive distros: INFO. Password auth enabled or weak crypto each WARN.
 - **Investigate:** `sshd -T | grep -Ei 'passwordauth|permitroot|macs|ciphers'` · `passwd -Sa | awk '$2=="NP"'`
 - **Fix:** prefer key-based auth: set PasswordAuthentication no; set PermitRootLogin prohibit-password (or no)
 - *Aliases:* ssh, sshd

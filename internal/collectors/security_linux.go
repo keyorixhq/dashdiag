@@ -110,12 +110,13 @@ func parseSSHConfig(ctx context.Context, info *models.SecurityInfo) {
 	// must be explicitly disabled are also true so a commented-out directive in
 	// sshd_config (which leaves the compiled default active) is never silently
 	// treated as the secure/disabled state by the file-parse fallback path.
-	info.SSHPubkeyAuth = true      // compiled default: yes
-	info.SSHStrictModes = true     // compiled default: yes
-	info.SSHIgnoreRhosts = true    // compiled default: yes
-	info.SSHPasswordAuth = true    // compiled default: yes — must be explicitly disabled
-	info.SSHTCPForwarding = true   // compiled default: yes — must be explicitly disabled
-	info.SSHAgentForwarding = true // compiled default: yes — must be explicitly disabled
+	info.SSHPubkeyAuth = true         // compiled default: yes
+	info.SSHStrictModes = true        // compiled default: yes
+	info.SSHIgnoreRhosts = true       // compiled default: yes
+	info.SSHPasswordAuth = true       // compiled default: yes — must be explicitly disabled
+	info.SSHTCPForwarding = true      // compiled default: yes — must be explicitly disabled
+	info.SSHAgentForwarding = true    // compiled default: yes — must be explicitly disabled
+	info.SSHKbdInteractiveAuth = true // compiled default: yes — must be explicitly disabled
 
 	// Try sshd -T first — gives the fully merged effective configuration.
 	// On RHEL 10 this requires root; non-root exits 0 but prints "Permission denied".
@@ -124,6 +125,7 @@ func parseSSHConfig(ctx context.Context, info *models.SecurityInfo) {
 		if !strings.Contains(outStr, "Permission denied") && len(strings.TrimSpace(outStr)) > 0 {
 			parseSSHFileContent(outStr, info)
 			info.SSHAuditSource = "sshd -T"
+			scanSSHDMatch(info)
 			return
 		}
 	}
@@ -131,15 +133,12 @@ func parseSSHConfig(ctx context.Context, info *models.SecurityInfo) {
 	// Fall back to file parsing (works without root). The walk follows Include
 	// where it appears and keeps the first obtained value per keyword, as sshd
 	// does (#1203).
-	w := newSSHDConfigWalk(func(key string, fields []string) { applySSHDirective(key, fields, info) })
+	w := newSSHDConfigWalk(sshdApplier(info))
 	w.file("/etc/ssh/sshd_config", 0)
 	if !w.sawInclude {
 		// No Include in the main file (older layouts, or the file is unreadable):
 		// read the conventional drop-in dirs after it, as before.
-		for _, pattern := range []string{
-			"/etc/ssh/sshd_config.d/*.conf",
-			"/etc/ssh/sshd_config.d/*.cfg",
-		} {
+		for _, pattern := range sshdDropInPatterns {
 			if files, err := glob(pattern); err == nil {
 				for _, f := range files {
 					w.file(f, 1)
@@ -150,6 +149,8 @@ func parseSSHConfig(ctx context.Context, info *models.SecurityInfo) {
 	if w.unreadable {
 		info.SSHConfigUnreadable = true
 	}
+	info.SSHMatchScanned = w.readAny && !w.unreadable
+	info.SSHMatchAuthOverride = matchOverridesAuth(w.matchKeys)
 	if w.readAny {
 		info.SSHAuditSource = secTypeFile
 	} else {
@@ -161,13 +162,77 @@ func parseSSHConfig(ctx context.Context, info *models.SecurityInfo) {
 	}
 }
 
+// scanSSHDMatch reads sshd_config and its Includes for Match blocks after an
+// sshd -T read: sshd -T prints the global policy only, so a Match block that
+// lets root use a password is invisible to it. The reads are probes: capture
+// bundles older than this scan never recorded the file, and that must leave
+// SSHMatchScanned false, not mark the collector "not recorded".
+func scanSSHDMatch(info *models.SecurityInfo) {
+	w := newSSHDConfigWalk(func(string, []string) {})
+	w.probe = true
+	if !w.file("/etc/ssh/sshd_config", 0) {
+		// Not read (or not recorded): drop-ins alone are not the whole config.
+		return
+	}
+	if !w.sawInclude {
+		for _, pattern := range sshdDropInPatterns {
+			for _, f := range w.glob(pattern) {
+				w.file(f, 1)
+			}
+		}
+	}
+	info.SSHMatchScanned = w.readAny && !w.unreadable
+	info.SSHMatchAuthOverride = matchOverridesAuth(w.matchKeys)
+}
+
+// sshdDropInPatterns are read after sshd_config when it has no Include
+// (older layouts), in the walk and in the Match scan alike.
+var sshdDropInPatterns = []string{
+	"/etc/ssh/sshd_config.d/*.conf",
+	"/etc/ssh/sshd_config.d/*.cfg",
+}
+
+// sshdMatchAuthKeys are the keywords a Match block can use to give root a
+// password login that the global policy (sshd -T) does not show.
+var sshdMatchAuthKeys = []string{
+	"permitrootlogin", "passwordauthentication", "kbdinteractiveauthentication",
+	"challengeresponseauthentication", "authenticationmethods", "permitemptypasswords",
+}
+
+// matchOverridesAuth reports whether a Match block set one of sshdMatchAuthKeys.
+func matchOverridesAuth(matchKeys map[string]bool) bool {
+	for _, k := range sshdMatchAuthKeys {
+		if matchKeys[k] {
+			return true
+		}
+	}
+	return false
+}
+
+// sshdApplier returns the walk callback that records directives in info.
+// KbdInteractiveAuthentication and its older name ChallengeResponseAuthentication
+// are ORed (older sshd -T prints both; either enables keyboard-interactive);
+// when neither appears the compiled default set by the caller stays.
+func sshdApplier(info *models.SecurityInfo) func(key string, fields []string) {
+	kbdSeen := false
+	return func(key string, fields []string) {
+		if key == "kbdinteractiveauthentication" || key == "challengeresponseauthentication" {
+			yes := strings.EqualFold(fields[1], secValYes)
+			info.SSHKbdInteractiveAuth = yes || (kbdSeen && info.SSHKbdInteractiveAuth)
+			kbdSeen = true
+			return
+		}
+		applySSHDirective(key, fields, info)
+	}
+}
+
 // parseSSHFile reads a single sshd_config file (and anything it Includes) and
 // populates SecurityInfo. Returns true when the file was actually read. A
 // permission-denied or oversized file flags SSHConfigUnreadable so the analysis
 // layer can say "couldn't audit SSH" instead of silently reporting the secure
 // defaults as real (false-OK); a not-found file just means no SSH config there.
 func parseSSHFile(path string, info *models.SecurityInfo) bool {
-	w := newSSHDConfigWalk(func(key string, fields []string) { applySSHDirective(key, fields, info) })
+	w := newSSHDConfigWalk(sshdApplier(info))
 	ok := w.file(path, 0)
 	if w.unreadable {
 		info.SSHConfigUnreadable = true
@@ -179,7 +244,7 @@ func parseSSHFile(path string, info *models.SecurityInfo) bool {
 // and tests). Match blocks are skipped and the first value per keyword wins;
 // see sshdConfigWalk.
 func parseSSHFileContent(content string, info *models.SecurityInfo) {
-	newSSHDConfigWalk(func(key string, fields []string) { applySSHDirective(key, fields, info) }).text(content, 0)
+	newSSHDConfigWalk(sshdApplier(info)).text(content, 0)
 }
 
 // applySSHDirective records one global sshd_config directive in info.
@@ -187,6 +252,7 @@ func applySSHDirective(key string, fields []string, info *models.SecurityInfo) {
 	val := strings.ToLower(fields[1])
 	switch key {
 	case "permitrootlogin":
+		info.SSHPermitRootMode = val
 		info.SSHRootLogin = val == secValYes
 		// "without-password" is an alias for "prohibit-password" in older OpenSSH.
 		// Both mean: key-based root login allowed, but not password-based.
@@ -258,6 +324,8 @@ func applySSHDirective(key string, fields []string, info *models.SecurityInfo) {
 		info.SSHMACs = fields[1]
 	case "kexalgorithms":
 		info.SSHKexAlgorithms = fields[1]
+	case "authenticationmethods":
+		info.SSHAuthMethods = strings.ToLower(strings.Join(fields[1:], " "))
 	}
 }
 

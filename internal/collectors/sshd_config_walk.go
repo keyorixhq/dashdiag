@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/keyorixhq/dashdiag/internal/source"
 )
 
 // sshdMaxIncludeDepth mirrors OpenSSH's READCONF_MAX_DEPTH: deeper Include
@@ -37,10 +39,17 @@ type sshdConfigWalk struct {
 	readAny    bool            // at least one file was read
 	sawInclude bool            // a global Include directive was found
 	unreadable bool            // a file could not be read (permission, size) or the Include walk hit its budget
+	// probe reads files with readFileProbe: a walk older capture bundles never
+	// recorded (the Match scan after `sshd -T`) must not count as a replay gap.
+	probe bool
+	// matchKeys holds every keyword set inside a Match block (other than
+	// "Match all"). sshd -T prints the global policy only, so this is how a
+	// conditional override of root login or password auth is noticed.
+	matchKeys map[string]bool
 }
 
 func newSSHDConfigWalk(apply func(key string, fields []string)) *sshdConfigWalk {
-	return &sshdConfigWalk{apply: apply, seen: make(map[string]bool), visited: make(map[string]bool)}
+	return &sshdConfigWalk{apply: apply, seen: make(map[string]bool), visited: make(map[string]bool), matchKeys: make(map[string]bool)}
 }
 
 // file reads one config file and walks it. It returns true when the file was
@@ -57,7 +66,11 @@ func (w *sshdConfigWalk) file(path string, depth int) bool {
 	}
 	w.visited[path] = true
 	w.filesRead++
-	data, err := readFile(path) // #nosec G304 -- well-known config paths and their Includes
+	read := readFile
+	if w.probe {
+		read = readFileProbe
+	}
+	data, err := read(path) // #nosec G304 -- well-known config paths and their Includes
 	if err != nil {
 		if os.IsPermission(err) || errors.Is(err, errFileTooLarge) {
 			w.unreadable = true
@@ -88,6 +101,7 @@ func (w *sshdConfigWalk) text(content string, depth int) {
 			continue
 		}
 		if inMatch {
+			w.matchKeys[key] = true
 			continue // conditional override, not the global policy
 		}
 		if key == "include" {
@@ -116,16 +130,30 @@ func (w *sshdConfigWalk) include(patterns []string, depth int) {
 		if !filepath.IsAbs(p) {
 			p = filepath.Join("/etc/ssh", p)
 		}
-		files, dirUnreadable, err := globChecked(filepath.Clean(p))
-		if dirUnreadable {
-			w.unreadable = true // drop-ins exist but could not be listed
-		}
-		if err != nil {
-			continue
-		}
-		sort.Strings(files)
-		for _, f := range files {
+		for _, f := range w.glob(filepath.Clean(p)) {
 			w.file(f, depth+1)
 		}
 	}
+}
+
+// glob lists the files a pattern matches, in lexical order. A directory that
+// could not be listed marks the walk unreadable. In a probe walk a pattern the
+// replayed bundle never recorded does too, without counting a replay gap: the
+// walk is then incomplete, never "no drop-ins".
+func (w *sshdConfigWalk) glob(pattern string) []string {
+	if w.probe {
+		if _, err := source.GlobProbe(curSource(), pattern); errors.Is(err, source.ErrNotRecorded) {
+			w.unreadable = true
+			return nil
+		}
+	}
+	files, dirUnreadable, err := globChecked(pattern)
+	if dirUnreadable {
+		w.unreadable = true // drop-ins exist but could not be listed
+	}
+	if err != nil {
+		return nil
+	}
+	sort.Strings(files)
+	return files
 }

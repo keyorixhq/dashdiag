@@ -22,6 +22,6 @@ type AuthInfo struct {
 	// succeed, so they are noise (INFO), not a "brute force likely" WARN. When
 	// SSHConfigChecked is false the policy is unknown — fail toward warning.
 	SSHConfigChecked         bool `json:"ssh_config_checked,omitempty"`          // true only when `sshd -T` was readable
-	PasswordAuthEnabled      bool `json:"password_auth_enabled,omitempty"`       // PasswordAuthentication yes
+	PasswordAuthEnabled      bool `json:"password_auth_enabled,omitempty"`       // PasswordAuthentication or KbdInteractiveAuthentication yes
 	RootPasswordLoginAllowed bool `json:"root_password_login_allowed,omitempty"` // PermitRootLogin yes (password root login possible)
 }

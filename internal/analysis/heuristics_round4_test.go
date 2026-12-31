@@ -19,7 +19,9 @@ func TestCheckClock(t *testing.T) {
 		want  string
 	}{
 		{"synced and accurate is clean", models.ClockInfo{Synced: true, OffsetMs: 0}, ""},
-		{"unsynced is CRIT", models.ClockInfo{Synced: false}, "CRIT"},
+		{"unsynced with nothing depending on the clock is WARN", models.ClockInfo{Synced: false, OffsetMs: -1}, "WARN"},
+		{"unsynced with a detected dependent is CRIT", models.ClockInfo{Synced: false, OffsetMs: -1, Dependents: []string{"Ceph"}}, "CRIT"},
+		{"unsynced and sync state unreadable stays CRIT", models.ClockInfo{Synced: false, OffsetMs: -1, Source: "unavailable"}, "CRIT"},
 		{"unsynced but RTC-local is WARN", models.ClockInfo{Synced: false, RTCInLocalTZ: true}, "WARN"},
 		{"large offset is CRIT", models.ClockInfo{Synced: true, OffsetMs: 600}, "CRIT"},
 		{"moderate offset is WARN", models.ClockInfo{Synced: true, OffsetMs: 200}, "WARN"},
