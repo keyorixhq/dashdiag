@@ -1,8 +1,10 @@
 package analysis
 
 import (
+	"cmp"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/keyorixhq/dashdiag/internal/models"
@@ -44,20 +46,20 @@ func GPUUnboundCount(info models.GPUInfo) int {
 // and resolution advice is meaningless.
 const gpuComputeClassVRAMGiB = 40
 
-// GPUVRAMPct is the device's VRAM use in percent: the larger of the MB-based
-// and GB-based readings (the collectors fill both from the same numbers).
+// GPUVRAMPct is the device's VRAM use in percent (models.GPUDevice.VRAMPct).
 func GPUVRAMPct(d models.GPUDevice) float64 {
-	return max(d.MemUsedPct, d.VRAMUsedPct)
+	return d.VRAMPct()
 }
 
-// GPUVRAMLevel is the one VRAM-pressure verdict: WARN from 85%, CRIT from 95%,
-// "" below or on an APU (its small shared-RAM carve-out fills by design;
-// real exhaustion there shows in the system-RAM checks).
+// GPUVRAMLevel is the VRAM-pressure level by percentage alone: WARN from 85%,
+// CRIT from 95%, "" below or on an APU (its small shared-RAM carve-out fills
+// by design; real exhaustion there shows in the system-RAM checks).
+// GPUVRAMVerdict turns it into the finding, by who holds the memory.
 func GPUVRAMLevel(d models.GPUDevice) string {
 	if d.IsAPU {
 		return ""
 	}
-	return levelPct(GPUVRAMPct(d), 85, 95)
+	return levelPct(GPUVRAMPct(d), models.GPUVRAMWarnPct, models.GPUVRAMCritPct)
 }
 
 // GPUVRAMAdvice returns the inspect and fix advice for VRAM pressure, by
@@ -104,45 +106,49 @@ const (
 )
 
 // GPU temperature thresholds (°C), the one source for `dsd health` and the
-// `dsd gpu` icons and hints. Memory is HBM/GDDR, rated hotter than the die.
+// `dsd gpu` icons and hints (defined in models, which the collector shares).
 const (
-	GPUTempEdgeWarnC     = 80
-	GPUTempEdgeCritC     = 90
-	GPUTempJunctionWarnC = 90
-	GPUTempJunctionCritC = 100
-	GPUTempMemWarnC      = 95
-	GPUTempMemCritC      = 105
+	GPUTempEdgeWarnC     = models.GPUTempEdgeWarnC
+	GPUTempEdgeCritC     = models.GPUTempEdgeCritC
+	GPUTempJunctionWarnC = models.GPUTempJunctionWarnC
+	GPUTempJunctionCritC = models.GPUTempJunctionCritC
+	GPUTempMemWarnC      = models.GPUTempMemWarnC
+	GPUTempMemCritC      = models.GPUTempMemCritC
 )
 
-// gpuTempsBelowWarn reports every temperature sensor plausible and below its
-// WARN threshold. An absent sensor reads 0 and counts as below.
-func gpuTempsBelowWarn(d models.GPUDevice) bool {
-	for _, s := range []struct{ c, warn int }{
-		{d.TempC, GPUTempEdgeWarnC},
-		{d.TempJunctionC, GPUTempJunctionWarnC},
-		{d.TempMemC, GPUTempMemWarnC},
-	} {
-		if !GPUTempPlausible(s.c) || s.c >= s.warn {
-			return false
-		}
-	}
-	return true
+// GPUPowerCapNormal reports a GPU at its power cap where that cap is already
+// the hardware maximum and every temperature is below WARN: a healthy card
+// under full load (models.GPUDevice.PowerCapNormal). A cap below the maximum,
+// a hot sensor, or an unknown maximum is not normal: the WARN stands.
+func GPUPowerCapNormal(d models.GPUDevice) bool {
+	return d.PowerCapNormal()
 }
 
-// GPUPowerCapNormal reports a GPU drawing at its power cap where that cap is
-// already the hardware maximum (power1_cap == power1_cap_max) and every
-// temperature is below its WARN threshold: a healthy card under full load,
-// with no cap left to raise. A cap below the maximum, a hot sensor, or an
-// unknown maximum (NVIDIA, older AMD) is not normal: today's WARN stands.
-func GPUPowerCapNormal(d models.GPUDevice) bool {
-	if !d.Throttling || d.TDPMaxW <= 0 || d.TDPLimitW <= 0 {
-		return false
+// GPUPowerText is the power reading for a finding: "(498.0W / 500.0W)", and
+// for a cap below the hardware maximum "(498.0W / 500.0W cap, hardware
+// maximum 750.0W)".
+func GPUPowerText(d models.GPUDevice) string {
+	if d.PowerCapBelowMax() {
+		return fmt.Sprintf("(%.1fW / %.1fW cap, hardware maximum %.1fW)", d.TDPCurrentW, d.TDPLimitW, d.TDPMaxW)
 	}
-	// power1_cap and power1_cap_max are integer microwatts; allow rounding.
-	if d.TDPLimitW < d.TDPMaxW-0.5 {
-		return false
+	return fmt.Sprintf("(%.1fW / %.1fW)", d.TDPCurrentW, d.TDPLimitW)
+}
+
+// GPUPowerCapAdvice is the advice for a GPU throttled at its power cap. A cap
+// set below the hardware maximum says so and how to raise it, by vendor
+// (nvidia-smi -pl; the amdgpu hwmon power1_cap file, in microwatts).
+func GPUPowerCapAdvice(d models.GPUDevice) string {
+	if !d.PowerCapBelowMax() {
+		return "raise the power cap or improve cooling if more performance is needed"
 	}
-	return gpuTempsBelowWarn(d)
+	how := ""
+	switch d.Vendor {
+	case "nvidia":
+		how = fmt.Sprintf(": nvidia-smi -i %d -pl %.0f", d.Index, d.TDPMaxW)
+	case "amd":
+		how = fmt.Sprintf(": echo %d | sudo tee /sys/class/drm/card%d/device/hwmon/hwmon*/power1_cap", int64(d.TDPMaxW*1e6), d.Index)
+	}
+	return fmt.Sprintf("the power cap (%.0fW) is set below the hardware maximum (%.0fW); raise it if the lower cap is not deliberate%s", d.TDPLimitW, d.TDPMaxW, how)
 }
 
 // GPURASLevel is the verdict for the amdgpu RAS counters: WARN when any block
@@ -235,3 +241,135 @@ func GPURASUnparsed(d models.GPUDevice) []string {
 	}
 	return d.RAS.Unparsed
 }
+
+// GPUVRAMFinding is the VRAM-pressure verdict for one card. What follows the
+// "VRAM usage at N%" marker; Fix may be empty.
+type GPUVRAMFinding struct {
+	Level   string // "", "INFO", "WARN" or "CRIT"
+	What    string
+	Inspect string
+	Fix     string
+}
+
+// GPUVRAMVerdict judges VRAM pressure by who holds the memory (the holder
+// list the collector reads at or above the WARN threshold). Without a list
+// (an APU, Intel, a bundle recorded before holders existed) it is
+// GPUVRAMLevel with the old advice. With one:
+//   - unreadable: INFO, holder unknown (a full card alone is not a fault);
+//   - a large part held by no listed process, on a complete list: WARN;
+//   - mostly a recognised inference server: INFO, it reserves memory by design;
+//   - otherwise: WARN naming the top holders, never CRIT.
+//
+// A process that names itself like a server is taken at its word: that can
+// only lower this WARN to INFO, it hides no other finding.
+func GPUVRAMVerdict(d models.GPUDevice) GPUVRAMFinding {
+	level := GPUVRAMLevel(d)
+	if level == "" {
+		return GPUVRAMFinding{}
+	}
+	inspect, fix := GPUVRAMAdvice(d)
+	switch d.HoldersStatus {
+	case "":
+		return GPUVRAMFinding{Level: level, What: "high memory pressure", Inspect: inspect, Fix: fix}
+	case models.GPUHoldersUnreadable:
+		what := "holder unknown"
+		if d.HoldersReason != "" {
+			what += " (" + d.HoldersReason + ")"
+		}
+		return GPUVRAMFinding{Level: "INFO", What: what, Inspect: inspect}
+	}
+	s := d.HolderSums()
+	if d.HoldersUnownedLarge() {
+		return GPUVRAMFinding{Level: "WARN",
+			What:    fmt.Sprintf("%s in use with no owner: no listed process holds it", gpuGiB(s.Unowned)),
+			Inspect: inspect,
+			Fix:     "memory no process holds is often left by a process that exited uncleanly or a driver leak; a driver reload or reboot frees it"}
+	}
+	if top, ok := recognisedHolder(d, s); ok {
+		return GPUVRAMFinding{Level: "INFO",
+			What:    fmt.Sprintf("held by %s (%s), which reserves memory by design", top.Server, holderText(top)),
+			Inspect: "expected for an inference server; lower its memory share only if other work needs this card"}
+	}
+	what := "held by " + topHolders(d.Holders, 3)
+	if len(d.Holders) == 0 {
+		what = "not held by a listed process"
+		if d.HoldersReason != "" {
+			what += " (" + d.HoldersReason + ")"
+		}
+	}
+	return GPUVRAMFinding{Level: "WARN", What: what, Inspect: inspect, Fix: fix}
+}
+
+// recognisedHolder returns the largest recognised holder when recognised
+// servers hold most of the memory: more than the other processes and at
+// least half of what is in use. With no sizes at all, when every holder is
+// recognised.
+func recognisedHolder(d models.GPUDevice, s models.GPUHolderSums) (models.GPUMemHolder, bool) {
+	var top models.GPUMemHolder
+	found := false
+	for _, h := range d.Holders {
+		if h.Server == "" {
+			continue
+		}
+		if !found || holderBytes(h) > holderBytes(top) {
+			top, found = h, true
+		}
+	}
+	if !found {
+		return top, false
+	}
+	if s.Recognised+s.Unrecognised == 0 {
+		return top, s.UnknownSize == len(d.Holders) && allRecognised(d.Holders)
+	}
+	return top, s.Recognised > s.Unrecognised && 2*s.Recognised >= d.VRAMUsedBytes()
+}
+
+func allRecognised(hs []models.GPUMemHolder) bool {
+	for _, h := range hs {
+		if h.Server == "" {
+			return false
+		}
+	}
+	return true
+}
+
+func holderBytes(h models.GPUMemHolder) uint64 {
+	if h.Bytes == nil {
+		return 0
+	}
+	return *h.Bytes
+}
+
+// topHolders names the n largest holders, largest first.
+func topHolders(hs []models.GPUMemHolder, n int) string {
+	sorted := append([]models.GPUMemHolder(nil), hs...)
+	slices.SortStableFunc(sorted, func(a, b models.GPUMemHolder) int { return cmp.Compare(holderBytes(b), holderBytes(a)) })
+	parts := make([]string, 0, n+1)
+	for i, h := range sorted {
+		if i == n {
+			parts = append(parts, fmt.Sprintf("%d more", len(sorted)-n))
+			break
+		}
+		parts = append(parts, h.Name+" ("+holderText(h)+")")
+	}
+	return strings.Join(parts, ", ")
+}
+
+// holderText is "pid N, X.X GB" (or "size unknown").
+func holderText(h models.GPUMemHolder) string {
+	if h.Bytes == nil {
+		return fmt.Sprintf("pid %d, size unknown", h.PID)
+	}
+	return fmt.Sprintf("pid %d, %s", h.PID, gpuGiB(*h.Bytes))
+}
+
+// GPUHolderLine renders one holder for `dsd gpu`.
+func GPUHolderLine(h models.GPUMemHolder) string {
+	s := h.Name + " (" + holderText(h) + ")"
+	if h.Server != "" {
+		s += " — " + h.Server
+	}
+	return s
+}
+
+func gpuGiB(b uint64) string { return fmt.Sprintf("%.1f GB", float64(b)/(1<<30)) }

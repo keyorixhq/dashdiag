@@ -68,7 +68,7 @@ func runGPU(cmd *cobra.Command, _ []string) error {
 
 	if mode == output.ModeJSON {
 		// Print [] for an empty GPU list — no GPU is not an error.
-		if len(info.Devices) == 0 && len(info.NoDriver) == 0 {
+		if gpuNothingFound(info) {
 			fmt.Println("[]")
 			return nil
 		}
@@ -85,7 +85,7 @@ func printGPUReport(info *models.GPUInfo, elapsed time.Duration, mode output.Out
 
 	fmt.Println("\n🎮 GPU")
 
-	if len(info.Devices) == 0 && len(info.NoDriver) == 0 && info.Status == "" {
+	if gpuNothingFound(info) {
 		fmt.Printf("\nGPU   %s no GPU detected (virtual machine or no sysfs data)\n", asciiOr("info", iconInfoSp, mode))
 		return
 	}
@@ -96,6 +96,7 @@ func printGPUReport(info *models.GPUInfo, elapsed time.Duration, mode output.Out
 		printGPUDevice(dev, info.DriverVersion, mode)
 	}
 	printGPUNoDriver(info.NoDriver, mode)
+	printGPUMissing(info.Missing, mode)
 	printGPUSMIFailure(info, mode)
 
 	hints := gpuHints(info, steamOS, mode)
@@ -112,6 +113,12 @@ func printGPUReport(info *models.GPUInfo, elapsed time.Duration, mode output.Out
 	fmt.Println(gpuSummaryLine(info, timing, mode, v))
 }
 
+// gpuNothingFound reports a run that found no GPU and nothing to say about one.
+func gpuNothingFound(info *models.GPUInfo) bool {
+	return len(info.Devices) == 0 && len(info.NoDriver) == 0 && len(info.Missing) == 0 &&
+		info.Status == "" && info.SMIUnparsed == ""
+}
+
 func printGPUDevice(dev models.GPUDevice, driverVersion string, mode output.OutputMode) {
 	printGPUHeader(dev, driverVersion, mode)
 	printGPUTemps(dev, mode)
@@ -119,9 +126,13 @@ func printGPUDevice(dev models.GPUDevice, driverVersion string, mode output.Outp
 }
 
 // printGPUHeader renders the device identity line:
-// "[Name]  Driver: amdgpu  Mesa 24.3.1".
+// "[Name] @ 0000:83:00.0  Driver: amdgpu  Mesa 24.3.1"; NVIDIA adds
+// nvidia-smi's index ("GPU 3"), the number `nvidia-smi -i` takes.
 func printGPUHeader(dev models.GPUDevice, driverVersion string, _ output.OutputMode) {
 	var parts []string
+	if dev.Vendor == "nvidia" && dev.PCIAddr != "" {
+		parts = append(parts, fmt.Sprintf("GPU %d", dev.Index))
+	}
 	driver := dev.DRMDriver
 	if driver == "" && dev.Vendor == "nvidia" {
 		driver = "nvidia"
@@ -139,7 +150,11 @@ func printGPUHeader(dev models.GPUDevice, driverVersion string, _ output.OutputM
 	if len(parts) > 0 {
 		suffix = "  " + strings.Join(parts, "  ")
 	}
-	fmt.Printf("\n[%s]%s\n", dev.Name, suffix)
+	addr := ""
+	if dev.PCIAddr != "" {
+		addr = " @ " + dev.PCIAddr
+	}
+	fmt.Printf("\n[%s]%s%s\n", output.SanitizeControl(dev.Name), addr, suffix)
 }
 
 // printGPUTemps renders the Temperature section. Intel (and any device with no
@@ -190,8 +205,12 @@ func printGPUPerformance(dev models.GPUDevice, mode output.OutputMode) {
 			icon = asciiOr("warn", iconWarnSp, mode)
 			tail = " ← throttling"
 		}
-		lines = append(lines, fmt.Sprintf("    %s TDP:         %.1f / %.1f W limit  (current: %.1fW)%s",
-			icon, dev.TDPLimitW, dev.TDPLimitW, dev.TDPCurrentW, tail))
+		hwMax := ""
+		if dev.PowerCapBelowMax() {
+			hwMax = fmt.Sprintf(", hardware max %.1f W", dev.TDPMaxW)
+		}
+		lines = append(lines, fmt.Sprintf("    %s TDP:         %.1f W of %.1f W limit%s%s",
+			icon, dev.TDPCurrentW, dev.TDPLimitW, hwMax, tail))
 	}
 
 	if dev.VRAMTotalGB > 0 {
@@ -200,10 +219,10 @@ func printGPUPerformance(dev models.GPUDevice, mode output.OutputMode) {
 			apu = "  [shared APU memory]"
 		}
 		lines = append(lines, fmt.Sprintf("    %s VRAM:        %.1f / %.1f GB  (%.0f%%)%s",
-			vramIcon(dev.VRAMUsedPct, mode), dev.VRAMUsedGB, dev.VRAMTotalGB, dev.VRAMUsedPct, apu))
+			vramDevIcon(dev, dev.VRAMUsedPct, mode), dev.VRAMUsedGB, dev.VRAMTotalGB, dev.VRAMUsedPct, apu))
 	} else if dev.MemTotalMB > 0 {
 		lines = append(lines, fmt.Sprintf("    %s VRAM:        %d / %d MB  (%.0f%%)",
-			vramIcon(dev.MemUsedPct, mode), dev.MemUsedMB, dev.MemTotalMB, dev.MemUsedPct))
+			vramDevIcon(dev, dev.MemUsedPct, mode), dev.MemUsedMB, dev.MemTotalMB, dev.MemUsedPct))
 	}
 
 	// High utilization alone is a busy GPU, not a warning (gpuConcerns and
@@ -283,28 +302,17 @@ func gpuHints(info *models.GPUInfo, steamOS bool, mode output.OutputMode) []stri
 		}
 		if analysis.GPUPowerCapNormal(dev) {
 			hints = append(hints,
-				fmt.Sprintf("%s GPU at its power limit (%.1fW / %.1fW), the hardware maximum — normal under full load", asciiOr("info", iconInfoSp, mode), dev.TDPCurrentW, dev.TDPLimitW))
+				fmt.Sprintf("%s GPU at its power limit %s, the hardware maximum — normal under full load", asciiOr("info", iconInfoSp, mode), analysis.GPUPowerText(dev)))
 		} else if dev.Throttling {
 			hints = append(hints,
-				fmt.Sprintf("%s TDP throttling — GPU at power limit (%.1fW / %.1fW)", asciiOr("warn", iconWarnSp, mode), dev.TDPCurrentW, dev.TDPLimitW))
+				fmt.Sprintf("%s TDP throttling — GPU at power limit %s", asciiOr("warn", iconWarnSp, mode), analysis.GPUPowerText(dev)))
 			if steamOS {
 				hints = append(hints, "   → On Steam Deck: increase TDP limit in Performance settings when plugged in")
 			} else {
-				hints = append(hints, "   → Raise the power cap or improve cooling if more performance is needed")
+				hints = append(hints, "   → "+upperFirst(analysis.GPUPowerCapAdvice(dev)))
 			}
 		}
-		// Same verdict and advice as checkGPUDevice (GPUVRAMLevel skips APUs).
-		if l := analysis.GPUVRAMLevel(dev); l != "" {
-			icon := asciiOr("warn", iconWarnSp, mode)
-			if l == "CRIT" {
-				icon = asciiOr("fail", iconFail, mode)
-			}
-			inspect, fix := analysis.GPUVRAMAdvice(dev)
-			hints = append(hints,
-				fmt.Sprintf("%s VRAM at %.0f%% — high memory pressure", icon, analysis.GPUVRAMPct(dev)),
-				"   → see who holds it: "+inspect,
-				"   → "+fix)
-		}
+		hints = append(hints, gpuVRAMHints(dev, mode)...)
 		// Same RAS verdict and advice as checkGPUDevice (GPURASLevel).
 		if l := analysis.GPURASLevel(dev); l != "" {
 			icon := asciiOr("warn", iconWarnSp, mode)
@@ -326,6 +334,39 @@ func gpuHints(info *models.GPUInfo, steamOS bool, mode output.OutputMode) []stri
 				fmt.Sprintf("%s GPU stuck in low-power DPM mode under load (%d%% util) — performance capped", asciiOr("warn", iconWarnSp, mode), dev.UtilPct),
 				"   → echo auto > /sys/class/drm/card*/device/power_dpm_force_performance_level")
 		}
+	}
+	return hints
+}
+
+// gpuVRAMHints gives the same VRAM verdict and advice as checkGPUDevice
+// (GPUVRAMVerdict), with the holders listed one per line.
+func gpuVRAMHints(dev models.GPUDevice, mode output.OutputMode) []string {
+	v := analysis.GPUVRAMVerdict(dev)
+	if v.Level == "" {
+		return nil
+	}
+	icon := asciiOr("warn", iconWarnSp, mode)
+	switch v.Level {
+	case "CRIT":
+		icon = asciiOr("fail", iconFail, mode)
+	case "INFO":
+		icon = asciiOr("info", iconInfoSp, mode)
+	}
+	hints := []string{fmt.Sprintf("%s VRAM at %.0f%% — %s", icon, analysis.GPUVRAMPct(dev), v.What)}
+	for i, h := range dev.Holders {
+		if i == gpuHolderLines {
+			hints = append(hints, fmt.Sprintf("     … %d more", len(dev.Holders)-i))
+			break
+		}
+		hints = append(hints, "     · "+analysis.GPUHolderLine(h))
+	}
+	if v.Level == "INFO" {
+		hints = append(hints, "   → "+v.Inspect)
+	} else {
+		hints = append(hints, "   → see who holds it: "+v.Inspect)
+	}
+	if v.Fix != "" {
+		hints = append(hints, "   → "+v.Fix)
 	}
 	return hints
 }
@@ -388,6 +429,28 @@ func printGPUSMIFailure(info *models.GPUInfo, mode output.OutputMode) {
 	case "nvidia-smi-failed":
 		fmt.Printf("\nGPU — NVIDIA\n  %s  %s\n", asciiOr("warn", iconWarnSp, mode), output.SanitizeControl(info.StatusReason))
 		fmt.Println("  → check: dmesg | grep -i -E 'nvrm|xid'; lsmod | grep nvidia; install nvidia-utils if nvidia-smi is missing")
+	case "nvidia-smi-unparsed":
+		fmt.Printf("\nGPU — NVIDIA\n  %s  %s — GPU health not verified\n", asciiOr("warn", iconWarnSp, mode), output.SanitizeControl(info.StatusReason))
+		fmt.Println("  → check: nvidia-smi; dmesg | grep -i -E 'nvrm|xid'")
+	}
+	if info.SMIUnparsed != "" {
+		fmt.Printf("\nGPU — NVIDIA\n  %s  nvidia-smi output partly unreadable (%q) — not every GPU verified\n", asciiOr("warn", iconWarnSp, mode), output.SanitizeControl(info.SMIUnparsed))
+		fmt.Println("  → check: nvidia-smi; dmesg | grep -i -E 'nvrm|xid'")
+	}
+}
+
+// printGPUMissing reports GPUs bound to their vendor driver that the driver
+// does not serve (checkGPUMissing in `dsd health`: CRIT).
+func printGPUMissing(missing []models.GPUDetected, mode output.OutputMode) {
+	for _, m := range missing {
+		fmt.Printf("\nGPU — %s @ %s\n", output.SanitizeControl(m.Name), m.PCIAddr)
+		if m.Vendor == "amd" {
+			fmt.Printf("  %s  bound to amdgpu but no DRM device — not initialised, unusable and not monitored\n", asciiOr("fail", iconFail, mode))
+			fmt.Println("  → check: dmesg | grep -i amdgpu; amd-smi list")
+			continue
+		}
+		fmt.Printf("  %s  bound to the nvidia driver but nvidia-smi does not list it — unusable and not monitored\n", asciiOr("fail", iconFail, mode))
+		fmt.Println("  → check: dmesg | grep -iE 'NVRM|Xid|fell off the bus'; lspci -nnk -s " + m.PCIAddr)
 	}
 }
 
@@ -396,9 +459,16 @@ func printGPUSMIFailure(info *models.GPUInfo, mode output.OutputMode) {
 // verdict can't drift from `dsd health` (the sibling-divergence class, #275) —
 // pinned by the cmd↔health consistency test (cmd_health_consistency_test.go).
 func gpuConcerns(info *models.GPUInfo) (crits, warns int) {
-	if info.Status == "nvidia-driver-mismatch" || info.Status == "nvidia-smi-failed" {
+	switch info.Status {
+	case "nvidia-driver-mismatch", "nvidia-smi-failed", "nvidia-smi-unparsed":
 		warns++
 	}
+	if info.SMIUnparsed != "" {
+		warns++
+	}
+	// A card bound to its driver that the driver does not serve: CRIT, as in
+	// checkGPUMissing.
+	crits += len(info.Missing)
 	// A GPU with no driver bound is WARN in both paths; nouveau is not counted.
 	warns += analysis.GPUUnboundCount(*info)
 	for _, dev := range info.Devices {
@@ -414,7 +484,7 @@ func gpuConcerns(info *models.GPUInfo) (crits, warns int) {
 		// skip the memory-pressure tiers for them, matching checkGPU.
 		case dev.Unreadable || (plausEdge && dev.TempC >= analysis.GPUTempEdgeCritC) ||
 			(plausJunc && dev.TempJunctionC >= analysis.GPUTempJunctionCritC) ||
-			(plausMem && dev.TempMemC >= analysis.GPUTempMemCritC) || analysis.GPUVRAMLevel(dev) == "CRIT":
+			(plausMem && dev.TempMemC >= analysis.GPUTempMemCritC) || analysis.GPUVRAMVerdict(dev).Level == "CRIT":
 			crits++
 		// NOTE: high UtilPct alone is NOT a concern — a GPU at 95–100% util is just
 		// busy (like a CPU under load). checkGPUDevice treats sustained load as an INFO
@@ -426,7 +496,7 @@ func gpuConcerns(info *models.GPUInfo) (crits, warns int) {
 			(plausJunc && dev.TempJunctionC >= analysis.GPUTempJunctionWarnC) ||
 			(plausMem && dev.TempMemC >= analysis.GPUTempMemWarnC) ||
 			(dev.Throttling && !analysis.GPUPowerCapNormal(dev)) ||
-			analysis.GPUVRAMLevel(dev) == "WARN" ||
+			analysis.GPUVRAMVerdict(dev).Level == "WARN" ||
 			// Uncorrectable RAS errors or retired VRAM pages (checkGPUDevice).
 			analysis.GPURASLevel(dev) == "WARN" ||
 			// DPM at "low" only counts under real load (UtilPct >= 50, matches
@@ -491,6 +561,32 @@ func tempIcon(temp, warn, crit int, mode output.OutputMode) string {
 	default:
 		return asciiOr("ok", iconOK, mode)
 	}
+}
+
+// upperFirst capitalises an ASCII first letter (dsd gpu hints are sentences).
+func upperFirst(s string) string {
+	if s != "" && s[0] >= 'a' && s[0] <= 'z' {
+		return string(s[0]-'a'+'A') + s[1:]
+	}
+	return s
+}
+
+// gpuHolderLines caps the VRAM holders listed per card in `dsd gpu`.
+const gpuHolderLines = 5
+
+// vramDevIcon is vramIcon, or the holder verdict's icon once the holders
+// were read (a full card held by an inference server is INFO, never CRIT).
+func vramDevIcon(dev models.GPUDevice, pct float64, mode output.OutputMode) string {
+	if dev.HoldersStatus == "" {
+		return vramIcon(pct, mode)
+	}
+	switch analysis.GPUVRAMVerdict(dev).Level {
+	case "WARN":
+		return asciiOr("warn", iconWarnSp, mode)
+	case "INFO":
+		return asciiOr("info", iconInfoSp, mode)
+	}
+	return vramIcon(pct, mode)
 }
 
 // vramIcon returns the status icon for a VRAM usage percentage.

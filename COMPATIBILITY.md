@@ -376,6 +376,55 @@ other datacenter parts), both commands read `device/ras/<block>_err_count` and
 | RAS file in an unexpected format, or "Query currently inaccessible" | not read | unverified INFO, exit `0` |
 | No `ras` directory, unreadable file, or all counters zero | not read | no finding |
 
+**GPUs the vendor stack does not serve (DD-GPU-MISSING-1, behaviour change).** Both
+commands compare the GPUs the kernel has bound to the vendor driver with the GPUs
+the vendor stack serves, by PCI address:
+
+| Situation | Before | Now |
+|-----------|--------|-----|
+| NVIDIA display-class card bound to `nvidia` that nvidia-smi does not list (not an SR-IOV VF, not inside a container) | the listed GPUs only, exit `0` | CRIT naming the address, exit `2` |
+| AMD GPU bound to `amdgpu` with no DRM card | not seen, exit `0` | CRIT naming the address, exit `2` |
+| nvidia-smi exits `0` but prints no line dsd can read ("No devices were found", "Unable to determine the device handle…"), with a card bound to `nvidia` | no GPU, exit `0` | unverified WARN with nvidia-smi's first line, exit `1` |
+| nvidia-smi lists GPUs but also prints lines dsd cannot read, or exits non-zero after rows | unreadable lines dropped (or every row dropped on a non-zero exit), exit `0` | the readable GPUs plus an unverified WARN, exit `1` |
+
+A missing card is CRIT like a GPU that fell off the bus: the driver claimed it, no
+workload can use it and nothing monitors it. A GPU drained on purpose
+(`nvidia-smi drain`) is not listed either; the hint says so. Findings on a host with
+several GPUs now name the card by PCI address: `GPU3 0000:07:00.0 (name)` for NVIDIA
+(nvidia-smi's index), `GPU 0000:83:00.0 (name)` for AMD and Intel (instead of the DRM
+card number, `GPU33`). A replayed bundle recorded before this change has no bus-id
+answer and no PCI listing for these checks and gets no new finding from them.
+
+**Full VRAM judged by who holds it, power cap verdicts (DD-GPU-MISSING-1, behaviour
+change).** At or above the VRAM thresholds (85 % / 95 %), both commands first read
+which processes hold the card's memory: AMD from `/sys/class/kfd/kfd/proc/<pid>/vram_<gpu_id>`
+(mapped to the card by the topology node's PCI location), NVIDIA from
+`nvidia-smi --query-compute-apps`. The verdict follows the holders, never the
+percentage alone:
+
+| Situation (VRAM at or above 85 %) | Before | Now |
+|-----------|--------|-----|
+| Most of it held by a recognised inference server (vLLM, SGLang, TGI, llama.cpp `llama-server`, Ollama, Triton, TensorRT-LLM `trtllm-serve`, LMDeploy) | WARN, or CRIT from 95 %, exit `1` / `2` | INFO naming the server, pid and size, exit `0` |
+| Most of it held by other processes | WARN / CRIT, exit `1` / `2` | WARN naming the top holders (never CRIT), exit `1` |
+| At least 2 GiB and 25 % of it held by no listed process, on a complete list (re-read once) | WARN / CRIT | WARN "no owner", exit `1` |
+| Holder list unreadable (no kfd, nvidia-smi query failed, dsd in a container) | WARN / CRIT | INFO "holder unknown" with how to look, exit `0` |
+| GPU at a power cap below the hardware maximum | WARN "TDP throttling", draw and cap | WARN naming both the cap and the hardware maximum, with how to raise it |
+
+A card that drives a display has graphics clients that neither list shows, so its
+list is partial and never gives "no owner". Recognition uses the process comm,
+whole argv elements (`vim vllm.log` is not a server), the process title
+(`VLLM::…`, `sglang::…`) and up to four parents; the names come from each
+project's own source. **Trust:** a process that names itself `vllm` only turns a
+VRAM WARN into an INFO; it cannot hide any other finding and cannot raise a
+verdict. The command line is never printed or stored (text, JSON or bundles);
+only the sanitized comm (at most 32 characters) and the server name are. A
+replayed bundle recorded before this change has none of these reads and keeps
+the old VRAM verdict without a gap.
+
+NVIDIA now reads `power.max_limit` (`nvidia-smi --help-query-gpu`) for the hardware
+maximum, so an H100 at its 700 W maximum cap with normal temperatures gives the
+INFO AMD cards already gave, not a WARN.
+
 ### 5. The `--blob` / `decode` round-trip
 
 `dsd health --blob` emits a gzip+base64 report block; `dsd decode` reads it back.
@@ -456,6 +505,26 @@ the kernel prints it), `bad_pages` (retired-page count, present only when the li
 was read and parsed) and `unparsed` (file names read but not in the kernel format).
 A missing `ras` means the counters were not read; it never means zero errors. A
 present `ras` with zero counts means they were read and are zero.
+
+**GPU PCI address and unserved GPUs JSON (DD-GPU-MISSING-1, additive).** A device
+may carry `pci_addr` (sysfs form, `0000:83:00.0`; omitted when not read). `index` is
+unchanged: nvidia-smi's index for NVIDIA, the DRM card number for AMD and Intel.
+`GPUInfo` may carry `missing` (`{name, vendor, pci_addr}` per card bound to its driver
+but not served), `smi_unparsed` (first unreadable nvidia-smi line, sanitized, at most
+160 characters) with `smi_unparsed_lines`, and `status` `nvidia-smi-unparsed`.
+`dsd gpu --json` prints `[]` only when nothing at all was found; before, a status
+without devices also printed `[]`.
+
+**GPU power and VRAM holders JSON (DD-GPU-MISSING-1).** `throttling` changes
+meaning (breaking for a consumer that read it as "at the cap"): it is now the
+verdict, true only when the power cap holds the card back. It is false at a cap
+that is the hardware maximum with every temperature normal, where `dsd health`
+gives INFO. The old fact moves to the new `at_power_limit` (draw at least 95 % of
+the cap). NVIDIA devices now carry `tdp_max_w` from `power.max_limit`. Additive per
+device, present only when VRAM use reached 85 % and the holders were looked at:
+`holders` (`{pid, name, server?, bytes?}`, largest first; `bytes` absent when the
+driver reports `[N/A]`), `holders_status` (`complete`, `partial` or `unreadable`)
+and `holders_reason`.
 
 ### Hidden / experimental flags
 

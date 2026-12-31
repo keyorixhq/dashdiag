@@ -152,11 +152,20 @@ func (rp *Replay) Statfs(path string) (StatfsInfo, error) {
 }
 
 func (rp *Replay) Cached(key string, _ func() ([]byte, error)) ([]byte, error) {
+	return rp.cached(key, true)
+}
+
+// cached serves a recorded Cached value; countGap as in run.
+func (rp *Replay) cached(key string, countGap bool) ([]byte, error) {
 	// Never invokes produce — the recorded bytes are the only source of truth, so
 	// no live probe runs on replay.
 	rec, ok := rp.b.getFile(cacheKey(key))
 	if !ok {
-		return nil, rp.gap(fmt.Errorf("%w: Cached %s", ErrNotRecorded, key))
+		err := fmt.Errorf("%w: Cached %s", ErrNotRecorded, key)
+		if countGap {
+			return nil, rp.gap(err)
+		}
+		return nil, err
 	}
 	if rec.errText != "" {
 		return nil, errors.New(rec.errText)
@@ -230,4 +239,14 @@ func ReadFileProbe(src Source, path string) ([]byte, error) {
 		return rp.readFile(path, false)
 	}
 	return src.ReadFile(path)
+}
+
+// CachedProbe is src.Cached with the same gap rule as GlobProbe: for a derived
+// value that a bundle recorded before the value existed does not have.
+func CachedProbe(src Source, key string, produce func() ([]byte, error)) ([]byte, error) {
+	src = Unwrap(src) // a probe is never a failed input of its collector
+	if rp, ok := src.(*Replay); ok {
+		return rp.cached(key, false)
+	}
+	return src.Cached(key, produce)
 }
