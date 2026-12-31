@@ -3,7 +3,6 @@ package render
 import (
 	"encoding/base64"
 	"fmt"
-	"html"
 	"html/template"
 	"net/url"
 	"os"
@@ -70,10 +69,16 @@ func logoDataURI(logo string) (template.URL, error) {
 		}
 		return template.URL(logo), nil //nolint:gosec // operator-supplied HTTPS URI, self-contained report
 	}
-	// Validate data: URIs — only image/* MIME types are safe to embed.
-	// data:text/html or data:application/... can contain executable content.
-	if strings.HasPrefix(logo, "data:") {
-		if !strings.HasPrefix(logo, "data:image/") {
+	// Validate data: URIs — only raster image/* MIME types are safe to embed.
+	// data:text/html or data:application/... can contain executable content, and
+	// SVG is rejected here exactly as it is for a file path. The scheme and media
+	// type are case-insensitive and may carry parameters.
+	if len(logo) >= 5 && strings.EqualFold(logo[:5], "data:") {
+		mt := dataURIMediaType(logo)
+		if strings.HasPrefix(mt, "image/svg") {
+			return "", fmt.Errorf("unsupported logo format %q: only PNG, JPEG, GIF, WEBP, ICO allowed (SVG rejected — can contain scripts)", mt)
+		}
+		if !strings.HasPrefix(mt, "image/") {
 			return "", fmt.Errorf("data: logo URI must use an image/* MIME type")
 		}
 		if !isSafeAttrURI(logo) {
@@ -140,63 +145,89 @@ func logoMIME(path string) string {
 	}
 }
 
-// brandBarHTML renders the header brand bar (logo + company name) for reports built by
-// manual string assembly (the guest two-block report). Returns "" when unbranded.
-// Company is HTML-escaped; the logo URI is self-generated/operator-supplied.
-// Logo errors (SVG, non-image data: URIs, http:// URLs) are logged to stderr and the
-// logo is omitted — a bad logo never prevents the report from being generated.
-func brandBarHTML() string {
+// dataURIMediaType returns the lower-cased media type of a data: URI: the text
+// between "data:" and the first ';' or ',', with surrounding space removed.
+func dataURIMediaType(uri string) string {
+	rest := uri[len("data:"):]
+	if i := strings.IndexAny(rest, ";,"); i >= 0 {
+		rest = rest[:i]
+	}
+	return strings.ToLower(strings.TrimSpace(rest))
+}
+
+// brandBarData feeds the one brand bar every HTML report prints (see
+// brandBarTemplate). Logo is a template.URL vetted by logoDataURI; every other
+// field is plain text that html/template escapes. ExternalHost is non-empty
+// only for an https:// logo.
+type brandBarData struct {
+	Name         string
+	Logo         template.URL
+	ExternalHost string
+}
+
+// brandBarTemplate is the single definition of the brand bar, appended to the
+// html, fleet and wave template sources and executed directly for the
+// guest report (brandBarHTML), so the four reports cannot drift apart.
+//
+// referrerpolicy strips the report's origin from the request an https:// logo
+// triggers; loading="lazy" avoids fetching it purely because a renderer scrolled
+// past it. Neither stops the load itself — that is inherent to an operator
+// choosing a remote logo URL over an embedded file/data: URI — so an https logo
+// also gets a visible notice telling whoever opens the report that doing so
+// contacts a third-party host, which a self-contained file/data: logo never does.
+const brandBarTemplate = `{{define "brandbar"}}{{if or .Name .Logo}}<div class="brandbar">` +
+	`{{if .Logo}}<img class="brand-logo" src="{{.Logo}}" alt="{{.Name}}" referrerpolicy="no-referrer" loading="lazy">` +
+	`{{if .ExternalHost}}<small class="brand-logo-disclosure" title="Opening this report loads an image from {{.ExternalHost}}.">&#9432; logo loaded from {{.ExternalHost}}</small>{{end}}{{end}}` +
+	`{{if .Name}}<span class="brand-name">{{.Name}}</span>{{end}}</div>{{end}}{{end}}`
+
+var brandBarTmpl = template.Must(template.New("brandbar-only").Parse(brandBarTemplate))
+
+// newBrandBar resolves the active brand into brandBarData. A logo that
+// logoDataURI rejects (SVG, non-image data: URIs, http:// URLs, unreadable or
+// oversized files) is logged to stderr and omitted — a bad logo never prevents
+// the report from being generated.
+func newBrandBar() brandBarData {
 	b := activeBrand()
-	if b.Company == "" && b.Logo == "" {
+	d := brandBarData{Name: b.Company}
+	if b.Logo == "" {
+		return d
+	}
+	uri, err := logoDataURI(b.Logo)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "dsd: logo rejected: %v\n", err)
+		return d
+	}
+	d.Logo = uri
+	if uri != "" {
+		d.ExternalHost = externalLogoHost(b.Logo)
+	}
+	return d
+}
+
+// brandBarHTML renders the header brand bar for reports built by manual string
+// assembly (the guest two-block report). Returns "" when there is nothing to show.
+// Output comes from html/template, so company and host are escaped.
+func brandBarHTML() string {
+	var sb strings.Builder
+	if err := brandBarTmpl.ExecuteTemplate(&sb, "brandbar", newBrandBar()); err != nil || sb.Len() == 0 {
 		return ""
 	}
-	var sb strings.Builder
-	sb.WriteString(`<div class="brandbar">`)
-	if b.Logo != "" {
-		uri, err := logoDataURI(b.Logo)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "dsd: logo rejected: %v\n", err)
-		} else if uri != "" {
-			// referrerpolicy strips the report's origin from the request an
-			// https:// logo triggers; loading="lazy" avoids fetching it purely
-			// because a report renderer scrolled past it. Neither stops the load
-			// itself — that's inherent to an operator choosing a remote logo URL
-			// over an embedded file/data: URI — so an https logo also gets a
-			// visible disclosure (below) telling whoever opens the report that
-			// doing so contacts a third-party host, which a self-contained
-			// file/data: logo never does.
-			fmt.Fprintf(&sb, `<img class="brand-logo" src="%s" alt="%s" referrerpolicy="no-referrer" loading="lazy">`,
-				uri, html.EscapeString(b.Company))
-			if note := externalLogoDisclosure(b.Logo); note != "" {
-				sb.WriteString(note)
-			}
-		}
-	}
-	if b.Company != "" {
-		fmt.Fprintf(&sb, `<span class="brand-name">%s</span>`, html.EscapeString(b.Company))
-	}
-	sb.WriteString("</div>\n")
+	sb.WriteString("\n")
 	return sb.String()
 }
 
-// externalLogoDisclosure returns a small visible notice when logo is an
-// https:// URL rather than a self-contained file/data: URI, so a report
-// recipient can see — without inspecting the HTML source — that opening the
-// report causes their browser to load an image from a third-party host
-// (rawLogoHost, revealing the recipient's IP/user-agent/open-time to
-// whoever controls that host). Returns "" for file/data: logos, which never
-// make an outbound request when the report is opened.
-func externalLogoDisclosure(logo string) string {
+// externalLogoHost returns the host of an https:// logo, or "" for a
+// file/data: logo, which never makes a request when the report is opened. A
+// non-empty host drives the visible notice that opening the report loads an
+// image from that third-party host (revealing the recipient's IP, user-agent
+// and open time to whoever controls it).
+func externalLogoHost(logo string) string {
 	logo = strings.TrimSpace(logo)
 	if !strings.HasPrefix(logo, "https://") {
 		return ""
 	}
-	host := logo
 	if u, err := url.Parse(logo); err == nil && u.Host != "" {
-		host = u.Host
+		return u.Host
 	}
-	return fmt.Sprintf(
-		`<small class="brand-logo-disclosure" title="Opening this report loads an image from %s.">`+
-			`&#9432; logo loaded from %s</small>`,
-		html.EscapeString(host), html.EscapeString(host))
+	return logo
 }

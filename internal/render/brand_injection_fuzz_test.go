@@ -67,6 +67,9 @@ func FuzzBrandLogoNoAttrInjection(f *testing.F) {
 	f.Add(uint8(2), "text/html,<script>alert(1)</script>")
 	f.Add(uint8(0), "github.com/a`b")
 	f.Add(uint8(3), "Acme \x1b[31mManaged")
+	f.Add(uint8(1), "SVG+XML;base64,PHN2Zy8+")
+	f.Add(uint8(2), "IMAGE/svg+xml ;utf8,<svg/>")
+	f.Add(uint8(0), "tracker.example.com:8443/a?b=c&d=e")
 
 	f.Fuzz(func(t *testing.T, kind uint8, body string) {
 		// Drive the URL/data: branches of logoDataURI (where template.URL is
@@ -108,9 +111,18 @@ func FuzzBrandLogoNoAttrInjection(f *testing.F) {
 		}
 
 		if err == nil && uri != "" {
+			// SVG is never accepted, in any case or with parameters.
+			if strings.HasPrefix(strings.ToLower(strings.TrimSpace(string(uri))), "data:image/svg") {
+				t.Fatalf("logoDataURI(%q) accepted an SVG logo %q", logo, string(uri))
+			}
 			if !isAttrSafe(string(uri)) {
 				t.Fatalf("logoDataURI(%q) returned attr-unsafe template.URL %q — can break out of src=\"...\" and inject markup", logo, string(uri))
 			}
+		}
+		// The external-host notice appears exactly when an https logo was accepted.
+		wantNotice := err == nil && uri != "" && strings.HasPrefix(logo, "https://")
+		if got := strings.Contains(frag, "brand-logo-disclosure"); got != wantNotice {
+			t.Fatalf("disclosure notice present=%v, want %v (logo=%q)", got, wantNotice, logo)
 		}
 		// Every src="..." value must be quote-balanced: the char run after src="
 		// up to the next " must not itself contain a stray quote-breaking char.
