@@ -358,8 +358,8 @@ demo-gif: build
 mcp-registry-check:
 	@if ! command -v mcp-publisher >/dev/null 2>&1; then \
 		echo "mcp-publisher not found — install it to validate server.json:"; \
-		echo "  curl -fsSL \"https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_$$(uname -s | tr '[:upper:]' '[:lower:]')_$$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz\" | tar xz mcp-publisher"; \
-		echo "  (or: brew install mcp-publisher)"; \
+		echo "  brew install mcp-publisher"; \
+		echo "  (linux/amd64: scripts/install-mcp-publisher.sh <dir>, pinned + SHA-256 verified)"; \
 		echo "  https://github.com/modelcontextprotocol/registry"; \
 		echo "skipping mcp-registry-check"; \
 	else \
