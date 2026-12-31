@@ -35,15 +35,8 @@ var cpuCmd = &cobra.Command{
 	RunE:  runCPU,
 }
 
-func runCPU(cmd *cobra.Command, _ []string) error {
-	ctx := context.Background()
-	plain, _ := cmd.Flags().GetBool("plain")
-	isJSON, _ := cmd.Flags().GetBool("json")
-	mode := output.DetectMode(plain, false, "")
-
-	ctrCtx := platform.DetectContainerContext()
-	start := time.Now()
-
+// cpuCollectors is what `dsd cpu` reads.
+func cpuCollectors(ctrCtx platform.ContainerContext) []runner.Collector {
 	// Run through runner.RunAll rather than calling Collect(ctx) directly —
 	// the runner owns concurrency and bounds each collector with its own
 	// per-collector timeout (cmd-02-02); a hung collector can no longer hang
@@ -65,6 +58,19 @@ func runCPU(cmd *cobra.Command, _ []string) error {
 	if collectors.IsPSIAvailable() {
 		cols = append(cols, collectors.NewPressureCollector())
 	}
+	return cols
+}
+
+func runCPU(cmd *cobra.Command, _ []string) error {
+	ctx := context.Background()
+	plain, _ := cmd.Flags().GetBool("plain")
+	isJSON, _ := cmd.Flags().GetBool("json")
+	mode := output.DetectMode(plain, false, "")
+
+	ctrCtx := platform.DetectContainerContext()
+	start := time.Now()
+
+	cols := cpuCollectors(ctrCtx)
 	resultByName := make(map[string]runner.Result, len(cols))
 	for r := range runner.RunAll(ctx, cols) {
 		resultByName[r.Name] = r

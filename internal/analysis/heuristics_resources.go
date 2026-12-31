@@ -29,6 +29,22 @@ func cpuSampleFailedInsight(cpu models.CPUInfo) []models.Insight {
 		[]string{"to inspect: vmstat 1 5", "to inspect: head -8 /proc/stat"})}
 }
 
+// cpuBusyInsight is the corroborated busy-CPU finding: l is the level by use,
+// lowered by the harm evidence (cpuHarmLevel) when it shows no task waiting.
+func cpuBusyInsight(cpu models.CPUInfo, l string, thresh Thresholds, ctrCtx platform.ContainerContext) models.Insight {
+	msg := fmt.Sprintf("%.0f", cpu.UsagePct) + cpuUsageMsg
+	if cpu.LoadAvg1 > 0 {
+		msg += fmt.Sprintf(" — load avg %.2f across %d CPUs", cpu.LoadAvg1, cpu.NumCPU)
+	}
+	level, note := cpuHarmLevel(l, cpu.Harm, thresh, ctrCtx)
+	ins := insight(level, corrCatCPULoad,
+		msg+note,
+		[]string{"to inspect: uptime", inspectPsCPUHead, "to inspect: top -b -n1 | head -25"},
+	)
+	lowered(&ins, l, note)
+	return ins
+}
+
 func checkCPU(cpu models.CPUInfo, thresh Thresholds, ctrCtx platform.ContainerContext) []models.Insight {
 	var out []models.Insight
 	out = append(out, cpuSampleFailedInsight(cpu)...)
@@ -65,17 +81,7 @@ func checkCPU(cpu models.CPUInfo, thresh Thresholds, ctrCtx platform.ContainerCo
 	if l := levelPct(checkPct, thresh.CPULoadWarnMultiplier*100, thresh.CPULoadCritMultiplier*100); l != "" {
 		switch {
 		case !usingInstantaneous || loadCorroborated:
-			msg := fmt.Sprintf("%.0f", cpu.UsagePct) + cpuUsageMsg
-			if cpu.LoadAvg1 > 0 {
-				msg += fmt.Sprintf(" — load avg %.2f across %d CPUs", cpu.LoadAvg1, cpu.NumCPU)
-			}
-			level, note := cpuHarmLevel(l, cpu.Harm, thresh, ctrCtx)
-			ins := insight(level, corrCatCPULoad,
-				msg+note,
-				[]string{"to inspect: uptime", inspectPsCPUHead, "to inspect: top -b -n1 | head -25"},
-			)
-			lowered(&ins, l, note)
-			out = append(out, ins)
+			out = append(out, cpuBusyInsight(cpu, l, thresh, ctrCtx))
 		default:
 			// internal-analysis-07-02: checkPct crossed a WARN/CRIT threshold
 			// via the instantaneous /proc/stat sample, but the load-avg
