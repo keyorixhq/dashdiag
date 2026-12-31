@@ -1,2 +1,0 @@
-### Security
-- Secret scanning now catches passwords in connection strings. `.gitleaks.toml` adds the credential rules shared with the other keyorixhq repos: a password inside a database, broker or HTTP URL, `PGPASSWORD`-style variables, keyword DSNs, `CREATE ROLE ... PASSWORD`, and files that must never be committed (`.scratch/`, `.claude/`, `*.pw`, `.pgpass`, private keys, `.env`). Historical findings that are not credentials are pinned in `.gitleaksignore`. `scripts/ci/gitleaks-samples.py` checks the rules against positive and negative samples.
