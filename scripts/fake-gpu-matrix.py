@@ -5,12 +5,16 @@ Usage (Linux, as root):  scripts/fake-gpu-matrix.py [--root DIR] /path/to/dsd [s
                          scripts/fake-gpu-matrix.py --list
 
 Every scenario runs in its own mount namespace (unshare -m): /sys/class/drm,
-/sys/bus/pci/devices and /usr/local/bin are replaced by a fake tree there and
-only there. The host is not changed. A host without /sys/class/drm (cloud
-kernels) gets one inside the namespace: /sys/class is rebuilt on a tmpfs from
-bind mounts of its real entries.
+/sys/class/kfd, /sys/bus/pci/devices and /usr/local/bin are replaced by a fake
+tree there and only there. The host is not changed. A host without
+/sys/class/drm or /sys/class/kfd (cloud kernels) gets them inside the
+namespace: /sys/class is rebuilt on a tmpfs from bind mounts of its real
+entries.
 
-nvidia-smi is a shell stub in the fake /usr/local/bin. All data is synthetic;
+nvidia-smi is a shell stub in the fake /usr/local/bin. VRAM holders are real
+processes (copies of /bin/bash named vllm, trainer, ... that sleep), started
+for the scenario and killed after it; the fake kfd tree and the stub's
+compute-apps answer carry their pids. All data is synthetic;
 the same cases run in CI as unit tests on the replay source
 (internal/collectors/gpu_*_linux_test.go). Exit status: the number of
 scenarios whose verdict differs from the expected one.
@@ -41,10 +45,38 @@ class Tree:
     def __init__(self, root, name):
         self.d = os.path.join(root, name)
         shutil.rmtree(self.d, ignore_errors=True)
-        for sub in ("drm", "pci", "bin", "drivers"):
+        for sub in ("drm", "pci", "bin", "drivers", "kfd", "procs"):
             os.makedirs(os.path.join(self.d, sub))
         self.n = 0
         self.nv_addrs = []
+        self.procs = []
+        self.kfd_on = False
+        self.kfd_n = 0
+
+    def kfd(self):
+        """Give the AMD cards added after this a fake /sys/class/kfd entry
+        (without it, kfd is empty and the holders are unreadable)."""
+        self.kfd_on = True
+        put(f"{self.d}/kfd/kfd/topology/nodes/0/gpu_id", "0\n")  # the CPU node
+        put(f"{self.d}/kfd/kfd/topology/nodes/0/properties", "cpu_cores_count 96\n")
+        os.makedirs(f"{self.d}/kfd/kfd/proc", exist_ok=True)
+
+    def spawn(self, name, *args):
+        """A real process named name (comm and argv[0]) that sleeps; its pid."""
+        exe = f"{self.d}/procs/{name}"
+        if not os.path.exists(exe):
+            shutil.copy("/bin/bash", exe)
+        # Own session and no inherited stdio: stop() kills the group, sleep
+        # included, and nothing holds the caller's pipe open.
+        p = subprocess.Popen([name, "-c", "sleep 600; :", *args], executable=exe, start_new_session=True,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.procs.append(p)
+        return p.pid
+
+    def stop(self):
+        for p in self.procs:
+            os.killpg(p.pid, 9)
+            p.wait()
 
     def pci(self, vendor, dev, cls, driver, fn=0):
         """One PCI function; addresses count up from 0000:01:00.0."""
@@ -68,8 +100,18 @@ class Tree:
         return c
 
     def amd(self, n, dev="74A1", edge=None, j=45, m=40, util=5, used=2, total=192,
-            p=140, cap=750, capmax=750, ras=True, ue=0, ce=0, bad=0, rasraw=None):
+            p=140, cap=750, capmax=750, ras=True, ue=0, ce=0, bad=0, rasraw=None, holders=()):
+        """holders: (name, GiB, *args) processes holding VRAM on this card (needs kfd())."""
         c = self.card(n, "0x1002", dev, "0x120000", "amdgpu")
+        if self.kfd_on:
+            self.kfd_n += 1
+            gid = 1000 + self.kfd_n
+            node = f"{self.d}/kfd/kfd/topology/nodes/{self.kfd_n}"
+            put(node + "/gpu_id", f"{gid}\n")
+            put(node + "/properties", f"simd_count 1216\nlocation_id {self.n << 8}\ndomain 0\n")
+            for name, gib, *args in holders:
+                pid = self.spawn(name, *args)
+                put(f"{self.d}/kfd/kfd/proc/{pid}/vram_{gid}", f"{int(gib * 2**30)}\n")
         h = c + "/hwmon/hwmon3"
         put(h + "/name", "amdgpu\n")
         if edge is not None:
@@ -101,21 +143,34 @@ class Tree:
         self.nv_addrs.append(f"0000:{self.n:02x}:00.0")
         return c
 
-    def smi(self, rows=None, ecc=None, raw=None, code=0, sleep=0, err="", busids=None):
+    def smi(self, rows=None, ecc=None, raw=None, code=0, sleep=0, err="", busids=None,
+            apps=(), apps_code=0, maxlim=None, display="Disabled"):
         """nvidia-smi stub. rows: "index, name, temp, util, used, total, power,
         driver, limit". busids: the sysfs addresses of the listed GPUs in index
-        order (default: the first len(rows) NVIDIA cards)."""
+        order (default: the first len(rows) NVIDIA cards). apps: (index, name,
+        MiB or "[N/A]", *args) compute processes, started for real. maxlim:
+        power.max_limit in W for every GPU (default: not answered)."""
         if busids is None:
             busids = self.nv_addrs[:len(rows or [])]
         bus = "\n".join(f"{i}, 0000{a.upper()}" for i, a in enumerate(busids))
         main = raw if raw is not None else "\n".join(rows or [])
+        procs = []
+        for idx, name, mib, *args in apps:
+            pid = self.spawn(name, *args)
+            procs.append(f"0000{busids[idx].upper()}, {pid}, {mib}, /usr/bin/{name}")
+        n = len(busids)
+        disp = "\n".join(f"{i}, {display}" for i in range(n))
+        pmax = "\n".join(f"{i}, {maxlim:.2f}" for i in range(n)) if maxlim else ""
         put(f"{self.d}/bin/nvidia-smi", f"""#!/bin/bash
 sleep {sleep}
 [ -n {shlex.quote(err)} ] && echo {shlex.quote(err)} >&2
 case "$*" in
 *ecc.mode*) printf '%s\\n' {shlex.quote(chr(10).join(ecc or []))} ;;
 *pci.bus_id*) printf '%s\\n' {shlex.quote(bus)} ;;
+*gpu_bus_id*) printf '%s\\n' {shlex.quote(chr(10).join(procs))}; exit {apps_code} ;;
 *compute-apps*) ;;
+*display_active*) printf '%s\\n' {shlex.quote(disp)} ;;
+*power.max_limit*) printf '%s\\n' {shlex.quote(pmax)} ;;
 *) printf '%s\\n' {shlex.quote(main)} ;;
 esac
 exit {code}
@@ -130,11 +185,12 @@ def h100(i, t=41, u=0, used=600, total=81559, p="71.20", lim="700.00"):
 SCENARIOS = {}
 
 
-def scenario(level, text, note):
-    """level: the worst GPU finding `dsd health` must give; text: a piece the
-    GPU findings must contain (case-insensitive; "" = any)."""
+def scenario(level, text, note, check=None):
+    """level: the worst GPU finding `dsd health` must give; text: a piece (or a
+    tuple of pieces) the GPU findings' messages or hints must contain
+    (case-insensitive; "" = any). check(gpu_json) returns "" or what is wrong with `dsd gpu --json`."""
     def add(f):
-        SCENARIOS[f.__name__] = (f, level, text, note)
+        SCENARIOS[f.__name__] = (f, level, text, note, check)
         return f
     return add
 
@@ -187,14 +243,53 @@ def amd_full_load(t):
     t.amd(1, util=100, p=749, j=84, m=60, used=120)
 
 
-@scenario("WARN", "power limit", "capped at 500 W of 750 W")
+@scenario("WARN", ("(498.0W / 500.0W cap, hardware maximum 750.0W)",),
+          "capped at 500 W of 750 W: both numbers")
 def amd_capped(t):
     t.amd(1, util=100, p=498, cap=500, j=70)
 
 
-@scenario("CRIT", "VRAM", "VRAM 99 % full")
+@scenario("INFO", "holder unknown", "VRAM 99 % full, no /sys/class/kfd: who holds it is unknown")
 def amd_vram_full(t):
     t.amd(1, used=190.5, util=80)
+
+
+@scenario("INFO", ("held by vLLM", "reserves memory by design"), "VRAM 99 % full, held by vLLM")
+def amd_vram_vllm(t):
+    t.kfd()
+    t.amd(1, used=190.5, util=80, holders=[("vllm", 185, "serve")])
+
+
+@scenario("WARN", "held by trainer", "VRAM 99 % full, held by an unrecognised process (never CRIT)")
+def amd_vram_trainer(t):
+    t.kfd()
+    t.amd(1, used=190.5, util=80, holders=[("trainer", 185)])
+
+
+@scenario("WARN", "held by vim", "VRAM 94 % full, held by `vim vllm.log`: naming a server in an argument is not one")
+def amd_vram_vim(t):
+    t.kfd()
+    t.amd(1, used=180, util=80, holders=[("vim", 175, "vllm.log")])
+
+
+@scenario("WARN", "with no owner", "VRAM 99 % full, the only process holds 10 GB")
+def amd_vram_no_owner(t):
+    t.kfd()
+    t.amd(1, used=190.5, util=80, holders=[("trainer", 10)])
+
+
+def two_holders(gpu_json, a="vLLM", b=""):
+    """Both cards carry their own holder list."""
+    servers = [[h.get("server", "") for h in d.get("holders") or []] for d in gpu_json.get("devices") or []]
+    return "" if servers == [[a], [b]] else f"holders per card {servers}, want [[{a!r}], [{b!r}]]"
+
+
+@scenario("WARN", ("held by vLLM", "held by trainer"), "two MI300X: vLLM on one (INFO), a trainer on the other",
+          check=two_holders)
+def amd2_vram_two_holders(t):
+    t.kfd()
+    t.amd(1, used=190.5, util=80, holders=[("vllm", 185, "serve")])
+    t.amd(9, used=190.5, util=80, holders=[("trainer", 185)])
 
 
 @scenario("WARN", "no amdgpu driver", "7 of 8 have a driver, one is unbound")
@@ -282,6 +377,66 @@ def nv_partial(t):
           busids=[t.nv_addrs[0]])
 
 
+@scenario("INFO", ("held by vLLM",), "H100 98 % full, held by vLLM")
+def nv_vram_vllm(t):
+    t.nv(0)
+    t.smi([h100(0, used=80000)], apps=[(0, "vllm", 79000, "serve")])
+
+
+@scenario("WARN", "held by trainer", "H100 98 % full, held by an unrecognised process")
+def nv_vram_trainer(t):
+    t.nv(0)
+    t.smi([h100(0, used=80000)], apps=[(0, "trainer", 79000)])
+
+
+@scenario("WARN", "with no owner", "H100 98 % full, the only compute process holds 10 GB")
+def nv_vram_no_owner(t):
+    t.nv(0)
+    t.smi([h100(0, used=80000)], apps=[(0, "trainer", 10240)])
+
+
+@scenario("INFO", "holder unknown", "H100 98 % full, --query-compute-apps fails")
+def nv_vram_unreadable(t):
+    t.nv(0)
+    t.smi([h100(0, used=80000)], apps_code=9)
+
+
+@scenario("WARN", "held by trainer", "H100 98 % full on a card driving a display: never \"no owner\"")
+def nv_vram_display(t):
+    t.nv(0)
+    t.smi([h100(0, used=80000)], apps=[(0, "trainer", 10240)], display="Enabled")
+
+
+@scenario("WARN", ("held by vLLM", "held by trainer"), "two H100: vLLM on one (INFO), a trainer on the other",
+          check=two_holders)
+def nv2_vram_two_holders(t):
+    t.nv(0)
+    t.nv(1)
+    t.smi([h100(0, used=80000), h100(1, used=80000)],
+          apps=[(0, "vllm", 79000, "serve"), (1, "trainer", 79000)])
+
+
+def at_limit_not_throttling(gpu_json):
+    d = (gpu_json.get("devices") or [{}])[0]
+    if d.get("at_power_limit") is not True or d.get("throttling"):
+        return f"at_power_limit={d.get('at_power_limit')} throttling={d.get('throttling')}, want true and absent"
+    return ""
+
+
+@scenario("INFO", "hardware maximum", "H100 at its 700 W cap, which is power.max_limit: at the limit, not throttling",
+          check=at_limit_not_throttling)
+def nv_full_load(t):
+    t.nv(0)
+    t.smi([h100(0, t=60, u=100, p="699.00")], maxlim=700)
+
+
+@scenario("WARN", ("(498.0W / 500.0W cap, hardware maximum 700.0W)", "nvidia-smi -i 0 -pl 700"),
+          "H100 capped at 500 W of 700 W: both numbers and how to raise it")
+def nv_capped(t):
+    t.nv(0)
+    t.smi([h100(0, t=60, u=100, p="498.00", lim="500.00")], maxlim=700)
+
+
 @scenario("CRIT", "", "mixed: hot H100 (93 C), healthy MI300X, Intel without sensors")
 def mixed(t):
     t.amd(1)
@@ -294,19 +449,20 @@ def namespace_script(d, dsd, args):
     """Shell run inside unshare -m: put the fake trees in place, exec dsd."""
     q = shlex.quote
     lines = ["set -e", "mount --make-rprivate /"]
-    if not os.path.isdir("/sys/class/drm"):
+    missing = [c for c in ("drm", "kfd") if not os.path.isdir("/sys/class/" + c)]
+    if missing:
         # sysfs has no mkdir: keep the real /sys/class entries reachable through
-        # bind mounts on a tmpfs, then add drm.
+        # bind mounts on a tmpfs, then add the missing ones.
         keep = f"{d}/.sysclass"
         lines += [
             f"mkdir -p {q(keep)}",
             f"mount --bind /sys/class {q(keep)}",
             "mount -t tmpfs fakeclass /sys/class",
             f"for e in {q(keep)}/*; do n=$(basename \"$e\"); mkdir /sys/class/\"$n\"; mount --bind \"$e\" /sys/class/\"$n\"; done",
-            "mkdir /sys/class/drm",
-        ]
+        ] + [f"mkdir /sys/class/{c}" for c in missing]
     lines += [
         f"mount --bind {q(d + '/drm')} /sys/class/drm",
+        f"mount --bind {q(d + '/kfd')} /sys/class/kfd",
         f"mount --bind {q(d + '/pci')} /sys/bus/pci/devices",
         f"mount --bind {q(d + '/bin')} /usr/local/bin",
         f"exec {q(dsd)} {args}",
@@ -335,8 +491,8 @@ def main():
     ap.add_argument("scenario", nargs="*")
     a = ap.parse_args()
     if a.list:
-        for name, (_, level, text, note) in SCENARIOS.items():
-            print(f"{name:20s} {level:4s} {text!r:45s} {note}")
+        for name, (_, level, text, note, _) in SCENARIOS.items():
+            print(f"{name:22s} {level:4s} {text!r:45s} {note}")
         return 0
     if not a.dsd:
         ap.error("the dsd binary is required")
@@ -349,12 +505,15 @@ def main():
     os.makedirs(a.root, exist_ok=True)
     bad, results = 0, {}
     for name in a.scenario or list(SCENARIOS):
-        build, level, text, note = SCENARIOS[name]
+        build, level, text, note, check = SCENARIOS[name]
         t = Tree(a.root, name)
-        build(t)
-        h, sec = run(dsd, "health --gpu --json", t.d)
-        g, _ = run(dsd, "gpu --plain", t.d)
-        gj, _ = run(dsd, "gpu --json", t.d)
+        try:
+            build(t)
+            h, sec = run(dsd, "health --gpu --json", t.d)
+            g, _ = run(dsd, "gpu --plain", t.d)
+            gj, _ = run(dsd, "gpu --json", t.d)
+        finally:
+            t.stop()
         try:
             health = json.loads(h.stdout)
         except ValueError as e:
@@ -364,16 +523,22 @@ def main():
         ins = gpu_findings(health)
         got = max([i.get("level", "OK") for i in ins] + ["OK"], key=lambda x: RANK.get(x, 0))
         msgs = " | ".join(i.get("message", "") for i in ins)
+        said = json.dumps([[i.get("message", ""), i.get("hints") or []] for i in ins], ensure_ascii=False)
+        gpu_json = {}
         try:
             gpu_json = json.loads(gj.stdout)
             devs = len(gpu_json.get("devices") or []) if isinstance(gpu_json, dict) else 0
         except ValueError:
             devs = "?"
-        ok = got == level and text.lower() in msgs.lower()
+        texts = text if isinstance(text, tuple) else (text,)
+        why = check(gpu_json if isinstance(gpu_json, dict) else {}) if check else ""
+        ok = got == level and all(x.lower() in said.lower() for x in texts) and not why
         bad += not ok
         print(f"{'ok  ' if ok else 'DIFF'} {name:18s} want {level:4s} got {got:4s} devices={devs}"
               f" exit health={h.returncode} gpu={g.returncode} {sec:.1f}s — {note}")
         print(f"       {msgs[:330]}")
+        if why:
+            print(f"       gpu --json: {why}")
         results[name] = dict(ok=ok, want=level, got=got, health=health, gpu_plain=g.stdout,
                              gpu_json=gj.stdout, exit_health=h.returncode, exit_gpu=g.returncode)
     with open(os.path.join(a.root, "results.json"), "w") as f:

@@ -93,6 +93,40 @@ func collectNvidia(ctx context.Context, info *models.GPUInfo, nvidiaPresent bool
 	}
 	applyNvidiaECC(ctx, info)
 	applyNvidiaBusIDs(ctx, info)
+	applyNvidiaPowerMax(ctx, info)
+}
+
+// applyNvidiaPowerMax sets TDPMaxW from power.max_limit ("the maximum value in
+// watts that power limit can be set to", nvidia-smi --help-query-gpu) and
+// settles the power flags again: at a cap that is the maximum, with normal
+// temperatures, the card is not throttled. A separate query, as a probe, so
+// the main query and older bundles stay as they were; a GPU without the field
+// answers [N/A] and keeps an unknown maximum.
+func applyNvidiaPowerMax(ctx context.Context, info *models.GPUInfo) {
+	res, err := source.RunProbe(ctx, curSource(), "nvidia-smi", "--query-gpu=index,power.max_limit", "--format=csv,noheader,nounits")
+	if err != nil || res.ExitCode != 0 {
+		return
+	}
+	for _, line := range strings.Split(strings.TrimSpace(string(res.Stdout)), "\n") {
+		f := strings.Split(line, ",")
+		if len(f) != 2 {
+			continue
+		}
+		idx, err := strconv.Atoi(strings.TrimSpace(f[0]))
+		if err != nil {
+			continue
+		}
+		w, ok := parseFiniteFloat(strings.TrimSpace(f[1]))
+		if !ok || w <= 0 || w > 10000 {
+			continue
+		}
+		for i := range info.Devices {
+			if d := &info.Devices[i]; d.Vendor == gpuDriverNvidia && d.Index == idx {
+				d.TDPMaxW = w
+				d.SettlePower()
+			}
+		}
+	}
 }
 
 // smiLine makes one line of nvidia-smi output safe to show: printable runes

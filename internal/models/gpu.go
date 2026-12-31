@@ -46,7 +46,12 @@ type GPUDevice struct {
 	TDPLimitW   float64 `json:"tdp_limit_w,omitempty"`   // configured TDP cap
 	TDPMaxW     float64 `json:"tdp_max_w,omitempty"`     // hardware max
 	TDPCurrentW float64 `json:"tdp_current_w,omitempty"` // current draw (AMD power1_input)
-	Throttling  bool    `json:"throttling,omitempty"`    // draw >= 95% of cap
+	// AtPowerLimit is set when the draw is at least 95% of the cap.
+	// Throttling is the verdict: at the limit, except at a cap that is the
+	// hardware maximum with every temperature normal (PowerCapNormal), where
+	// the card runs at full speed and nothing holds it back.
+	AtPowerLimit bool `json:"at_power_limit,omitempty"`
+	Throttling   bool `json:"throttling,omitempty"`
 
 	// VRAM in GB (complement to MemUsedMB/MemTotalMB — GB is cleaner for display)
 	VRAMUsedGB  float64 `json:"vram_used_gb,omitempty"`
@@ -72,7 +77,35 @@ type GPUDevice struct {
 	// read: no ras directory, unreadable files, or not an AMD card. A non-nil
 	// RAS with zero counts means the counters were read and are zero.
 	RAS *GPURAS `json:"ras,omitempty"`
+
+	// Holders lists the processes holding this card's VRAM, read only when
+	// VRAM use is at or above GPUVRAMWarnPct (AMD: /sys/class/kfd, NVIDIA:
+	// nvidia-smi --query-compute-apps). HoldersStatus says how far the list
+	// can be trusted: "complete", "partial" (some sizes or processes unknown)
+	// or "unreadable" (HoldersReason says why). Empty when not looked at,
+	// including a replayed bundle recorded before this was read.
+	Holders       []GPUMemHolder `json:"holders,omitempty"`
+	HoldersStatus string         `json:"holders_status,omitempty"`
+	HoldersReason string         `json:"holders_reason,omitempty"`
 }
+
+// GPUMemHolder is one process holding VRAM on a card. Name is the process
+// comm, sanitized and capped; the command line is never kept. Server is the
+// recognised inference server ("vLLM", "Ollama", ...) or empty. Bytes is nil
+// when the driver did not report the size ([N/A]).
+type GPUMemHolder struct {
+	PID    int     `json:"pid"`
+	Name   string  `json:"name"`
+	Server string  `json:"server,omitempty"`
+	Bytes  *uint64 `json:"bytes,omitempty"`
+}
+
+// Holder list states (GPUDevice.HoldersStatus).
+const (
+	GPUHoldersComplete   = "complete"
+	GPUHoldersPartial    = "partial"
+	GPUHoldersUnreadable = "unreadable"
+)
 
 // GPURAS holds the amdgpu RAS counters read from sysfs.
 type GPURAS struct {
