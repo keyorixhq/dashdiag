@@ -1185,6 +1185,19 @@ func checkRAID(r models.RAIDInfo) []models.Insight {
 	return out
 }
 
+// diskInodeInsight is the inode finding for fs: useL is the level by inode use,
+// lowered by diskRoomLevel when the filesystem has room left in absolute terms.
+func diskInodeInsight(fs models.FilesystemInfo, useL string, judged bool, thresh Thresholds, safeMount string) models.Insight {
+	l, room := diskRoomLevel(fs, useL, true, judged, thresh)
+	msg := fmt.Sprintf("inode usage at %.0f%% on %s", fs.InodesUsedPct, fs.Mount)
+	if room != "" {
+		msg += " — " + room
+	}
+	ins := insight(l, "Disk", msg, inodeHints(l, fs, safeMount))
+	lowered(&ins, useL, room)
+	return ins
+}
+
 func checkDisk(disk models.DiskInfo, thresh Thresholds) []models.Insight {
 	var out []models.Insight
 	// A device mounted read-write at any mountpoint cannot also have been dropped to
@@ -1273,14 +1286,7 @@ func checkDisk(disk models.DiskInfo, thresh Thresholds) []models.Insight {
 				out = append(out, ins)
 			}
 			if useL := levelPct(fs.InodesUsedPct, thresh.DiskWarnPct, thresh.DiskCritPct); useL != "" {
-				l, room := diskRoomLevel(fs, useL, true, disk.RoomJudged, thresh)
-				msg := fmt.Sprintf("inode usage at %.0f%% on %s", fs.InodesUsedPct, fs.Mount)
-				if room != "" {
-					msg += " — " + room
-				}
-				ins := insight(l, "Disk", msg, inodeHints(l, fs, safeMount))
-				lowered(&ins, useL, room)
-				out = append(out, ins)
+				out = append(out, diskInodeInsight(fs, useL, disk.RoomJudged, thresh, safeMount))
 			}
 		}
 		// A writable on-disk filesystem mounted read-only is almost always an
