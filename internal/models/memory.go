@@ -52,4 +52,8 @@ type MemoryInfo struct {
 
 	Status       string `json:"status"`
 	StatusReason string `json:"status_reason"`
+
+	// Harm is cross-collector evidence (PSI, OOM, paging, top holders) the
+	// analysis pre-scan fills in; never saved. See HarmContext.
+	Harm HarmContext `json:"-"`
 }

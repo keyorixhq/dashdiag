@@ -235,7 +235,9 @@ var verdictChecks = []vcheck{
 	{
 		name:  "Swap",
 		build: buildSwap,
-		run:   func(in any) []models.Insight { return checkSwap(in.(models.SwapInfo), defaultThresh) },
+		run: func(in any) []models.Insight {
+			return checkSwap(in.(models.SwapInfo), defaultThresh, platform.ContainerContext{})
+		},
 		worsen: []worsener{{
 			name: "raise swap used%",
 			fn: func(in any) any {

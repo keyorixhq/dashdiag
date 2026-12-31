@@ -43,4 +43,17 @@ type Insight struct {
 	// coverage_reason. Empty on an insight from older data: the reader falls back
 	// to "unverified".
 	UnverifiedReason string `json:"unverified_reason,omitempty"`
+
+	// ShowConsumers asks the drill-down to attach its table (top processes by
+	// CPU, memory or swap) to an INFO insight, as it does for every WARN/CRIT.
+	// Set on a resource finding whose level was lowered because nothing suffers
+	// (analysis/harm.go): the reader still learns who is using the resource, at
+	// the same cost as before, since the same finding was a WARN/CRIT until now.
+	ShowConsumers bool `json:"-"`
+
+	// UseLevel is the level the use thresholds gave before harm lowered it
+	// (analysis/harm.go); empty when nothing was lowered. Correlation rules that
+	// ask "is the box busy?" (thermal or steal under load) read it, so a finding
+	// shown at a lower level does not silence them.
+	UseLevel string `json:"-"`
 }

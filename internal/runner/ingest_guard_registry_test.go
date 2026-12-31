@@ -105,6 +105,7 @@ var modelRegistry = []any{
 	models.HardwareNIC{},
 	models.HardwareSystem{},
 	models.HardwareThermal{},
+	models.HarmContext{},
 	models.HealthDeepInfo{},
 	models.HugePagesInfo{},
 	models.IBPort{},

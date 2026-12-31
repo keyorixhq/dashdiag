@@ -118,11 +118,19 @@ func buildIndex(insights []models.Insight) map[string]indexEntry {
 	idx := make(map[string]indexEntry, len(insights))
 
 	for _, ins := range insights {
+		// A finding harm lowered (harm.go) indexes at its use level: the rules
+		// ask whether the box is busy or the swap is full, and it still is. The
+		// rules therefore fire exactly as before the harm levels; only the
+		// finding's own level moved.
+		level := ins.Level
+		if order[ins.UseLevel] > order[level] {
+			level = ins.UseLevel
+		}
 		keys := indexKeys(ins.Check)
 		for _, k := range keys {
 			cur, exists := idx[k]
-			if !exists || order[ins.Level] > order[cur.level] {
-				idx[k] = indexEntry{level: ins.Level, message: ins.Message}
+			if !exists || order[level] > order[cur.level] {
+				idx[k] = indexEntry{level: level, message: ins.Message}
 			}
 		}
 	}
