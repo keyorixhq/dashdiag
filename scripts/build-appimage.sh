@@ -43,8 +43,18 @@ TOOL="${TOOL_DIR}/squashfs-root/AppRun"
 if ! command -v appimagetool >/dev/null 2>&1 && [[ ! -x "$TOOL" ]]; then
   echo "→ fetching appimagetool (${HOST_ARCH})"
   mkdir -p "$TOOL_DIR"
-  URL="https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${HOST_ARCH}.AppImage"
-  curl -fsSL --proto '=https' "$URL" -o "${TOOL_DIR}/appimagetool.AppImage"
+  # Pinned release + SHA-256 recorded here (never the mutable "continuous"
+  # tag): the tool runs in the release job. To bump, hash the new asset
+  # yourself and update the version and both values.
+  AIT_VERSION="1.9.1"
+  case "$HOST_ARCH" in
+    x86_64)  AIT_SHA256="ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0" ;;
+    aarch64) AIT_SHA256="f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158" ;;
+    *) echo "build-appimage: no recorded appimagetool checksum for ${HOST_ARCH}" >&2; exit 1 ;;
+  esac
+  URL="https://github.com/AppImage/appimagetool/releases/download/${AIT_VERSION}/appimagetool-${HOST_ARCH}.AppImage"
+  curl -fsSL --proto '=https' --proto-redir '=https' "$URL" -o "${TOOL_DIR}/appimagetool.AppImage"
+  echo "${AIT_SHA256}  ${TOOL_DIR}/appimagetool.AppImage" | sha256sum -c -
   chmod +x "${TOOL_DIR}/appimagetool.AppImage"
   # Extract instead of running directly — CI runners usually lack FUSE.
   ( cd "$TOOL_DIR" && ./appimagetool.AppImage --appimage-extract >/dev/null )
