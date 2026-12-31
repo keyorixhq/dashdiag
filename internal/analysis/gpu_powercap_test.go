@@ -61,3 +61,60 @@ func TestCheckGPUDevice_PowerCapStillWarns(t *testing.T) {
 		}
 	}
 }
+
+// DD-GPU-MISSING-1 item 8: a lowered cap names both numbers and says how to
+// raise it, by vendor.
+func TestCheckGPUDevice_LoweredPowerCapNamesBoth(t *testing.T) {
+	t.Parallel()
+	amd := fullLoad()
+	amd.Index, amd.TDPLimitW, amd.TDPCurrentW, amd.PowerDrawW = 1, 500, 498, 498
+	amd.SettlePower()
+	nv := models.GPUDevice{Name: "NVIDIA H100", Vendor: "nvidia", Index: 3, TempC: 60,
+		TDPLimitW: 500, TDPMaxW: 700, TDPCurrentW: 499, PowerDrawW: 499}
+	nv.SettlePower()
+	for _, c := range []struct {
+		d    models.GPUDevice
+		hint string
+	}{
+		{amd, "echo 750000000 | sudo tee /sys/class/drm/card1/device/hwmon/hwmon*/power1_cap"},
+		{nv, "nvidia-smi -i 3 -pl 700"},
+	} {
+		out := checkGPUDevice(c.d, "GPU", false)
+		var found *models.Insight
+		for i := range out {
+			if strings.Contains(out[i].Message, "TDP throttling") {
+				found = &out[i]
+			}
+		}
+		if found == nil || found.Level != "WARN" {
+			t.Fatalf("%s: want a WARN, got %+v", c.d.Vendor, out)
+		}
+		want := "(498.0W / 500.0W cap, hardware maximum 750.0W)"
+		if c.d.Vendor == "nvidia" {
+			want = "(499.0W / 500.0W cap, hardware maximum 700.0W)"
+		}
+		if !strings.Contains(found.Message, want) {
+			t.Errorf("%s: %q lacks %q", c.d.Vendor, found.Message, want)
+		}
+		if len(found.Hints) != 1 || !strings.Contains(found.Hints[0], "below the hardware maximum") ||
+			!strings.Contains(found.Hints[0], c.hint) || !strings.HasPrefix(found.Hints[0], "to fix: ") {
+			t.Errorf("%s: hints %q", c.d.Vendor, found.Hints)
+		}
+	}
+}
+
+// throttling follows the verdict: at the hardware maximum, cool, the
+// collector sets at_power_limit and not throttling, and health agrees.
+func TestSettlePower_ThrottlingMatchesVerdict(t *testing.T) {
+	t.Parallel()
+	d := fullLoad()
+	d.Throttling = false
+	d.SettlePower()
+	if !d.AtPowerLimit || d.Throttling {
+		t.Fatalf("at_power_limit %v throttling %v, want true false", d.AtPowerLimit, d.Throttling)
+	}
+	out := checkGPUDevice(d, "GPU0", false)
+	if hasLevel(out, "WARN") || !hasInsightMsg(out, "INFO", "which is the hardware maximum") {
+		t.Errorf("got %+v", out)
+	}
+}
