@@ -68,7 +68,7 @@ func runGPU(cmd *cobra.Command, _ []string) error {
 
 	if mode == output.ModeJSON {
 		// Print [] for an empty GPU list — no GPU is not an error.
-		if len(info.Devices) == 0 && len(info.NoDriver) == 0 {
+		if gpuNothingFound(info) {
 			fmt.Println("[]")
 			return nil
 		}
@@ -85,7 +85,7 @@ func printGPUReport(info *models.GPUInfo, elapsed time.Duration, mode output.Out
 
 	fmt.Println("\n🎮 GPU")
 
-	if len(info.Devices) == 0 && len(info.NoDriver) == 0 && info.Status == "" {
+	if gpuNothingFound(info) {
 		fmt.Printf("\nGPU   %s no GPU detected (virtual machine or no sysfs data)\n", asciiOr("info", iconInfoSp, mode))
 		return
 	}
@@ -96,6 +96,7 @@ func printGPUReport(info *models.GPUInfo, elapsed time.Duration, mode output.Out
 		printGPUDevice(dev, info.DriverVersion, mode)
 	}
 	printGPUNoDriver(info.NoDriver, mode)
+	printGPUMissing(info.Missing, mode)
 	printGPUSMIFailure(info, mode)
 
 	hints := gpuHints(info, steamOS, mode)
@@ -112,6 +113,12 @@ func printGPUReport(info *models.GPUInfo, elapsed time.Duration, mode output.Out
 	fmt.Println(gpuSummaryLine(info, timing, mode, v))
 }
 
+// gpuNothingFound reports a run that found no GPU and nothing to say about one.
+func gpuNothingFound(info *models.GPUInfo) bool {
+	return len(info.Devices) == 0 && len(info.NoDriver) == 0 && len(info.Missing) == 0 &&
+		info.Status == "" && info.SMIUnparsed == ""
+}
+
 func printGPUDevice(dev models.GPUDevice, driverVersion string, mode output.OutputMode) {
 	printGPUHeader(dev, driverVersion, mode)
 	printGPUTemps(dev, mode)
@@ -119,9 +126,13 @@ func printGPUDevice(dev models.GPUDevice, driverVersion string, mode output.Outp
 }
 
 // printGPUHeader renders the device identity line:
-// "[Name]  Driver: amdgpu  Mesa 24.3.1".
+// "[Name] @ 0000:83:00.0  Driver: amdgpu  Mesa 24.3.1"; NVIDIA adds
+// nvidia-smi's index ("GPU 3"), the number `nvidia-smi -i` takes.
 func printGPUHeader(dev models.GPUDevice, driverVersion string, _ output.OutputMode) {
 	var parts []string
+	if dev.Vendor == "nvidia" && dev.PCIAddr != "" {
+		parts = append(parts, fmt.Sprintf("GPU %d", dev.Index))
+	}
 	driver := dev.DRMDriver
 	if driver == "" && dev.Vendor == "nvidia" {
 		driver = "nvidia"
@@ -139,7 +150,11 @@ func printGPUHeader(dev models.GPUDevice, driverVersion string, _ output.OutputM
 	if len(parts) > 0 {
 		suffix = "  " + strings.Join(parts, "  ")
 	}
-	fmt.Printf("\n[%s]%s\n", dev.Name, suffix)
+	addr := ""
+	if dev.PCIAddr != "" {
+		addr = " @ " + dev.PCIAddr
+	}
+	fmt.Printf("\n[%s]%s%s\n", output.SanitizeControl(dev.Name), addr, suffix)
 }
 
 // printGPUTemps renders the Temperature section. Intel (and any device with no
@@ -388,6 +403,28 @@ func printGPUSMIFailure(info *models.GPUInfo, mode output.OutputMode) {
 	case "nvidia-smi-failed":
 		fmt.Printf("\nGPU — NVIDIA\n  %s  %s\n", asciiOr("warn", iconWarnSp, mode), output.SanitizeControl(info.StatusReason))
 		fmt.Println("  → check: dmesg | grep -i -E 'nvrm|xid'; lsmod | grep nvidia; install nvidia-utils if nvidia-smi is missing")
+	case "nvidia-smi-unparsed":
+		fmt.Printf("\nGPU — NVIDIA\n  %s  %s — GPU health not verified\n", asciiOr("warn", iconWarnSp, mode), output.SanitizeControl(info.StatusReason))
+		fmt.Println("  → check: nvidia-smi; dmesg | grep -i -E 'nvrm|xid'")
+	}
+	if info.SMIUnparsed != "" {
+		fmt.Printf("\nGPU — NVIDIA\n  %s  nvidia-smi output partly unreadable (%q) — not every GPU verified\n", asciiOr("warn", iconWarnSp, mode), output.SanitizeControl(info.SMIUnparsed))
+		fmt.Println("  → check: nvidia-smi; dmesg | grep -i -E 'nvrm|xid'")
+	}
+}
+
+// printGPUMissing reports GPUs bound to their vendor driver that the driver
+// does not serve (checkGPUMissing in `dsd health`: CRIT).
+func printGPUMissing(missing []models.GPUDetected, mode output.OutputMode) {
+	for _, m := range missing {
+		fmt.Printf("\nGPU — %s @ %s\n", output.SanitizeControl(m.Name), m.PCIAddr)
+		if m.Vendor == "amd" {
+			fmt.Printf("  %s  bound to amdgpu but no DRM device — not initialised, unusable and not monitored\n", asciiOr("fail", iconFail, mode))
+			fmt.Println("  → check: dmesg | grep -i amdgpu; amd-smi list")
+			continue
+		}
+		fmt.Printf("  %s  bound to the nvidia driver but nvidia-smi does not list it — unusable and not monitored\n", asciiOr("fail", iconFail, mode))
+		fmt.Println("  → check: dmesg | grep -iE 'NVRM|Xid|fell off the bus'; lspci -nnk -s " + m.PCIAddr)
 	}
 }
 
@@ -396,9 +433,16 @@ func printGPUSMIFailure(info *models.GPUInfo, mode output.OutputMode) {
 // verdict can't drift from `dsd health` (the sibling-divergence class, #275) —
 // pinned by the cmd↔health consistency test (cmd_health_consistency_test.go).
 func gpuConcerns(info *models.GPUInfo) (crits, warns int) {
-	if info.Status == "nvidia-driver-mismatch" || info.Status == "nvidia-smi-failed" {
+	switch info.Status {
+	case "nvidia-driver-mismatch", "nvidia-smi-failed", "nvidia-smi-unparsed":
 		warns++
 	}
+	if info.SMIUnparsed != "" {
+		warns++
+	}
+	// A card bound to its driver that the driver does not serve: CRIT, as in
+	// checkGPUMissing.
+	crits += len(info.Missing)
 	// A GPU with no driver bound is WARN in both paths; nouveau is not counted.
 	warns += analysis.GPUUnboundCount(*info)
 	for _, dev := range info.Devices {

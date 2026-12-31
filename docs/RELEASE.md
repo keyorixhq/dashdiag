@@ -57,6 +57,29 @@ mean "untested hardware paths."
 > committed binary fixture, CI plumbing, and a health-vs-`dsd hardware` shape
 > workaround. Keep both layers: unit/fuzz in CI + this script on real hardware.
 
+### Fake GPU matrix (optional; root, Linux)
+
+`scripts/fake-gpu-matrix.py` runs a `dsd` binary against fake NVIDIA, AMD and
+Intel GPUs: 8-card hosts, a card bound to its driver that nvidia-smi does not
+list or that has no DRM device, unreadable nvidia-smi output, RAS errors,
+hot memory, power caps, vGPU virtual functions. Each scenario runs in its own
+mount namespace with fake `/sys/class/drm`, `/sys/bus/pci/devices` and an
+nvidia-smi stub in `/usr/local/bin`; the host is not changed. It needs root
+and Linux (`unshare -m`), so it is not a CI step; the same cases run in CI as
+unit tests on the replay source (`internal/collectors/gpu_*_linux_test.go`).
+
+```bash
+make build-linux                                   # or any linux dsd binary
+sudo scripts/fake-gpu-matrix.py dist/dsd-linux-amd64   # all scenarios
+sudo scripts/fake-gpu-matrix.py --root /var/tmp/fake dist/dsd-linux-amd64 nv8_one_missing
+scripts/fake-gpu-matrix.py --list                  # scenarios and expected verdicts
+```
+
+It prints one line per scenario (`ok`/`DIFF`, expected and actual worst GPU
+level, exit codes of `dsd health` and `dsd gpu`) and exits with the number of
+differences. All data is synthetic. Run it before a release that touches the
+GPU collector or its verdicts.
+
 ## Cutting a Release
 
 ```bash

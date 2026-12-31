@@ -376,6 +376,25 @@ other datacenter parts), both commands read `device/ras/<block>_err_count` and
 | RAS file in an unexpected format, or "Query currently inaccessible" | not read | unverified INFO, exit `0` |
 | No `ras` directory, unreadable file, or all counters zero | not read | no finding |
 
+**GPUs the vendor stack does not serve (DD-GPU-MISSING-1, behaviour change).** Both
+commands compare the GPUs the kernel has bound to the vendor driver with the GPUs
+the vendor stack serves, by PCI address:
+
+| Situation | Before | Now |
+|-----------|--------|-----|
+| NVIDIA display-class card bound to `nvidia` that nvidia-smi does not list (not an SR-IOV VF, not inside a container) | the listed GPUs only, exit `0` | CRIT naming the address, exit `2` |
+| AMD GPU bound to `amdgpu` with no DRM card | not seen, exit `0` | CRIT naming the address, exit `2` |
+| nvidia-smi exits `0` but prints no line dsd can read ("No devices were found", "Unable to determine the device handle…"), with a card bound to `nvidia` | no GPU, exit `0` | unverified WARN with nvidia-smi's first line, exit `1` |
+| nvidia-smi lists GPUs but also prints lines dsd cannot read, or exits non-zero after rows | unreadable lines dropped (or every row dropped on a non-zero exit), exit `0` | the readable GPUs plus an unverified WARN, exit `1` |
+
+A missing card is CRIT like a GPU that fell off the bus: the driver claimed it, no
+workload can use it and nothing monitors it. A GPU drained on purpose
+(`nvidia-smi drain`) is not listed either; the hint says so. Findings on a host with
+several GPUs now name the card by PCI address: `GPU3 0000:07:00.0 (name)` for NVIDIA
+(nvidia-smi's index), `GPU 0000:83:00.0 (name)` for AMD and Intel (instead of the DRM
+card number, `GPU33`). A replayed bundle recorded before this change has no bus-id
+answer and no PCI listing for these checks and gets no new finding from them.
+
 ### 5. The `--blob` / `decode` round-trip
 
 `dsd health --blob` emits a gzip+base64 report block; `dsd decode` reads it back.
@@ -456,6 +475,15 @@ the kernel prints it), `bad_pages` (retired-page count, present only when the li
 was read and parsed) and `unparsed` (file names read but not in the kernel format).
 A missing `ras` means the counters were not read; it never means zero errors. A
 present `ras` with zero counts means they were read and are zero.
+
+**GPU PCI address and unserved GPUs JSON (DD-GPU-MISSING-1, additive).** A device
+may carry `pci_addr` (sysfs form, `0000:83:00.0`; omitted when not read). `index` is
+unchanged: nvidia-smi's index for NVIDIA, the DRM card number for AMD and Intel.
+`GPUInfo` may carry `missing` (`{name, vendor, pci_addr}` per card bound to its driver
+but not served), `smi_unparsed` (first unreadable nvidia-smi line, sanitized, at most
+160 characters) with `smi_unparsed_lines`, and `status` `nvidia-smi-unparsed`.
+`dsd gpu --json` prints `[]` only when nothing at all was found; before, a status
+without devices also printed `[]`.
 
 ### Hidden / experimental flags
 
