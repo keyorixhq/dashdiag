@@ -33,7 +33,8 @@ jobs:
         with: {go-version-file: go.mod, cache: true}
 
       - name: Run tests
-        run: go test -race -count=1 ./...
+        # The cmd package takes 540 to 610 s with the race detector; go test's default limit is 600 s. Same limit as ci.yml.
+        run: go test -race -count=1 -timeout 1200s ./...
 
       - name: Build all platforms
         run: |
