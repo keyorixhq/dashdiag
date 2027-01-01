@@ -147,7 +147,7 @@ func memHarmLevel(l string, h models.HarmContext, thresh Thresholds, ctrCtx plat
 		return l, ""
 	}
 	note = "; " + why
-	if top := topHolders(h.TopRSS, 3); top != "" {
+	if top := topRSSHolders(h.TopRSS, 3); top != "" {
 		note += "; largest: " + top
 	}
 	return lowerOne(l), note
@@ -198,8 +198,8 @@ func safeProcName(s string) string {
 	return b.String()
 }
 
-// topHolders formats up to n processes as "name (pid N) X GB, ...".
-func topHolders(procs []models.TrackedProcess, n int) string {
+// topRSSHolders formats up to n processes as "name (pid N) X GB, ...".
+func topRSSHolders(procs []models.TrackedProcess, n int) string {
 	var parts []string
 	for _, p := range procs {
 		if len(parts) == n {
