@@ -225,7 +225,7 @@ func TestCheckSnapper(t *testing.T) {
 		{"permission error is WARN", models.SnapperInfo{Available: true, Error: "permission denied"}, "WARN"},
 		{"run-as-root note is INFO", models.SnapperInfo{Available: true, Error: "run as root for snapshot list"}, "INFO"},
 		{"no snapshots is WARN", models.SnapperInfo{Available: true, SnapshotCount: 0}, "WARN"},
-		{"very stale is CRIT", models.SnapperInfo{Available: true, SnapshotCount: 5, LastSnapshotH: 80}, "CRIT"},
+		{"very stale is WARN, not an outage", models.SnapperInfo{Available: true, SnapshotCount: 5, LastSnapshotH: 80}, "WARN"},
 		{"stale is WARN", models.SnapperInfo{Available: true, SnapshotCount: 5, LastSnapshotH: 30}, "WARN"},
 	}
 	for _, tt := range tests {

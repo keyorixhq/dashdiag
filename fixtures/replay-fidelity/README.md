@@ -20,9 +20,10 @@ A real VMware Debian 13 (trixie) guest, captured **as root**, then sanitized
 gateway lookup-key `192.168.30.1` remains, by replay necessity). Distinctive
 because:
 
-- **Clock = CRIT** (no NTP/chrony, no open-vm-tools) — the exact verdict that the
-  clock collector previously flipped to a green `host: synced` OK when replayed
-  inside a container (#586). This is the canary.
+- **Clock = WARN** (no NTP/chrony, no open-vm-tools; CRIT before DD-NOISE-POSTURE-1,
+  WARN since because nothing on this guest depends on the clock) — the verdict
+  that the clock collector previously flipped to a green `host: synced` OK when
+  replayed inside a container (#586). This is the canary.
 - **Network = CRIT** (empty `/etc/resolv.conf`), **VMware = WARN** (no
   open-vm-tools, SCSI 30s timeout, `disk.EnableUUID` off), **KernelSec/Hardening
   = WARN**, **Firewall = INFO** (no `nft`). A broad set of env-sensitive axes.
