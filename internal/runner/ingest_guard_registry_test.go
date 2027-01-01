@@ -240,6 +240,7 @@ var modelRegistry = []any{
 	models.SMARTInfo{},
 	models.SRIOVDevice{},
 	models.SRIOVInfo{},
+	models.SSHRootLogin{},
 	models.SUSEConnectInfo{},
 	models.SecurityInfo{},
 	models.ServiceRestartInfo{},

@@ -77,7 +77,7 @@ func checkFirmware(f models.FirmwareInfo) []models.Insight {
 //
 //	WARN  — no snapshot in >24h (rollback safety window exceeded)
 //	WARN  — total snapshot space >20GB (may indicate cleanup needed)
-//	CRIT  — no snapshot in >72h (3 days without a rollback point)
+//	WARN  — no snapshot in >72h (3 days without a rollback point; advice, not an outage)
 //	INFO  — snapper available but no snapshots exist yet
 func checkSnapper(s models.SnapperInfo) []models.Insight {
 	if !s.Available {
@@ -124,7 +124,9 @@ func checkSnapper(s models.SnapperInfo) []models.Insight {
 			[]string{"to check: sudo snapper list"},
 		))
 	case s.LastSnapshotH >= 72:
-		out = append(out, insight("CRIT", fwCatSnapshots,
+		// WARN, not CRIT: a missing rollback point is advice, not an outage —
+		// nothing on the host fails because the last snapshot is old.
+		out = append(out, insight("WARN", fwCatSnapshots,
 			fmt.Sprintf("no Btrfs snapshot in %dh — system has no recent rollback point", s.LastSnapshotH),
 			[]string{
 				"to fix: snapper create --description 'manual'",
