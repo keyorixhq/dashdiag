@@ -185,7 +185,7 @@ func hostIsOstree() bool {
 }
 
 func checkGPU(gpu models.GPUInfo) []models.Insight {
-	if len(gpu.Devices) == 0 && gpu.Status == "" && len(gpu.NoDriver) == 0 {
+	if len(gpu.Devices) == 0 && gpu.Status == "" && len(gpu.NoDriver) == 0 && len(gpu.Missing) == 0 {
 		return nil // no GPU found — nothing to judge
 	}
 	var out []models.Insight
@@ -208,7 +208,24 @@ func checkGPU(gpu models.GPUInfo) []models.Insight {
 				"to inspect: lsmod | grep nvidia",
 			},
 		))
+	case "nvidia-smi-unparsed":
+		out = append(out, unverifiedInsight(models.ReasonParse, "WARN", corrCatGPU,
+			"NVIDIA GPU bound to the nvidia driver, but "+gpu.StatusReason+" — GPU health not verified",
+			[]string{
+				"to inspect: nvidia-smi",
+				"to inspect: dmesg | grep -i -E 'nvrm|xid'",
+			},
+		))
 	}
+	if gpu.SMIUnparsed != "" {
+		msg := fmt.Sprintf("nvidia-smi printed %d line(s) dsd cannot read (%q) — the GPUs on them not verified", gpu.SMIUnparsedLines, gpu.SMIUnparsed)
+		if gpu.SMIUnparsedLines == 0 {
+			msg = fmt.Sprintf("nvidia-smi reported an error after listing GPUs (%q) — not every GPU verified", gpu.SMIUnparsed)
+		}
+		out = append(out, unverifiedInsight(models.ReasonParse, "WARN", corrCatGPU, msg,
+			[]string{"to inspect: nvidia-smi", "to inspect: dmesg | grep -i -E 'nvrm|xid'"}))
+	}
+	out = append(out, checkGPUMissing(gpu.Missing)...)
 
 	// NVIDIA detected but driver/nvidia-smi not available
 	if gpu.Status == "nvidia-no-driver" {
@@ -221,9 +238,63 @@ func checkGPU(gpu models.GPUInfo) []models.Insight {
 	for _, dev := range gpu.Devices {
 		prefix := dev.Name
 		if len(gpu.Devices) > 1 {
-			prefix = fmt.Sprintf("GPU%d (%s)", dev.Index, dev.Name)
+			prefix = GPUMultiPrefix(dev)
 		}
 		out = append(out, checkGPUDevice(dev, prefix, steamOS)...)
+	}
+	return out
+}
+
+// GPUMultiPrefix names one GPU of several in a finding. With its PCI address
+// known: "GPU3 0000:07:00.0 (name)" for NVIDIA (nvidia-smi's index) and
+// "GPU 0000:83:00.0 (name)" for AMD and Intel, whose Index is the DRM card
+// number (card33), which no vendor tool counts by. Without it, "GPU<index>".
+func GPUMultiPrefix(dev models.GPUDevice) string {
+	switch {
+	case dev.PCIAddr == "":
+		return fmt.Sprintf("GPU%d (%s)", dev.Index, dev.Name)
+	case dev.Vendor == "nvidia":
+		return fmt.Sprintf("GPU%d %s (%s)", dev.Index, dev.PCIAddr, dev.Name)
+	default:
+		return fmt.Sprintf("GPU %s (%s)", dev.PCIAddr, dev.Name)
+	}
+}
+
+// checkGPUMissing reports GPUs bound to their vendor driver that the driver
+// does not serve: not listed by nvidia-smi, or no amdgpu DRM device. CRIT, as
+// for a GPU that fell off the bus (Unreadable): the card is in the host and
+// claimed by the driver, but no workload can use it and nothing monitors it.
+func checkGPUMissing(missing []models.GPUDetected) []models.Insight {
+	var nv, amd []string
+	for _, m := range missing {
+		if m.Vendor == "amd" {
+			amd = append(amd, m.PCIAddr)
+		} else {
+			nv = append(nv, m.PCIAddr)
+		}
+	}
+	var out []models.Insight
+	if len(nv) > 0 {
+		out = append(out, insight("CRIT", corrCatGPU,
+			fmt.Sprintf("%d NVIDIA GPU(s) bound to the nvidia driver but not listed by nvidia-smi (%s) — unusable and not monitored (fallen off the bus or failed to initialise)",
+				len(nv), strings.Join(nv, ", ")),
+			[]string{
+				"to inspect: dmesg | grep -iE 'NVRM|Xid|fell off the bus|RmInitAdapter'",
+				"to inspect: lspci -nnk -s " + nv[0],
+				"note: a GPU drained on purpose (nvidia-smi drain) is not listed either",
+			},
+		))
+	}
+	if len(amd) > 0 {
+		out = append(out, insight("CRIT", corrCatGPU,
+			fmt.Sprintf("%d AMD GPU(s) bound to amdgpu without a DRM device (%s) — not initialised, unusable and not monitored",
+				len(amd), strings.Join(amd, ", ")),
+			[]string{
+				"to inspect: dmesg | grep -i amdgpu",
+				"to inspect: ls /sys/bus/pci/devices/" + amd[0] + "/drm",
+				"to inspect: amd-smi list",
+			},
+		))
 	}
 	return out
 }
@@ -409,24 +480,23 @@ func checkGPUDevice(dev models.GPUDevice, prefix string, steamOS bool) []models.
 			nil,
 		))
 	} else if dev.Throttling {
-		hint := "to inspect: raise the power cap or improve cooling if more performance is needed"
-		if steamOS {
+		hint := "to inspect: " + GPUPowerCapAdvice(dev)
+		switch {
+		case steamOS:
 			hint = "to fix: on Steam Deck, increase the TDP limit in Performance settings when plugged in"
+		case dev.PowerCapBelowMax():
+			hint = "to fix: " + GPUPowerCapAdvice(dev)
 		}
 		out = append(out, insight("WARN", corrCatGPU,
-			fmt.Sprintf("%s TDP throttling — at power limit (%.1fW / %.1fW)", prefix, dev.TDPCurrentW, dev.TDPLimitW),
+			fmt.Sprintf("%s TDP throttling — at power limit %s", prefix, GPUPowerText(dev)),
 			[]string{hint},
 		))
 	}
 	// VRAM pressure: one finding at the higher severity (GPUVRAMLevel skips
 	// APUs), with the vendor's own tool and advice that fits the card class.
-	if l := GPUVRAMLevel(dev); l != "" {
-		msg := fmt.Sprintf("%s %s %.0f%% — high memory pressure", prefix, gpuVRAMMarker, GPUVRAMPct(dev))
-		if dev.MemTotalMB > 0 {
-			msg = fmt.Sprintf("%s %s %.0f%% (%d/%d MB) — high memory pressure", prefix, gpuVRAMMarker, GPUVRAMPct(dev), dev.MemUsedMB, dev.MemTotalMB)
-		}
-		inspect, fix := GPUVRAMAdvice(dev)
-		out = append(out, insight(l, corrCatGPU, msg, []string{"to inspect: " + inspect, "to fix: " + fix}))
+	// GPUVRAMVerdict judges it by who holds the memory when that was read.
+	if f, ok := gpuVRAMInsight(dev, prefix); ok {
+		out = append(out, f)
 	}
 	// DPM stuck low (deep-only field) — performance capped after failed power
 	// management. Gated on UtilPct: many power profiles (laptop battery-saver,
@@ -828,3 +898,21 @@ func GPUECCChangePending(dev models.GPUDevice) bool {
 // CPUTempCritC is the CPU temperature (°C) at or above which the CPU Thermal
 // check is CRIT. Shared with `dsd cpu`'s closing line so the two cannot disagree.
 const CPUTempCritC = 95.0
+
+// gpuVRAMInsight is checkGPUDevice's VRAM finding. The message keeps
+// gpuVRAMMarker: the correlation engine keys on it.
+func gpuVRAMInsight(dev models.GPUDevice, prefix string) (models.Insight, bool) {
+	v := GPUVRAMVerdict(dev)
+	if v.Level == "" {
+		return models.Insight{}, false
+	}
+	msg := fmt.Sprintf("%s %s %.0f%% — %s", prefix, gpuVRAMMarker, GPUVRAMPct(dev), v.What)
+	if dev.MemTotalMB > 0 {
+		msg = fmt.Sprintf("%s %s %.0f%% (%d/%d MB) — %s", prefix, gpuVRAMMarker, GPUVRAMPct(dev), dev.MemUsedMB, dev.MemTotalMB, v.What)
+	}
+	hints := []string{"to inspect: " + v.Inspect}
+	if v.Fix != "" {
+		hints = append(hints, "to fix: "+v.Fix)
+	}
+	return insight(v.Level, corrCatGPU, msg, hints), true
+}

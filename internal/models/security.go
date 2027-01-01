@@ -32,6 +32,17 @@ type SecurityInfo struct {
 	SSHMACs          string `json:"ssh_macs,omitempty"`
 	SSHKexAlgorithms string `json:"ssh_kex_algorithms,omitempty"`
 	SSHAuditSource   string `json:"ssh_audit_source,omitempty"` // "sshd -T" or "file"
+	// Inputs of the root-login verdict (models.SSHRootPasswordLogin).
+	SSHPermitRootMode     string `json:"ssh_permit_root_mode,omitempty"`       // PermitRootLogin value, lowercased ("" = not read)
+	SSHKbdInteractiveAuth bool   `json:"ssh_kbd_interactive_auth,omitempty"`   // KbdInteractive/ChallengeResponseAuthentication yes (PAM can prompt for a password)
+	SSHAuthMethods        string `json:"ssh_authentication_methods,omitempty"` // AuthenticationMethods value ("any" or method lists)
+	// SSHMatchScanned is true when sshd_config and its Includes were read
+	// completely, so SSHMatchAuthOverride is a reading, not a guess. Older
+	// capture bundles never recorded the file when sshd -T worked: false there.
+	SSHMatchScanned bool `json:"ssh_match_scanned,omitempty"`
+	// SSHMatchAuthOverride is true when a Match block sets PermitRootLogin or a
+	// password-related directive: sshd -T prints the global policy only.
+	SSHMatchAuthOverride bool `json:"ssh_match_auth_override,omitempty"`
 	// SSHConfigUnreadable is true when an sshd_config exists but could not be read
 	// (permission denied — non-root on RHEL where the file is mode 600 and
 	// `sshd -T` also needs root). Without this, the SSH directives stay at their

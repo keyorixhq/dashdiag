@@ -27,6 +27,7 @@ const (
 func ApplyThresholds(results []runner.Result, thresh Thresholds, _ platform.CloudEnvironment, ctrCtx platform.ContainerContext) []models.Insight {
 	// Pre-scan results to extract context shared across checks.
 	prescan := prescanContext(results, &thresh)
+	clockDeps := clockDependents(results)
 
 	// Inject SELinux enforcing state + ZFS-pool presence into SystemdInfo for
 	// cross-check hints / failure-severity gating (§O.2); inject swap-activity into
@@ -73,6 +74,13 @@ func ApplyThresholds(results []runner.Result, thresh Thresholds, _ platform.Clou
 			}
 		case models.SwapInfo:
 			d.Harm = prescan.harm
+			results[i].Data = d
+		case *models.ClockInfo:
+			if d != nil {
+				d.Dependents = clockDeps
+			}
+		case models.ClockInfo:
+			d.Dependents = clockDeps
 			results[i].Data = d
 		case *models.CgroupMemoryInfo:
 			if d != nil {

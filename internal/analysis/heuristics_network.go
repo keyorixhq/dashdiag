@@ -7,6 +7,7 @@ import (
 
 	"github.com/keyorixhq/dashdiag/internal/collectors"
 	"github.com/keyorixhq/dashdiag/internal/models"
+	"github.com/keyorixhq/dashdiag/internal/runner"
 )
 
 const catNetwork = "Network"
@@ -698,25 +699,118 @@ func checkInterfaceMTU(net models.NetworkInfo) []models.Insight {
 	return out
 }
 
+// clockDependents names what dsd detected on this host that fails when the
+// clock drifts. Only facts other collectors already read count: a clustered
+// Proxmox VE node (corosync), a Pacemaker/Corosync stack, a Ceph node (monitors
+// raise MON_CLOCK_SKEW above mon_clock_drift_allowed, 0.05 s), an etcd member
+// (listening on 2379/2380; etcd warns on peer clock drift over 1 s) and a
+// Kerberos KDC (listening on 88; the default clockskew is 300 s). Kerberos/AD
+// clients are not detected by dsd and so cannot raise the level.
+func clockDependents(results []runner.Result) []string {
+	var deps []string
+	add := func(d string) {
+		for _, x := range deps {
+			if x == d {
+				return
+			}
+		}
+		deps = append(deps, d)
+	}
+	for _, r := range results {
+		if r.Err != nil {
+			continue
+		}
+		switch d := r.Data.(type) {
+		case *models.PVEInfo:
+			if d != nil && d.ClusterName != "" && len(d.Nodes) > 1 {
+				add("Proxmox VE cluster")
+			}
+		case models.PVEInfo:
+			if d.ClusterName != "" && len(d.Nodes) > 1 {
+				add("Proxmox VE cluster")
+			}
+		case *models.HAInfo:
+			if d != nil && d.Available {
+				add("Pacemaker/Corosync cluster")
+			}
+		case models.HAInfo:
+			if d.Available {
+				add("Pacemaker/Corosync cluster")
+			}
+		case *models.CephInfo:
+			if d != nil && (d.Available || d.Configured) {
+				add("Ceph")
+			}
+		case models.CephInfo:
+			if d.Available || d.Configured {
+				add("Ceph")
+			}
+		case *models.SecurityInfo:
+			if d != nil {
+				for _, x := range portDependents(d.ListeningPorts) {
+					add(x)
+				}
+			}
+		case models.SecurityInfo:
+			for _, x := range portDependents(d.ListeningPorts) {
+				add(x)
+			}
+		}
+	}
+	return deps
+}
+
+// portDependents maps listening ports to clock-dependent services.
+func portDependents(ports []models.PortEntry) []string {
+	var out []string
+	etcd, kdc := false, false
+	for _, p := range ports {
+		switch p.Port {
+		case 2379, 2380:
+			etcd = true
+		case 88:
+			kdc = true
+		}
+	}
+	if etcd {
+		out = append(out, "etcd")
+	}
+	if kdc {
+		out = append(out, "Kerberos KDC")
+	}
+	return out
+}
+
+// checkClock judges NTP sync. An unsynchronized clock is WARN: dsd reads the
+// kernel's sync flag (adjtimex), not the offset to a time source, and drift on
+// its own breaks nothing at once. It is CRIT when something detected on the host
+// depends on the clock (clockDependents), and stays CRIT when the sync state
+// itself could not be read (Source "unavailable"), as before. A large measured
+// offset is judged separately below (ntp_offset_crit_ms).
 func checkClock(clock models.ClockInfo, thresh Thresholds) []models.Insight {
 	var out []models.Insight
 	if !clock.Synced {
-		// RTCInLocalTZ alone doesn't mean NTP is truly broken — the kernel
-		// reports unsynchronized when RTC is in local time (dual-boot Windows),
-		// but NTP may be actively syncing. Downgrade to WARN in this case.
-		level := "CRIT"
-		if clock.RTCInLocalTZ {
-			level = "WARN"
-		}
-		msg := "NTP is not synchronized"
 		hints := []string{
 			"to inspect: timedatectl status",
 			"to inspect: chronyc tracking",
 			"to inspect: systemctl status chronyd ntpd",
 		}
-		if clock.RTCInLocalTZ {
+		level, msg := "WARN", "NTP is not synchronized — offset to a time source not measured"
+		switch {
+		case clock.RTCInLocalTZ:
+			// RTCInLocalTZ alone doesn't mean NTP is truly broken — the kernel
+			// reports unsynchronized when RTC is in local time (dual-boot Windows),
+			// but NTP may be actively syncing.
 			msg = "RTC is in local timezone — NTP reports unsync (common on dual-boot with Windows)"
-			hints = append(hints, "to fix: timedatectl set-local-rtc 0 (switches RTC to UTC, resolves the false CRIT)")
+			hints = append(hints, "to fix: timedatectl set-local-rtc 0 (switches RTC to UTC, resolves the false unsync)")
+		case clock.Source == "unavailable":
+			level, msg = "CRIT", "NTP is not synchronized"
+			hints = append(hints, "note: no sync daemon was found and the sync state could not be read otherwise, so this is not lowered")
+		case len(clock.Dependents) > 0:
+			level = "CRIT"
+			msg = "NTP is not synchronized — " + strings.Join(clock.Dependents, ", ") + " on this host depends on the clock"
+		default:
+			hints = append(hints, "note: WARN, not CRIT: dsd reads the kernel sync flag, not the offset to a time source, and found nothing on this host that depends on the clock (cluster, Ceph, etcd, Kerberos KDC)")
 		}
 		out = append(out, insight(level, "Clock", msg, hints))
 	}

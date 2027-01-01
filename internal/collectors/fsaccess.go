@@ -193,6 +193,19 @@ func readFile(path string) ([]byte, error) {
 	return capFileBytes(data), nil
 }
 
+// readFileProbe is readFile for an input older capture bundles never recorded:
+// on replay a miss is not counted as a recording gap (source.ReadFileProbe).
+func readFileProbe(path string) ([]byte, error) {
+	if statSizeHint(path) > maxSafeReadBytes {
+		return nil, errFileTooLarge
+	}
+	data, err := source.ReadFileProbe(curSource(), path)
+	if err != nil {
+		return nil, err
+	}
+	return capFileBytes(data), nil
+}
+
 // glob expands a shell pattern (filepath.Glob semantics) via the active
 // source, capped at maxCappedDirEntries matches.
 func glob(pattern string) ([]string, error) {

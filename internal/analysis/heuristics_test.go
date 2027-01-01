@@ -398,8 +398,8 @@ func TestClockNilPointer(t *testing.T) {
 
 func TestClockNotSynced(t *testing.T) {
 	insights := ApplyThresholds(res(models.ClockInfo{Synced: false, OffsetMs: -1}), defaultThresh, platform.EnvBareMetal, platform.ContainerContext{})
-	if !hasLevel(insights, "CRIT") {
-		t.Error("expected CRIT for unsynced clock")
+	if hasLevel(insights, "CRIT") || !hasLevel(insights, "WARN") {
+		t.Errorf("unsynced clock with nothing depending on it: want WARN, got %+v", insights)
 	}
 }
 

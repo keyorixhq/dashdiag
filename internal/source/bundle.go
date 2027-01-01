@@ -165,6 +165,11 @@ func (b *Bundle) getFile(path string) (fileRec, bool) {
 // path, so a raw bundle carries both the inputs and the report they produced.
 func (b *Bundle) PutFile(path string, data []byte) { b.putFile(path, data, nil) }
 
+// PutFileErr records a read of path that failed with err, as a live capture
+// does: replay returns an error that errors.Is os.ErrNotExist or
+// os.ErrPermission like the original.
+func (b *Bundle) PutFileErr(path string, err error) { b.putFile(path, nil, err) }
+
 // PutCached seeds a Cached()-backed lookup (e.g. lookPath's "lookpath/<tool>"
 // key, or any other collectors.curSource().Cached() probe) for Replay.Cached,
 // mirroring PutFile. Lets a test/fuzz harness resolve a tool's $PATH — or any

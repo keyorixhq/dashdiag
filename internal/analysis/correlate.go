@@ -595,14 +595,23 @@ func ruleNFSStaleProcessHang(idx map[string]indexEntry) (Correlation, bool) {
 // breaks Kerberos/2FA, so the fix is time sync, not the cert or credentials.
 //
 // Required signals:
-//   - Clock CRIT                (NTP unsynced or large offset)
-//   - TLS CRIT OR Auth WARN     (cert validation or authentication failing)
+//   - Clock CRIT                (NTP unsynced on a clock-dependent host, or large offset)
+//     AND TLS CRIT OR Auth WARN (cert validation or authentication failing)
+//   - OR Clock WARN "NTP is not synchronized" AND TLS CRIT
+//
+// An unsynchronized clock is WARN on a host with nothing detected that depends
+// on it (checkClock); a failing certificate next to it is still the outage this
+// rule explains, so that pair keeps firing. Auth WARN alone (failed logins are
+// common) does not pair with a clock WARN.
 func ruleClockSkewTLSAuth(idx map[string]indexEntry) (Correlation, bool) {
 	clockCrit := exact(idx, "Clock", "CRIT")
+	clockUnsynced := exact(idx, "Clock", "WARN") &&
+		strings.HasPrefix(idx[strings.ToLower("Clock")].message, "NTP is not synchronized")
 	tlsCrit := exact(idx, corrCatTLS, "CRIT")
-	authFired := atLeast(idx, "Auth", "WARN")
+	authFired := clockCrit && atLeast(idx, "Auth", "WARN")
 
-	if !clockCrit || (!tlsCrit && !authFired) {
+	fired := (clockCrit && (tlsCrit || authFired)) || (clockUnsynced && tlsCrit)
+	if !fired {
 		return Correlation{}, false
 	}
 
