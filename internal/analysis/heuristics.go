@@ -55,9 +55,25 @@ func ApplyThresholds(results []runner.Result, thresh Thresholds, _ platform.Clou
 		case *models.CPUInfo:
 			if d != nil {
 				d.HostCPULimitMHz = prescan.vmwareCPULimitMHz
+				d.Harm = prescan.harm
 			}
 		case models.CPUInfo:
 			d.HostCPULimitMHz = prescan.vmwareCPULimitMHz
+			d.Harm = prescan.harm
+			results[i].Data = d
+		case *models.MemoryInfo:
+			if d != nil {
+				d.Harm = prescan.harm
+			}
+		case models.MemoryInfo:
+			d.Harm = prescan.harm
+			results[i].Data = d
+		case *models.SwapInfo:
+			if d != nil {
+				d.Harm = prescan.harm
+			}
+		case models.SwapInfo:
+			d.Harm = prescan.harm
 			results[i].Data = d
 		case *models.ClockInfo:
 			if d != nil {
@@ -282,6 +298,7 @@ type prescanResult struct {
 	swapActive        bool // swap is configured AND in use (gates vm.swappiness check)
 	vmwareCPULimitMHz int  // host-imposed VMware CPU cap, MHz (§N.4 steal attribution); 0 = none/unknown
 	cgroupMem         models.CgroupMemContext
+	harm              models.HarmContext // PSI, OOM, paging, top holders for CPU/Memory/Swap (harm.go)
 }
 
 // prescanContext walks the collector results once to extract context shared
@@ -301,6 +318,7 @@ func prescanContext(results []runner.Result, thresh *Thresholds) prescanResult {
 			continue
 		}
 		prescanCgroupMemContext(&p.cgroupMem, r.Data)
+		prescanHarm(&p.harm, r.Data)
 		switch d := r.Data.(type) {
 		case models.PackagesInfo:
 			if d.PackageManager != "" {
@@ -859,9 +877,9 @@ func applyOne(data any, thresh Thresholds, ctrCtx platform.ContainerContext) []m
 	case *models.DiskInfo:
 		return checkDisk(*d, thresh)
 	case models.SwapInfo:
-		return checkSwap(d, thresh)
+		return checkSwap(d, thresh, ctrCtx)
 	case *models.SwapInfo:
-		return checkSwap(*d, thresh)
+		return checkSwap(*d, thresh, ctrCtx)
 	case models.IOInfo:
 		return checkIO(d, thresh)
 	case *models.IOInfo:

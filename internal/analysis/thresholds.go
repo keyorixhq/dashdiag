@@ -149,6 +149,14 @@ type Thresholds struct {
 	// CPULoadPct is detected at runtime from CPUInfo and used to
 	// contextualise thermal readings — high temp at low load = cooling issue.
 	CPULoadPct float64
+
+	// Set by ApplyPolicy when the policy file sets any threshold of that
+	// resource. The harm-based levels (harm.go) only ever lower a finding whose
+	// threshold is dsd's default; a number the user chose always wins.
+	CPUSetByPolicy  bool
+	RAMSetByPolicy  bool
+	SwapSetByPolicy bool
+	DiskSetByPolicy bool
 }
 
 func DefaultThresholds(env platform.CloudEnvironment) Thresholds {

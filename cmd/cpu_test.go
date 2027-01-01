@@ -140,8 +140,19 @@ func TestCPUConcernCountMatchesAnalysisBoundaries(t *testing.T) {
 		{"temp at boundary", nil, &models.ThermalInfo{CPUTempC: analysis.CPUTempCritC}, 1},
 	}
 	for _, tc := range cases {
-		if got := cpuConcernCount(tc.cpu, tc.thermal, 4, true); got != tc.want {
+		if got := cpuConcernCount("", tc.cpu, tc.thermal); got != tc.want {
 			t.Errorf("%s: cpuConcernCount = %d, want %d", tc.name, got, tc.want)
+		}
+	}
+}
+
+// A busy CPU is a concern exactly when `dsd health` rates it CRIT: a busy CPU
+// nothing waits for (INFO there) must not read as a concern here.
+func TestCPUConcernCountFollowsHealthLevel(t *testing.T) {
+	busy := &models.CPUInfo{UsagePct: 97}
+	for level, want := range map[string]int{"CRIT": 1, "WARN": 0, "INFO": 0, "": 0} {
+		if got := cpuConcernCount(level, busy, nil); got != want {
+			t.Errorf("level %q: cpuConcernCount = %d, want %d", level, got, want)
 		}
 	}
 }

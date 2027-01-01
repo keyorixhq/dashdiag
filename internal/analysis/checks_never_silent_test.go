@@ -145,7 +145,7 @@ var neverSilentChecks = []neverSilentCheck{
 		name:    "checkSwap: /proc/swaps and zram unreadable",
 		checkFn: "checkSwap",
 		run: func() []models.Insight {
-			return checkSwap(models.SwapInfo{SwapsUnreadable: true, ZramUnreadable: true}, DefaultThresholds(platform.EnvBareMetal))
+			return checkSwap(models.SwapInfo{SwapsUnreadable: true, ZramUnreadable: true}, DefaultThresholds(platform.EnvBareMetal), platform.ContainerContext{})
 		},
 		wantSubstr: "/proc/swaps could not be read",
 	},

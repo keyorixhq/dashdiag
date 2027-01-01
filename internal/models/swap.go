@@ -17,4 +17,8 @@ type SwapInfo struct {
 	// ZramUnreadable is true when the zram device list or a device's disksize/
 	// mm_stat could not be read, leaving ZramUsedPct a lower bound or 0.
 	ZramUnreadable bool `json:"zram_unreadable,omitempty"`
+
+	// Harm is cross-collector evidence (PSI, OOM, paging, top holders) the
+	// analysis pre-scan fills in; never saved. See HarmContext.
+	Harm HarmContext `json:"-"`
 }

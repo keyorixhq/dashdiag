@@ -29,6 +29,22 @@ func cpuSampleFailedInsight(cpu models.CPUInfo) []models.Insight {
 		[]string{"to inspect: vmstat 1 5", "to inspect: head -8 /proc/stat"})}
 }
 
+// cpuBusyInsight is the corroborated busy-CPU finding: l is the level by use,
+// lowered by the harm evidence (cpuHarmLevel) when it shows no task waiting.
+func cpuBusyInsight(cpu models.CPUInfo, l string, thresh Thresholds, ctrCtx platform.ContainerContext) models.Insight {
+	msg := fmt.Sprintf("%.0f", cpu.UsagePct) + cpuUsageMsg
+	if cpu.LoadAvg1 > 0 {
+		msg += fmt.Sprintf(" — load avg %.2f across %d CPUs", cpu.LoadAvg1, cpu.NumCPU)
+	}
+	level, note := cpuHarmLevel(l, cpu.Harm, thresh, ctrCtx)
+	ins := insight(level, corrCatCPULoad,
+		msg+note,
+		[]string{"to inspect: uptime", inspectPsCPUHead, "to inspect: top -b -n1 | head -25"},
+	)
+	lowered(&ins, l, note)
+	return ins
+}
+
 func checkCPU(cpu models.CPUInfo, thresh Thresholds, ctrCtx platform.ContainerContext) []models.Insight {
 	var out []models.Insight
 	out = append(out, cpuSampleFailedInsight(cpu)...)
@@ -65,14 +81,7 @@ func checkCPU(cpu models.CPUInfo, thresh Thresholds, ctrCtx platform.ContainerCo
 	if l := levelPct(checkPct, thresh.CPULoadWarnMultiplier*100, thresh.CPULoadCritMultiplier*100); l != "" {
 		switch {
 		case !usingInstantaneous || loadCorroborated:
-			msg := fmt.Sprintf("%.0f%% CPU (user+sys)", cpu.UsagePct)
-			if cpu.LoadAvg1 > 0 {
-				msg += fmt.Sprintf(" — load avg %.2f across %d CPUs", cpu.LoadAvg1, cpu.NumCPU)
-			}
-			out = append(out, insight(l, corrCatCPULoad,
-				msg,
-				[]string{"to inspect: uptime", inspectPsCPUHead, "to inspect: top -b -n1 | head -25"},
-			))
+			out = append(out, cpuBusyInsight(cpu, l, thresh, ctrCtx))
 		default:
 			// internal-analysis-07-02: checkPct crossed a WARN/CRIT threshold
 			// via the instantaneous /proc/stat sample, but the load-avg
@@ -203,10 +212,16 @@ func checkMemory(mem models.MemoryInfo, thresh Thresholds, ctrCtx platform.Conta
 		} else {
 			memHints = []string{inspectFreeH, inspectPsMemHead}
 		}
-		out = append(out, insight(l, "Memory",
-			fmt.Sprintf("RAM usage at %.0f%% (%.1f GB free of %.1f GB total)", mem.UsedPct, mem.FreeGB, mem.TotalGB),
-			memHints,
-		))
+		msg := fmt.Sprintf("RAM usage at %.0f%% (%.1f GB free of %.1f GB total)", mem.UsedPct, mem.FreeGB, mem.TotalGB)
+		level, note := memHarmLevel(l, mem.Harm, thresh, ctrCtx)
+		if note != "" {
+			// Linux usage is (MemTotal - MemAvailable) / MemTotal: say so, since
+			// "free" in free(1) means something smaller.
+			msg = fmt.Sprintf("RAM usage at %.0f%% by MemAvailable (%.1f GB available of %.1f GB total)", mem.UsedPct, mem.FreeGB, mem.TotalGB) + note
+		}
+		ins := insight(level, "Memory", msg, memHints)
+		lowered(&ins, l, note)
+		out = append(out, ins)
 	}
 	// CommitLimit is only ENFORCED in strict-accounting mode (vm.overcommit_memory=2).
 	// In the default heuristic mode (0) and always-overcommit mode (1), Committed_AS
@@ -265,7 +280,7 @@ func swapUnreadableInsights(swap models.SwapInfo) []models.Insight {
 	return out
 }
 
-func checkSwap(swap models.SwapInfo, thresh Thresholds) []models.Insight {
+func checkSwap(swap models.SwapInfo, thresh Thresholds, ctrCtx platform.ContainerContext) []models.Insight {
 	out := swapUnreadableInsights(swap)
 	if swap.MemPressureLevel > 0 {
 		if swap.MemPressureLevel > 1 {
@@ -294,10 +309,13 @@ func checkSwap(swap models.SwapInfo, thresh Thresholds) []models.Insight {
 	// rate branch below (the `<= SwapActivityWarn` guard keeps the two from doubling).
 	switch {
 	case swap.UsedPct >= thresh.SwapCritPct:
-		out = append(out, insight("CRIT", "Swap",
-			fmt.Sprintf("swap %.0f%% full (%.1f GB used) — near exhaustion; the OOM killer starts when swap fills", swap.UsedPct, swap.UsedGB),
+		level, note := swapFullHarmLevel(swap.Harm, thresh, ctrCtx)
+		ins := insight(level, "Swap",
+			fmt.Sprintf("swap %.0f%% full (%.1f GB used) — near exhaustion; the OOM killer starts when swap fills", swap.UsedPct, swap.UsedGB)+note,
 			[]string{inspectFreeH, inspectPsMemHead, inspectVMStat},
-		))
+		)
+		lowered(&ins, "CRIT", note)
+		out = append(out, ins)
 	case swap.UsedPct >= thresh.SwapWarnPct && maxAct > 0 && maxAct <= thresh.SwapActivityWarn:
 		out = append(out, insight("WARN", "Swap",
 			fmt.Sprintf("swap %.0f%% used (%.1f GB) and paging — memory may be under real pressure", swap.UsedPct, swap.UsedGB),

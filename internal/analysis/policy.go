@@ -317,6 +317,12 @@ func ApplyPolicy(t Thresholds, p *PolicyFile) Thresholds {
 	if p == nil {
 		return t
 	}
+	// A threshold the user set is the user's call: the harm-based levels
+	// (harm.go) never lower a finding whose threshold came from the policy file.
+	t.RAMSetByPolicy = p.RAMWarnPct > 0 || p.RAMCritPct > 0
+	t.CPUSetByPolicy = p.CPULoadWarnMultiplier > 0 || p.CPULoadCritMultiplier > 0
+	t.SwapSetByPolicy = p.SwapWarnPct > 0 || p.SwapCritPct > 0 || p.SwapActivityWarn > 0 || p.SwapActivityCrit > 0
+	t.DiskSetByPolicy = p.DiskWarnPct > 0 || p.DiskCritPct > 0
 	if p.RAMWarnPct > 0 {
 		t.RAMWarnPct = p.RAMWarnPct
 	}

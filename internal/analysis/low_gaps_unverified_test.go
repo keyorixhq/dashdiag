@@ -55,7 +55,7 @@ func TestCheckKVMGuest_StealUnreadable(t *testing.T) {
 
 func TestCheckSwap_UnreadableIsUnverified(t *testing.T) {
 	t.Parallel()
-	got := checkSwap(models.SwapInfo{SwapsUnreadable: true, ZramUnreadable: true}, DefaultThresholds(platform.EnvBareMetal))
+	got := checkSwap(models.SwapInfo{SwapsUnreadable: true, ZramUnreadable: true}, DefaultThresholds(platform.EnvBareMetal), platform.ContainerContext{})
 	if !hasUnverified(got, "/proc/swaps could not be read") || !hasUnverified(got, "zram") {
 		t.Errorf("missing Unverified insights: %+v", got)
 	}
