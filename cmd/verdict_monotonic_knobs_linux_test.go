@@ -205,6 +205,10 @@ func monoKnobs() []monoKnob {
 				// the instantaneous usage sample overrides the load ratio when > 0; zero it so
 				// the load-average path is the one under test.
 				bt.setCached("cpu/usage-sample", []byte(`{"usage_pct":0,"steal_pct":0,"iowait_pct":0,"ctx_switch_rate":0,"run_queue":0,"procs_blocked":0}`))
+				// tasks wait for CPU (PSI some 50% over 60 s and 300 s): the harm rule keeps the
+				// load-ratio level, so the documented boundary is the one under test. With the
+				// fixture's own near-zero PSI a busy CPU is INFO by design (DD-NOISE-RESOURCE-1).
+				bt.setFile("/proc/pressure/cpu", []byte("some avg10=50.00 avg60=50.00 avg300=50.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n"))
 			},
 			drop: func(bt *bundleTree) bool { return bt.dropFile(pathLoadavg) },
 			bound: func() []boundCase {

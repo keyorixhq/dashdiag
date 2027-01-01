@@ -48,4 +48,8 @@ type CPUInfo struct {
 	OnlineCPUs   int    `json:"online_cpus,omitempty"`   // /sys/devices/system/cpu/online count (actually used)
 	SMTControl   string `json:"smt_control,omitempty"`   // smt/control: on|off|forceoff|notsupported
 	CPUsIsolated bool   `json:"cpus_isolated,omitempty"` // isolcpus= / nohz_full= in /proc/cmdline (offline is intentional)
+
+	// Harm is cross-collector evidence (PSI, OOM, paging, top holders) the
+	// analysis pre-scan fills in; never saved. See HarmContext.
+	Harm HarmContext `json:"-"`
 }

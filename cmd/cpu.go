@@ -35,15 +35,8 @@ var cpuCmd = &cobra.Command{
 	RunE:  runCPU,
 }
 
-func runCPU(cmd *cobra.Command, _ []string) error {
-	ctx := context.Background()
-	plain, _ := cmd.Flags().GetBool("plain")
-	isJSON, _ := cmd.Flags().GetBool("json")
-	mode := output.DetectMode(plain, false, "")
-
-	ctrCtx := platform.DetectContainerContext()
-	start := time.Now()
-
+// cpuCollectors is what `dsd cpu` reads.
+func cpuCollectors(ctrCtx platform.ContainerContext) []runner.Collector {
 	// Run through runner.RunAll rather than calling Collect(ctx) directly —
 	// the runner owns concurrency and bounds each collector with its own
 	// per-collector timeout (cmd-02-02); a hung collector can no longer hang
@@ -59,6 +52,25 @@ func runCPU(cmd *cobra.Command, _ []string) error {
 	if ctrCtx.InContainer {
 		cols = append(cols, collectors.NewContainerGuestCollector())
 	}
+	// PSI decides how serious a busy CPU is (analysis/harm.go); without it here
+	// `dsd cpu` would judge the same reading by use alone and disagree with
+	// `dsd health` on the level and the exit code.
+	if collectors.IsPSIAvailable() {
+		cols = append(cols, collectors.NewPressureCollector())
+	}
+	return cols
+}
+
+func runCPU(cmd *cobra.Command, _ []string) error {
+	ctx := context.Background()
+	plain, _ := cmd.Flags().GetBool("plain")
+	isJSON, _ := cmd.Flags().GetBool("json")
+	mode := output.DetectMode(plain, false, "")
+
+	ctrCtx := platform.DetectContainerContext()
+	start := time.Now()
+
+	cols := cpuCollectors(ctrCtx)
 	resultByName := make(map[string]runner.Result, len(cols))
 	for r := range runner.RunAll(ctx, cols) {
 		resultByName[r.Name] = r
@@ -76,12 +88,16 @@ func runCPU(cmd *cobra.Command, _ []string) error {
 		{Name: cpuThermalCollectorName, Data: thermalRaw, Err: thermalErr},
 		{Name: "Hardware", Data: hwRaw, Err: hwErr},
 	}
+	if r, ok := resultByName["Pressure"]; ok {
+		results = append(results, r)
+	}
 
 	if err := cpuTotalFailureErr(cpuRaw, freqRaw, thermalRaw, hwRaw, results); err != nil {
 		return err
 	}
 
 	verdict := recordResultSeverity(results)
+	loadLevel := cpuLoadLevel(results, ctrCtx)
 
 	if isJSON {
 		type cpuReport struct {
@@ -129,7 +145,7 @@ func runCPU(cmd *cobra.Command, _ []string) error {
 		guest = &v
 	}
 
-	printCPUReport(ctx, cpuReportData{CPU: cpu, Freq: freq, Thermal: thermal, HW: hw, Guest: guest}, mode, elapsed, verdict)
+	printCPUReport(ctx, cpuReportData{CPU: cpu, Freq: freq, Thermal: thermal, HW: hw, Guest: guest, LoadLevel: loadLevel}, mode, elapsed, verdict)
 	return nil
 }
 
@@ -141,6 +157,10 @@ type cpuReportData struct {
 	Thermal *models.ThermalInfo
 	HW      *models.HardwareInfo
 	Guest   *models.ContainerGuestInfo // set only inside a container
+	// LoadLevel is the level `dsd health` gives the CPU usage finding ("CRIT",
+	// "WARN", "INFO" or "" for none), so the Usage row and the closing line agree
+	// with it: a busy CPU nothing waits for is INFO there, not a concern here.
+	LoadLevel string
 }
 
 func printCPUReport(ctx context.Context, d cpuReportData, mode output.OutputMode, elapsed time.Duration, v render.VerdictInfo) { //nolint:funlen,cyclop // NOSONAR — flat display renderer — each section is independent
@@ -181,7 +201,7 @@ func printCPUReport(ctx context.Context, d cpuReportData, mode output.OutputMode
 	fmt.Println("\nLoad")
 	if cpu != nil {
 		load1Pct := cpu.LoadAvg1 / float64(numCPU) * 100
-		cpuLine(cpuIcon(cpu.UsagePct, 70, 90, mode), "Usage:", fmt.Sprintf("%.1f%%", cpu.UsagePct))
+		cpuLine(cpuLevelIcon(d.LoadLevel, mode), "Usage:", fmt.Sprintf("%.1f%%", cpu.UsagePct))
 		if cpuLoadIsHostWide(d.Guest) {
 			// /proc/loadavg is not namespaced: inside LXC/Docker it is the HOST's
 			// load, so rating it against the container's core count raised a WARN
@@ -269,7 +289,7 @@ func printCPUReport(ctx context.Context, d cpuReportData, mode output.OutputMode
 
 	fmt.Println()
 	fmt.Println(sep)
-	issues := cpuConcernCount(cpu, thermal, numCPU, cpuLoadIsHostWide(d.Guest))
+	issues := cpuConcernCount(d.LoadLevel, cpu, thermal)
 	if issues == 0 {
 		level, text := v.SubcommandSummary("CPU")
 		icon := asciiOr("ok", iconOK, mode)
@@ -283,15 +303,16 @@ func printCPUReport(ctx context.Context, d cpuReportData, mode output.OutputMode
 }
 
 // cpuConcernCount counts the readings the closing line reports as concerns.
-// The steal and temperature boundaries are the analysis constants, so this line
-// cannot disagree with the insight `dsd health` raises on the same reading (F31:
+// The steal and temperature boundaries are the analysis constants, and a busy
+// CPU counts only when `dsd health` rates it CRIT (loadLevel), so this line
+// cannot disagree with the insight health raises on the same reading (F31:
 // it used strict > where analysis uses >=).
-func cpuConcernCount(cpu *models.CPUInfo, thermal *models.ThermalInfo, numCPU int, loadIsHostWide bool) int {
+func cpuConcernCount(loadLevel string, cpu *models.CPUInfo, thermal *models.ThermalInfo) int {
 	issues := 0
+	if loadLevel == "CRIT" {
+		issues++
+	}
 	if cpu != nil {
-		if cpu.UsagePct > 90 || (!loadIsHostWide && cpu.LoadAvg1/float64(numCPU)*100 > 90) {
-			issues++
-		}
 		if cpu.StealPct >= analysis.CPUStealWarnPct {
 			issues++
 		}
@@ -318,6 +339,24 @@ func cpuTotalFailureErr(cpuRaw, freqRaw, thermalRaw, hwRaw any, results []runner
 		return err
 	}
 	return fmt.Errorf("cpu: no collector returned data")
+}
+
+// cpuLoadLevel is the level the shared heuristics give the busy-CPU finding
+// for these results, "" when there is none.
+func cpuLoadLevel(results []runner.Result, ctrCtx platform.ContainerContext) string {
+	cloudEnv := platform.DetectCloudEnvironment()
+	return analysis.CPUUsageLevel(analysis.ApplyThresholds(results, analysis.DefaultThresholds(cloudEnv), cloudEnv, ctrCtx))
+}
+
+// cpuLevelIcon is the row icon for an insight level: ❌ CRIT, ⚠ WARN, ✅ otherwise.
+func cpuLevelIcon(level string, mode output.OutputMode) string {
+	switch level {
+	case "CRIT":
+		return asciiOr("fail", "❌", mode)
+	case "WARN":
+		return asciiOr("warn", iconWarnSp, mode)
+	}
+	return asciiOr("ok", iconOK, mode)
 }
 
 func cpuIcon(val, warn, crit float64, mode output.OutputMode) string {

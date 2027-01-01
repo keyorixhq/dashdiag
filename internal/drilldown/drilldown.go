@@ -28,15 +28,15 @@ const (
 	tableKV          = "kv_table"
 )
 
-// PopulateAll runs drill-down for each WARN/CRIT insight in parallel.
-// OK-level insights pass through unchanged. Results are written into
-// the returned slice (same backing data as input).
+// PopulateAll runs drill-down for each WARN/CRIT insight, and each INFO insight
+// marked ShowConsumers, in parallel. Other insights pass through unchanged.
+// Results are written into the returned slice (same backing data as input).
 func PopulateAll(ctx context.Context, insights []models.Insight, results []runner.Result) []models.Insight {
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(8)
 
 	for idx := range insights {
-		if insights[idx].Level != "WARN" && insights[idx].Level != "CRIT" {
+		if insights[idx].Level != "WARN" && insights[idx].Level != "CRIT" && !insights[idx].ShowConsumers {
 			continue
 		}
 		idx := idx

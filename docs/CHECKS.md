@@ -117,7 +117,7 @@ of these, or `dsd explain --search <keyword>` to find one by content.
 
 - **What it checks:** Load average from /proc/loadavg, normalized to the number of CPUs (load ÷ cores), plus per-core breakdown and steal/iowait in deep mode.
 - **Why it matters:** Load sustained above core count means runnable work is queuing — requests wait, latency climbs. On VMs, high 'steal' means the hypervisor is starving this guest of physical CPU, which no amount of in-guest tuning fixes.
-- **How dsd decides:** WARN at ~70% of capacity (load/cores), CRIT at ~90%. Brief spikes are normal; the 1-minute load average smooths them, so a verdict here means it has been busy, not momentarily blipped.
+- **How dsd decides:** Busy at ~70% of capacity (load/cores), very busy at ~90%. Brief spikes are normal; the 1-minute load average smooths them, so a verdict here means it has been busy, not momentarily blipped. On Linux with PSI, the level then follows whether tasks wait for a CPU (cpu some): waiting under 10% of both the last minute and the last five minutes → INFO naming the top consumers (the CPU is in use, not short); CRIT needs waiting of at least 30% over both, otherwise WARN. Without PSI, inside a container, or with cpu_load_* set in a policy file the use levels (WARN ~70%, CRIT ~90%) stand. A saturated run queue stays CRIT.
 - **Investigate:** `uptime` · `top -b -n1 | head -20` · `ps aux --sort=-%cpu | head` · `mpstat -P ALL 1 3`
 - **Fix:** identify the top consumer and whether it's expected; on a VM, check steal: if high, the host is oversubscribed — raise it with your provider
 - *Aliases:* load, cpu-load, processor
@@ -304,7 +304,7 @@ of these, or `dsd explain --search <keyword>` to find one by content.
 
 - **What it checks:** Used percentage from /proc/meminfo (MemTotal vs MemAvailable), slab size, and overcommit mode. 'Available' is what apps can actually get back, so cache doesn't count as pressure.
 - **Why it matters:** True memory exhaustion triggers the OOM killer, which terminates processes unpredictably. Reading 'used' naively (counting cache) cries wolf; reading MemAvailable reflects real pressure.
-- **How dsd decides:** WARN at 80% of MemAvailable consumed, CRIT at 95%. Overcommit is only flagged CRIT under strict accounting (vm.overcommit_memory=2), since the default heuristic mode legitimately overcommits.
+- **How dsd decides:** WARN at 80% of MemAvailable consumed, CRIT at 95%. When dsd read that nothing suffers — memory PSI some and full under 1%, no swap paging in the sample, no OOM kill in 24 hours — the level drops one step (WARN → INFO, CRIT → WARN) and the finding names the largest holders. Any stall, paging or OOM kill, missing PSI, a container, or ram_* set in a policy file keeps WARN/CRIT. Overcommit is only flagged CRIT under strict accounting (vm.overcommit_memory=2), since the default heuristic mode legitimately overcommits.
 - **Investigate:** `free -h` · `cat /proc/meminfo` · `ps aux --sort=-%mem | head` · `dmesg | grep -i oom`
 - **Fix:** find the consumer; cap it with a cgroup/MemoryMax if it's a service; add swap as a safety margin (not a substitute for RAM)
 - *Aliases:* mem, ram
@@ -392,7 +392,7 @@ of these, or `dsd explain --search <keyword>` to find one by content.
 
 - **What it checks:** Swap used % from /proc/swaps, and the live page-in/page-out rate sampled over 1 second from /proc/vmstat (pswpin/pswpout). zram devices are detected separately.
 - **Why it matters:** Sustained paging to a disk-backed swap means RAM is exhausted and every faulted page costs a disk round-trip — the classic latency cliff. Paging to zram is compressed RAM at RAM speed, which is normal and cheap.
-- **How dsd decides:** Usage WARN at 20%, CRIT at 60%. Activity: below 50 pages/s is background churn (silent); above that, disk-backed swap WARNs and >100 pages/s CRITs, while zram-backed paging is reported INFO ('compressed RAM, not disk thrash').
+- **How dsd decides:** Usage WARN at 20%, CRIT at 60%. Full swap is WARN, not CRIT, when dsd read that nothing pages, RAM use is under the RAM WARN level and no task waits for memory (pages parked by idle processes cost nothing); paging, low available memory, missing PSI, a container or swap_* in a policy file keep it CRIT. Activity: below 50 pages/s is background churn (silent); above that, disk-backed swap WARNs and >100 pages/s CRITs, while zram-backed paging is reported INFO ('compressed RAM, not disk thrash').
 - **Investigate:** `free -h` · `swapon --show` · `zramctl` · `vmstat 1 5`
 - **Fix:** if disk swap is thrashing, the real fix is more RAM or less working set; tune vm.swappiness for the workload; consider zram for memory-constrained hosts
 - *Aliases:* paging, zram
