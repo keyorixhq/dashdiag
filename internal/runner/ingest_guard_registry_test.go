@@ -74,6 +74,7 @@ var modelRegistry = []any{
 	models.FDInfo{},
 	models.FDProcessInfo{},
 	models.FSBusyProcess{},
+	models.FSPrevSample{},
 	models.FailedLoginSource{},
 	models.FilesystemInfo{},
 	models.FirewallChain{},

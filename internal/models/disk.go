@@ -1,5 +1,7 @@
 package models
 
+import "time"
+
 // DriveType represents the physical storage device type.
 type DriveType string
 
@@ -131,6 +133,22 @@ type FilesystemInfo struct {
 	// invisible. Set whenever a scan was attempted, so a non-root run never reads
 	// as "confirmed only N processes have this open".
 	BusyCheckNeedsRoot bool `json:"busy_check_needs_root,omitempty"`
+	// InodesTotal and InodesFree are statfs f_files and f_ffree. 0 when unknown
+	// (no fixed inode table, such as btrfs, or not read). Internal plumbing only
+	// (json:"-"; recomputed by the collector on replay), like ImmutableRootFS.
+	InodesTotal uint64 `json:"-"`
+	InodesFree  uint64 `json:"-"`
+	// Prev is this filesystem as the previous `dsd health` on this host saw it,
+	// set only by live `dsd health` and `dsd disk` (never on replay, so a bundle
+	// is not compared with this machine's history). Nil when unknown.
+	Prev *FSPrevSample `json:"-"`
+}
+
+// FSPrevSample is one filesystem's earlier measurement, for the fill rate.
+type FSPrevSample struct {
+	UsedPct       float64
+	InodesUsedPct float64
+	Age           time.Duration // how long before this run it was taken
 }
 
 // FSBusyProcess is one process holding an open file on a busy/near-full
@@ -167,9 +185,13 @@ type DiskInfo struct {
 	// transactional-update/MicroOS, SteamOS). Internal plumbing only (json:"-", out of
 	// the --json contract; recomputed by the collector on replay) — lets the
 	// read-only-mount heuristic skip the expected ro root instead of false-WARNing.
-	ImmutableRootFS bool   `json:"-"`
-	Status          string `json:"status"`
-	StatusReason    string `json:"status_reason"`
+	ImmutableRootFS bool `json:"-"`
+	// RoomJudged is true when the Linux collector filled the mount table, so free
+	// space may be judged in absolute terms (analysis.diskRoomLevel). False on
+	// macOS, where the levels stay plain percentages. Internal plumbing only.
+	RoomJudged   bool   `json:"-"`
+	Status       string `json:"status"`
+	StatusReason string `json:"status_reason"`
 }
 
 // UnreachableMount is a mount that statfs could not read this run.
