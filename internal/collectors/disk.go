@@ -119,6 +119,7 @@ func statfsToFS(e mountEntry) (models.FilesystemInfo, error) {
 		}
 		if stat.Files > 0 {
 			fs.InodesUsedPct = (1 - float64(stat.Ffree)/float64(stat.Files)) * 100
+			fs.InodesTotal, fs.InodesFree = stat.Files, stat.Ffree
 		}
 		ch <- result{fs: fs}
 	}()
@@ -190,6 +191,7 @@ func (c *DiskCollector) Collect(ctx context.Context) (any, error) {
 	if runtime.GOOS == "linux" {
 		c.collectLinuxExtras(ctx, result)
 		result.ImmutableRootFS = hostRootImmutable()
+		result.RoomJudged = true
 	}
 
 	return result, nil

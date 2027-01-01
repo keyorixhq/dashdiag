@@ -38,6 +38,9 @@ type healthRunOpts struct {
 	IncludeDeep     bool
 	IncludeFirmware bool
 	IncludeCVE      bool
+	// DiskHistory attaches the previous run's disk measurement (live dsd
+	// health only, see attachDiskHistory).
+	DiskHistory bool
 }
 
 func init() {
@@ -191,6 +194,7 @@ func runHealth(cmd *cobra.Command, _ []string) error { //nolint:funlen // Cobra 
 		IncludeDeep:     deepFlag,
 		IncludeFirmware: firmwareFlag,
 		IncludeCVE:      cveFlag,
+		DiskHistory:     true,
 	}
 	results, insights, snap, elapsed := runHealthOnce(ctx, ctrCtx, cloudEnv, profile, mode, opts, policy)
 	// Before this run's baseline replaces the previous one (see
@@ -655,6 +659,9 @@ func runHealthOnce(ctx context.Context, ctrCtx platform.ContainerContext, cloudE
 	// Probe-gated collectors the probe left out, so coverage can count them as not
 	// applicable (they stay out of checks[] like any other not-applicable one).
 	results = append(results, absentResults(results, absent)...)
+	if opts.DiskHistory {
+		attachDiskHistory(results, time.Now())
+	}
 
 	thresh := analysis.DefaultThresholds(cloudEnv)
 	if ctrCtx.InContainer {
