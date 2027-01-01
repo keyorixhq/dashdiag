@@ -124,7 +124,9 @@ func (c *AuthCollector) Collect(ctx context.Context) (interface{}, error) {
 	parseSSHConfig(ctx, &sec)
 	if sec.SSHAuditSource == "sshd -T" {
 		info.SSHConfigChecked = true
-		info.PasswordAuthEnabled = sec.SSHPasswordAuth
+		// keyboard-interactive takes a password through PAM, so it counts too:
+		// the same rule as the root-login verdict (models.SSHRootPasswordLogin).
+		info.PasswordAuthEnabled = sec.SSHPasswordAuth || sec.SSHKbdInteractiveAuth
 		info.RootPasswordLoginAllowed = sec.SSHRootLogin // PermitRootLogin yes
 	}
 	return info, nil

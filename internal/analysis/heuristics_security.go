@@ -161,6 +161,31 @@ func checkSecurityAuditGaps(sec models.SecurityInfo) []models.Insight {
 	return out
 }
 
+// sshRootLoginInsight judges a permitted root login (models.SSHRootPasswordLogin):
+// CRIT while root may be able to log in with a password, including every case
+// dsd could not read; WARN only when the configuration that was read shows root
+// can log in with a key only. A locked root password is not a reason to lower:
+// dsd does not read /etc/shadow for this, and the lock can be lifted silently.
+func sshRootLoginInsight(sec models.SecurityInfo) models.Insight {
+	v := sec.SSHRootPasswordLogin()
+	if v.KeyOnly {
+		return insight("WARN", secCatHardening,
+			"SSH permits root login with a key only — password login for root is disabled",
+			[]string{
+				"note: WARN, not CRIT, because " + v.Reason,
+				"to fix: set PermitRootLogin no in /etc/ssh/sshd_config and log in as a user with sudo",
+				secFixRestartSSHD,
+			})
+	}
+	return insight("CRIT", secCatHardening,
+		"SSH permits root login",
+		[]string{
+			"note: CRIT because root may be able to log in with a password: " + v.Reason,
+			"to fix: set PermitRootLogin no in /etc/ssh/sshd_config",
+			secFixRestartSSHD,
+		})
+}
+
 // checkSSHHardening covers sshd_config directives (root login, password auth,
 // weak algorithms, idle timeout, etc.) — a flat list of independent conditions.
 func checkSSHHardening(sec models.SecurityInfo) []models.Insight { //nolint:funlen // flat list of independent sshd_config conditions; splitting would harm readability
@@ -184,10 +209,7 @@ func checkSSHHardening(sec models.SecurityInfo) []models.Insight { //nolint:funl
 				[]string{"to fix: set PasswordAuthentication no in /etc/ssh/sshd_config"},
 			))
 		default:
-			out = append(out, insight("CRIT", secCatHardening,
-				"SSH permits root login",
-				[]string{"to fix: set PermitRootLogin no in /etc/ssh/sshd_config", secFixRestartSSHD},
-			))
+			out = append(out, sshRootLoginInsight(sec))
 		}
 	}
 	if sec.SSHPasswordAuth {

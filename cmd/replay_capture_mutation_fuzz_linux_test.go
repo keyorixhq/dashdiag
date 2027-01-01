@@ -35,7 +35,7 @@ package cmd
 //
 // POSITIVE CONTROL (run once, before f.Fuzz): the undamaged baseline must report
 // at least one non-OK check, or the anti-false-OK oracle would be vacuous. The
-// unsynced fixture pins Clock=CRIT, Network=CRIT, Hardening/KernelSec/VMware=WARN.
+// unsynced fixture pins Network=CRIT, Clock/Hardening/KernelSec/VMware=WARN.
 //
 // WHAT THIS DOES NOT VERIFY. A fixture is one host at one instant, not a spec:
 //   - It does not prove the baseline verdicts are themselves correct, only that

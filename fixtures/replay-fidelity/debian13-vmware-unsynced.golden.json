@@ -2,7 +2,7 @@
   "Auth": "INFO",
   "CPU Load": "OK",
   "CgroupMemory": "INFO",
-  "Clock": "CRIT",
+  "Clock": "WARN",
   "DBus": "INFO",
   "Disk": "INFO",
   "Entropy": "OK",

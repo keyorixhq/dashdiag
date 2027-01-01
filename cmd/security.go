@@ -290,8 +290,28 @@ func printSSHConfigSection(info *models.SecurityInfo, mode output.OutputMode) {
 	// Key on SSHPermitRoot (the same field the verdict + checkSecurity use) so the
 	// detail line can't show "secure" while the verdict flags root login — e.g.
 	// PermitRootLogin forced-commands-only.
-	printSecItem("PermitRootLogin", !info.SSHPermitRoot, "no (secure)", "yes (INSECURE)", mode)
+	good, bad := permitRootLoginValues(info)
+	printSecItem("PermitRootLogin", !info.SSHPermitRoot, good, bad, mode)
 	printSecItem("PasswordAuthentication", !info.SSHPasswordAuth, "no (key-only)", "yes (weaker)", mode)
+}
+
+// permitRootLoginValues words the PermitRootLogin line after the same verdict
+// checkSecurity uses (models.SSHRootPasswordLogin): a permitted root login reads
+// "key only" only when the verdict is WARN, otherwise INSECURE.
+func permitRootLoginValues(info *models.SecurityInfo) (good, bad string) {
+	good = "no (secure)"
+	if m := info.SSHPermitRootMode; m != "" && m != "no" {
+		good = m + " (root by key only)"
+	}
+	val := info.SSHPermitRootMode
+	if val == "" {
+		val = "yes"
+	}
+	bad = val + " (INSECURE: root may log in with a password)"
+	if v := info.SSHRootPasswordLogin(); v.KeyOnly {
+		bad = val + " (root by key only: " + v.Reason + ")"
+	}
+	return good, bad
 }
 
 // printFailedLoginsSection prints the Failed Logins (last hour) section.
@@ -517,6 +537,9 @@ func printSnapperSection(snap *models.SnapperInfo, mode output.OutputMode) {
 			switch {
 			case snap.LastSnapshotH < 0:
 				fmt.Printf("  %s  %d snapshot(s)%s — no recent snapshot\n", asciiOr(secLvlWarn, secIconWarn, mode), snap.SnapshotCount, spaceStr)
+			case snap.LastSnapshotH >= 24:
+				// Same threshold as checkSnapper's WARN, so the line and the verdict agree.
+				fmt.Printf("  %s  %d snapshot(s)%s — last: %dh ago (stale rollback point)\n", asciiOr(secLvlWarn, secIconWarn, mode), snap.SnapshotCount, spaceStr, snap.LastSnapshotH)
 			case snap.LastSnapshotH == 0:
 				fmt.Printf("  %s  %d snapshot(s)%s — last: < 1h ago\n", asciiOr("ok", secIconOK, mode), snap.SnapshotCount, spaceStr)
 			default:
