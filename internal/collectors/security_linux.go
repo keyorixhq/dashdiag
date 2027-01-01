@@ -514,8 +514,11 @@ func parseLogTimestamp(line string) (time.Time, error) {
 	if len(line) < 15 {
 		return time.Time{}, fmt.Errorf("log line too short for a timestamp: %q", line)
 	}
-	year := time.Now().Year()
-	return time.Parse("2006 Jan  2 15:04:05", fmt.Sprintf("%d %s", year, line[:15]))
+	t, err := time.Parse("Jan  2 15:04:05", line[:15])
+	if err != nil {
+		return time.Time{}, err
+	}
+	return syslogYearFor(t, time.Now()), nil
 }
 
 // parseListeningPorts reads /proc/net/tcp and /proc/net/tcp6 directly.

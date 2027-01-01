@@ -361,8 +361,10 @@ func TestParseCronLogLine_CMDJob(t *testing.T) {
 // lines must not be included.
 func TestParseCronLogFailures_NoneRecent(t *testing.T) {
 	t.Parallel()
-	// Timestamp parses but resolves to year 2000, well before the 24h cutoff
-	content := "Jan  1 00:00:01 host crond[1]: (root) CMD (job) FAILED"
+	// A fixed month/day falls inside the 24h window once a year; derive the
+	// stamp from now so it is always 3 days old, well before the cutoff.
+	old := time.Now().Add(-72 * time.Hour).Format("Jan _2 15:04:05")
+	content := old + " host crond[1]: (root) CMD (job) FAILED"
 	failures := parseCronLogFailures(content)
 	if len(failures) != 0 {
 		t.Errorf("expected 0 failures for old log entry, got %d", len(failures))

@@ -5,7 +5,6 @@ package collectors
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -420,8 +419,10 @@ func parseCronLogLine(line string) (time.Time, string) {
 	}
 
 	// Try to parse timestamp from first 3 fields: "May 19 10:00:01"
-	tsStr := fmt.Sprintf("%d %s %s %s", time.Now().Year(), fields[0], fields[1], fields[2])
-	ts, _ := time.Parse("2006 Jan 2 15:04:05", tsStr)
+	ts, err := time.Parse("Jan 2 15:04:05", strings.Join(fields[0:3], " "))
+	if err == nil {
+		ts = syslogYearFor(ts, time.Now())
+	}
 
 	// Extract job: look for CMD pattern "(user) CMD (command)"
 	if idx := strings.Index(line, ") CMD ("); idx >= 0 {

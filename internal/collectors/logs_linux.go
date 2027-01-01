@@ -1024,7 +1024,7 @@ func parseSyslogTopError(line string, now time.Time) (models.TopError, bool) {
 	age := -1
 	stamp := strings.Join(fields[0:3], " ") // "Jun 3 10:30:00"
 	if t, err := time.Parse("Jan 2 15:04:05", stamp); err == nil {
-		t = t.AddDate(now.Year(), 0, 0) // syslog stamp has no year — assume current
+		t = syslogYearFor(t, now) // syslog stamp has no year — infer it
 		age = ageMinutes(now, t)
 	}
 	return models.TopError{Message: msg, Source: source, AgeMin: age}, true
